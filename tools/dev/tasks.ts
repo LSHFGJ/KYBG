@@ -6,7 +6,9 @@ const suffix = windows ? ".exe" : "";
 const output = resolve("dist");
 const recorder = join(output, "kybg-recorder" + suffix);
 const desktop = join(output, "kybg" + suffix);
-const env = { ...process.env, PATH: resolve(".tools/bin") + delimiter + process.env.PATH };
+const toolDirectory = resolve(".tools/bin");
+const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
+const env = { ...process.env, [pathKey]: toolDirectory + delimiter + (process.env[pathKey] ?? "") };
 const goDirectories = ["cmd", "internal", "tools"];
 
 function run(args: string[], options: { quiet?: boolean; env?: typeof env } = {}) {
@@ -21,8 +23,10 @@ function run(args: string[], options: { quiet?: boolean; env?: typeof env } = {}
 
 function build() {
   run(["cargo", "build", "--locked", "--release", "--workspace"]);
+  const metadata = run(["cargo", "metadata", "--no-deps", "--format-version", "1"], { quiet: true });
+  const targetDirectory = (JSON.parse(metadata) as { target_directory: string }).target_directory;
   mkdirSync(output, { recursive: true });
-  copyFileSync(join("target", "release", "kybg-recorder" + suffix), recorder);
+  copyFileSync(join(targetDirectory, "release", "kybg-recorder" + suffix), recorder);
   if (windows) {
     run(["go", "build", "-trimpath", "-ldflags=-s -w -H=windowsgui", "-o", desktop, "./cmd/kybg"]);
   }
@@ -48,7 +52,7 @@ function contracts() {
 
 function testBuilt() {
   run(["bun", "test", "./contracts", "./tools"]);
-  run(["cargo", "nextest", "run", "--locked", "--workspace"]);
+  run([join(toolDirectory, "cargo-nextest" + suffix), "nextest", "run", "--locked", "--workspace"]);
   run(["cargo", "test", "--locked", "--workspace", "--doc"]);
   const binaries = { KYBG_RECORDER_BIN: recorder, ...(windows && { KYBG_DESKTOP_BIN: desktop }) };
   run(["go", "test", "-count=1", "./..."], { env: { ...env, ...binaries } });
@@ -57,7 +61,7 @@ function testBuilt() {
 
 function doctor() {
   for (const tool of ["git", "bun", "go", "rustup", "cargo", "golangci-lint", "cargo-nextest", "ffmpeg", "ffprobe"]) {
-    const available = Boolean(Bun.which(tool, { PATH: env.PATH }));
+    const available = Boolean(Bun.which(tool, { PATH: env[pathKey] }));
     console.log(`${tool}: ${available ? "available" : "missing"}`);
     if (!available) process.exitCode = 1;
   }

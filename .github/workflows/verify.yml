@@ -58,7 +58,8 @@ jobs:
           go-version-file: go.mod
       - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960
         with:
-          tool: cargo-deny@0.22.3,actionlint@1.7.12
+          tool: cargo-deny@0.22.3
+      - run: go install github.com/rhysd/actionlint/cmd/actionlint@v1.7.12
       - run: actionlint
       - run: cargo deny --locked check advisories licenses sources
       - run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
