@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, test } from 'bun:test';
+import { afterEach, expect, test } from 'bun:test';
 import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -10,6 +10,7 @@ import {
   runCli,
   sanitizeErrorDetail,
   sha256Hex,
+  type BootstrapOptions,
   type ToolSpec,
 } from './install.ts';
 
@@ -65,78 +66,91 @@ function makeFixtureSpec(payload: string): { archiveBytes: Uint8Array; spec: Too
   };
 }
 
-describe('toolchain bootstrap', () => {
-  test('pins valid linux/win32 specs, supports --help, and sanitizes machine paths', async () => {
-    expect(resolvePlatform('linux', 'x64')).toBe('linux-x64');
-    expect(resolvePlatform('win32', 'x64')).toBe('win32-x64');
-    expect(() => resolvePlatform('darwin', 'arm64')).toThrow(/Unsupported platform/);
-    expect(TOOL_MANIFEST['linux-x64'].map((t) => t.name)).toEqual(['golangci-lint', 'cargo-nextest', 'deslop-please']);
-    expect(TOOL_MANIFEST['win32-x64'].map((t) => t.name)).toEqual(['golangci-lint', 'cargo-nextest']);
-    for (const spec of [...TOOL_MANIFEST['linux-x64'], ...TOOL_MANIFEST['win32-x64']]) {
-      expect(spec.url.startsWith('https://')).toBe(true);
-      expect(spec.archiveSha256).toMatch(/^[0-9a-f]{64}$/);
-      expect(spec.binarySha256).toMatch(/^[0-9a-f]{64}$/);
-    }
-    const sampleWin = ['C:', 'Runner', 'work', 'repo', 'bin'].join('\\');
-    const sampleUnix = ['', 'tmp', 'runner', 'work', 'bin'].join('/');
-    expect(sanitizeErrorDetail(new Error(`failed at ${sampleWin}`))).toBe('failed at <path>');
-    expect(sanitizeErrorDetail(new Error(`failed at ${sampleUnix}`))).toBe('failed at <path>');
-    expect(await runCli(['--help'])).toBe(0);
-    expect(await runCli(['--bogus'])).toBe(1);
-  });
+function makeHarness(payload: string): {
+  ws: string;
+  binDir: string;
+  spec: ToolSpec;
+  opts: BootstrapOptions;
+  getFetches: () => number;
+} {
+  const { archiveBytes, spec } = makeFixtureSpec(payload);
+  const ws = newTempDir('tc-ws-');
+  let fetches = 0;
+  const opts: BootstrapOptions = {
+    cwd: ws,
+    binDir: join('.tools', 'bin'),
+    platform: (process.platform === 'win32' ? 'win32' : 'linux') as NodeJS.Platform,
+    arch: 'x64',
+    verifyHost: false,
+    specs: [spec],
+    fetcher: async (): Promise<Response> => {
+      fetches += 1;
+      return new Response(Uint8Array.from(archiveBytes), { status: 200 });
+    },
+  };
+  return { ws, binDir: join(ws, '.tools', 'bin'), spec, opts, getFetches: () => fetches };
+}
 
-  test('extracts named member via portable relative path, skips valid cache, replaces corrupt, fails closed', async () => {
-    const payload = '#!/bin/sh\necho ok\n';
-    const { archiveBytes, spec } = makeFixtureSpec(payload);
-    const ws = newTempDir('tc-ws-');
-    let fetches = 0;
-    const opts = {
-      cwd: ws,
-      binDir: join('.tools', 'bin'),
-      platform: (process.platform === 'win32' ? 'win32' : 'linux') as NodeJS.Platform,
-      arch: 'x64',
-      verifyHost: false,
-      specs: [spec],
-      fetcher: async (): Promise<Response> => {
-        fetches += 1;
-        return new Response(Uint8Array.from(archiveBytes), { status: 200 });
-      },
-    };
+test('pins valid linux/win32 specs, supports --help, and sanitizes machine paths', async () => {
+  expect(resolvePlatform('linux', 'x64')).toBe('linux-x64');
+  expect(resolvePlatform('win32', 'x64')).toBe('win32-x64');
+  expect(() => resolvePlatform('darwin', 'arm64')).toThrow(/Unsupported platform/);
+  expect(TOOL_MANIFEST['linux-x64'].map((t) => t.name)).toEqual(['golangci-lint', 'cargo-nextest', 'deslop-please']);
+  expect(TOOL_MANIFEST['win32-x64'].map((t) => t.name)).toEqual(['golangci-lint', 'cargo-nextest']);
+  for (const spec of [...TOOL_MANIFEST['linux-x64'], ...TOOL_MANIFEST['win32-x64']]) {
+    expect(spec.url.startsWith('https://')).toBe(true);
+    expect(spec.archiveSha256).toMatch(/^[0-9a-f]{64}$/);
+    expect(spec.binarySha256).toMatch(/^[0-9a-f]{64}$/);
+  }
+  const sampleWin = ['C:', 'Runner', 'work', 'repo', 'bin'].join('\\');
+  const sampleUnix = ['', 'tmp', 'runner', 'work', 'bin'].join('/');
+  expect(sanitizeErrorDetail(new Error(`failed at ${sampleWin}`))).toBe('failed at <path>');
+  expect(sanitizeErrorDetail(new Error(`failed at ${sampleUnix}`))).toBe('failed at <path>');
+  expect(await runCli(['--help'])).toBe(0);
+  expect(await runCli(['--bogus'])).toBe(1);
+});
 
-    const first = await bootstrapToolchain(opts);
-    expect(fetches).toBe(1);
-    expect(first[0]?.status).toBe('installed');
-    const binDir = join(ws, '.tools', 'bin');
-    expect(readdirSync(binDir)).toEqual([spec.exeName]);
-    expect(readFileSync(join(binDir, spec.exeName), 'utf8')).toBe(payload);
+test('installs named member via portable relative path and skips valid cache', async () => {
+  const payload = '#!/bin/sh\necho ok\n';
+  const { binDir, spec, opts, getFetches } = makeHarness(payload);
 
-    const second = await bootstrapToolchain(opts);
-    expect(fetches).toBe(1);
-    expect(second[0]?.status).toBe('up-to-date');
+  const first = await bootstrapToolchain(opts);
+  expect(getFetches()).toBe(1);
+  expect(first[0]?.status).toBe('installed');
+  expect(readdirSync(binDir)).toEqual([spec.exeName]);
+  expect(readFileSync(join(binDir, spec.exeName), 'utf8')).toBe(payload);
 
-    writeFileSync(join(binDir, spec.exeName), 'tampered');
-    const third = await bootstrapToolchain(opts);
-    expect(fetches).toBe(2);
-    expect(third[0]?.status).toBe('installed');
+  const second = await bootstrapToolchain(opts);
+  expect(getFetches()).toBe(1);
+  expect(second[0]?.status).toBe('up-to-date');
+});
 
-    if (process.platform !== 'win32') {
-      rmSync(join(binDir, spec.exeName));
-      symlinkSync('../nonexistent-target', join(binDir, spec.exeName));
-      const fourth = await bootstrapToolchain(opts);
-      expect(fetches).toBe(3);
-      expect(fourth[0]?.status).toBe('installed');
-      expect(lstatSync(join(binDir, spec.exeName)).isSymbolicLink()).toBe(false);
-    }
+test('replaces tampered binary or POSIX symlink and fails closed on hash mismatch', async () => {
+  const payload = '#!/bin/sh\necho ok\n';
+  const { binDir, spec, opts, getFetches } = makeHarness(payload);
+  await bootstrapToolchain(opts);
 
-    const failWs = newTempDir('tc-fail-');
-    await expect(
-      bootstrapToolchain({
-        ...opts,
-        cwd: failWs,
-        binDir: join('.tools', 'bin'),
-        fetcher: async () => new Response(TEXT_ENCODER.encode('bad'), { status: 200 }),
-      }),
-    ).rejects.toThrow(/Archive SHA-256 mismatch/);
-    expect(existsSync(join(failWs, '.tools', 'bin', spec.exeName))).toBe(false);
-  });
+  writeFileSync(join(binDir, spec.exeName), 'tampered');
+  const repaired = await bootstrapToolchain(opts);
+  expect(getFetches()).toBe(2);
+  expect(repaired[0]?.status).toBe('installed');
+
+  if (process.platform !== 'win32') {
+    rmSync(join(binDir, spec.exeName));
+    symlinkSync('../nonexistent-target', join(binDir, spec.exeName));
+    const replaced = await bootstrapToolchain(opts);
+    expect(getFetches()).toBe(3);
+    expect(replaced[0]?.status).toBe('installed');
+    expect(lstatSync(join(binDir, spec.exeName)).isSymbolicLink()).toBe(false);
+  }
+
+  const failWs = newTempDir('tc-fail-');
+  await expect(
+    bootstrapToolchain({
+      ...opts,
+      cwd: failWs,
+      fetcher: async () => new Response(TEXT_ENCODER.encode('bad'), { status: 200 }),
+    }),
+  ).rejects.toThrow(/Archive SHA-256 mismatch/);
+  expect(existsSync(join(failWs, '.tools', 'bin', spec.exeName))).toBe(false);
 });

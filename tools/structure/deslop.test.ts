@@ -83,58 +83,56 @@ describe('deslop JSON validator (cross-platform)', () => {
   });
 });
 
-describe('deslop Linux binary and shell integration', () => {
-  test.if(IS_LINUX)('0 and 1: passes expected args, treats exit 1 as advisory, prints counts only', () => {
-    const repo = makeTempDir('deslop-01-');
-    const cleanJson = JSON.stringify({ ok: true, count: 0, fixed_allowed: 0, diagnostics: [] });
-    const bin0 = makeMockBin(repo, `pwd > "${repo}/cwd"\nprintf '%s\\n' "$@" > "${repo}/args"\nprintf '%s\\n' '${cleanJson}'`);
-    const out0 = runCli(repo, `${bin0}${delimiter}${process.env.PATH ?? ''}`);
-    expect(out0.exitCode).toBe(0);
-    expect(out0.stdout.trim()).toBe('structure-check: 0 findings');
-    expect(readFileSync(join(repo, 'cwd'), 'utf8').trim()).toBe(repo);
-    expect(readFileSync(join(repo, 'args'), 'utf8').trim().split('\n')).toEqual([...DESLOP_ARGS]);
+test.if(IS_LINUX)('Linux shell 0 and 1: passes expected args, treats exit 1 as advisory, prints counts only', () => {
+  const repo = makeTempDir('deslop-01-');
+  const cleanJson = JSON.stringify({ ok: true, count: 0, fixed_allowed: 0, diagnostics: [] });
+  const bin0 = makeMockBin(repo, `pwd > "${repo}/cwd"\nprintf '%s\\n' "$@" > "${repo}/args"\nprintf '%s\\n' '${cleanJson}'`);
+  const out0 = runCli(repo, `${bin0}${delimiter}${process.env.PATH ?? ''}`);
+  expect(out0.exitCode).toBe(0);
+  expect(out0.stdout.trim()).toBe('structure-check: 0 findings');
+  expect(readFileSync(join(repo, 'cwd'), 'utf8').trim()).toBe(repo);
+  expect(readFileSync(join(repo, 'args'), 'utf8').trim().split('\n')).toEqual([...DESLOP_ARGS]);
 
-    const hidden = 'SECRET_DEBUG_STRING';
-    const advJson = JSON.stringify({
-      ok: false, count: 2, fixed_allowed: 0,
-      diagnostics: [
-        { lint: 'field-leak', message: hidden, notes: [hidden], file: 'internal/a.go', line: 1 },
-        { lint: 'module-cycle', message: hidden, notes: [], file: 'crates/b.rs', line: 2 },
-      ],
-    });
-    const bin1 = makeMockBin(makeTempDir('deslop-1-'), `cat <<'EOF'\n${advJson}\nEOF\nexit 1`);
-    const out1 = runCli(repo, `${bin1}${delimiter}${process.env.PATH ?? ''}`);
-    expect(out1.exitCode).toBe(0);
-    expect(out1.stdout.trim()).toBe('structure-check (advisory): 2 findings (field-leak=1, module-cycle=1)');
-    expect(out1.stdout).not.toContain(hidden);
-    expect(out1.stdout).not.toContain('internal/a.go');
-    expect(out1.stdout).not.toContain('diagnostics');
+  const hidden = 'SECRET_DEBUG_STRING';
+  const advJson = JSON.stringify({
+    ok: false, count: 2, fixed_allowed: 0,
+    diagnostics: [
+      { lint: 'field-leak', message: hidden, notes: [hidden], file: 'internal/a.go', line: 1 },
+      { lint: 'module-cycle', message: hidden, notes: [], file: 'crates/b.rs', line: 2 },
+    ],
   });
+  const bin1 = makeMockBin(makeTempDir('deslop-1-'), `cat <<'EOF'\n${advJson}\nEOF\nexit 1`);
+  const out1 = runCli(repo, `${bin1}${delimiter}${process.env.PATH ?? ''}`);
+  expect(out1.exitCode).toBe(0);
+  expect(out1.stdout.trim()).toBe('structure-check (advisory): 2 findings (field-leak=1, module-cycle=1)');
+  expect(out1.stdout).not.toContain(hidden);
+  expect(out1.stdout).not.toContain('internal/a.go');
+  expect(out1.stdout).not.toContain('diagnostics');
+});
 
-  test.if(IS_LINUX)('2, non-executable, and malformed CLI runs fail cleanly without path leaks', () => {
-    const repo = makeTempDir('deslop-err-');
-    const leak = ['', 'Users', 'alice', 'secret'].join('/');
-    const out2 = runCli(repo, makeMockBin(join(repo, 'e2'), `printf 'err %s\\n' '${leak}' >&2\nexit 2`));
-    expect(out2.exitCode).toBe(2);
-    expect(out2.stderr).toContain('tool error');
-    expect(out2.stderr).not.toContain(leak);
+test.if(IS_LINUX)('Linux shell 2, non-executable, and malformed CLI runs fail cleanly without path leaks', () => {
+  const repo = makeTempDir('deslop-err-');
+  const leak = ['', 'Users', 'alice', 'secret'].join('/');
+  const out2 = runCli(repo, makeMockBin(join(repo, 'e2'), `printf 'err %s\\n' '${leak}' >&2\nexit 2`));
+  expect(out2.exitCode).toBe(2);
+  expect(out2.stderr).toContain('tool error');
+  expect(out2.stderr).not.toContain(leak);
 
-    const noExec = runCli(repo, makeMockBin(join(repo, 'nx'), 'exit 0', 0o644));
-    expect(noExec.exitCode).toBe(1);
-    expect(noExec.stderr).toContain('not executable');
-    expect(noExec.stderr).not.toContain(repo);
+  const noExec = runCli(repo, makeMockBin(join(repo, 'nx'), 'exit 0', 0o644));
+  expect(noExec.exitCode).toBe(1);
+  expect(noExec.stderr).toContain('not executable');
+  expect(noExec.stderr).not.toContain(repo);
 
-    const mal = runCli(repo, makeMockBin(join(repo, 'ml'), `printf '{bad'\nexit 0`));
-    expect(mal.exitCode).toBe(1);
-    expect(mal.stderr).toContain('malformed JSON');
-    expect(mal.stderr).not.toContain(repo);
-  });
+  const mal = runCli(repo, makeMockBin(join(repo, 'ml'), `printf '{bad'\nexit 0`));
+  expect(mal.exitCode).toBe(1);
+  expect(mal.stderr).toContain('malformed JSON');
+  expect(mal.stderr).not.toContain(repo);
+});
 
-  test.if(HAS_REAL_BIN)('exercises actual installed deslop-please binary', () => {
-    const out = runCli(REPO_ROOT, process.env.PATH ?? '');
-    expect(out.exitCode).toBe(0);
-    expect(out.stdout.trim()).toMatch(/^structure-check( \(advisory\))?: \d+ findings/);
-    expect(out.stdout).not.toContain(REPO_ROOT);
-    expect(out.stdout).not.toContain('diagnostics');
-  });
+test.if(HAS_REAL_BIN)('Linux real binary: exercises actual installed deslop-please', () => {
+  const out = runCli(REPO_ROOT, process.env.PATH ?? '');
+  expect(out.exitCode).toBe(0);
+  expect(out.stdout.trim()).toMatch(/^structure-check( \(advisory\))?: \d+ findings/);
+  expect(out.stdout).not.toContain(REPO_ROOT);
+  expect(out.stdout).not.toContain('diagnostics');
 });

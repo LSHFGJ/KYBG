@@ -20,16 +20,18 @@ type app struct {
 
 func Run(pipe string) error {
 	a := &app{pipe: pipe}
-	mygo.App.WhenReady(func() {
-		a.window = mygo.NewWindow(mygo.WindowOptions{
-			Title: "KYBG Review", Width: 760, Height: 520,
-			BackgroundColor: "#111318", Content: ui.View(a.view),
-		})
-		a.window.OnClosed(func() { a.closed = true })
-		a.connect()
-		a.window.Invalidate()
-	})
+	mygo.App.WhenReady(a.open)
 	return mygo.App.Run()
+}
+
+func (a *app) open() {
+	a.window = mygo.NewWindow(mygo.WindowOptions{
+		Title: "KYBG Review", Width: 760, Height: 520,
+		BackgroundColor: "#111318", Content: ui.View(a.view),
+	})
+	a.window.OnClosed(func() { a.closed = true })
+	a.connect()
+	a.window.Invalidate()
 }
 
 func (a *app) view(c *ui.Context) {
@@ -68,10 +70,7 @@ func (a *app) connect() {
 			a.busy = false
 			if err != nil {
 				a.heading = "Recorder unavailable"
-				a.detail = "Check that the recorder is available, then try again."
-				if errors.Is(err, errIncompatible) {
-					a.detail = "The recorder is incompatible. Update it, then retry."
-				}
+				a.detail = connectionMessage(err)
 			} else {
 				a.heading = "Recorder connected"
 				a.detail = "Status available"
@@ -82,4 +81,19 @@ func (a *app) connect() {
 			a.window.Invalidate()
 		})
 	}()
+}
+
+func connectionMessage(err error) string {
+	switch {
+	case errors.Is(err, errInvalidPipe):
+		return "Invalid pipe name. Check the --pipe-name option and restart."
+	case errors.Is(err, errRecorderMissing):
+		return "Recorder not found. Restore the recorder beside the app, then retry."
+	case errors.Is(err, errRecorderStart):
+		return "Recorder could not start. Check its permissions, then retry."
+	case errors.Is(err, errIncompatible):
+		return "The recorder is incompatible. Update it, then retry."
+	default:
+		return "Check that the recorder is available, then try again."
+	}
 }

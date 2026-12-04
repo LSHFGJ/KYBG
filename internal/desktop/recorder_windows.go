@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/LSHFGJ/KYBG/internal/recorderclient"
+	"golang.org/x/sys/windows"
 )
 
 const (
@@ -20,30 +21,53 @@ const (
 	retryDelay   = 150 * time.Millisecond
 )
 
-var errIncompatible = errors.New("incompatible recorder")
+var (
+	errIncompatible    = errors.New("incompatible recorder")
+	errInvalidPipe     = errors.New("invalid pipe name")
+	errRecorderMissing = errors.New("recorder missing")
+	errRecorderStart   = errors.New("recorder failed to start")
+)
 
 func connectRecorder(pipe string) (recorderclient.StatusResult, error) {
-	result, err := probe(pipe)
-	if err == nil {
-		return result, nil
+	if pipe != "" && !recorderclient.ValidPipeName(pipe) {
+		return recorderclient.StatusResult{}, errInvalidPipe
 	}
-	var remote *recorderclient.RemoteError
-	if errors.As(err, &remote) || errors.Is(err, errIncompatible) {
-		return result, err
-	}
-	startErr := startRecorder(pipe)
 	deadline := time.Now().Add(startTimeout)
+	started := false
+	var result recorderclient.StatusResult
+	var err error
 	for time.Now().Before(deadline) {
 		result, err = probe(pipe)
 		if err == nil {
 			return result, nil
 		}
+		if !isTransient(err) {
+			return result, err
+		}
+		if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) && !started {
+			started = true
+			if startErr := startRecorder(pipe); startErr != nil {
+				return afterStartFailure(pipe, startErr)
+			}
+		}
 		time.Sleep(retryDelay)
 	}
-	if startErr != nil {
-		return result, startErr
-	}
 	return result, err
+}
+
+func isTransient(err error) bool {
+	return errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, context.DeadlineExceeded)
+}
+
+func afterStartFailure(pipe string, startErr error) (recorderclient.StatusResult, error) {
+	result, err := probe(pipe)
+	if err == nil {
+		return result, nil
+	}
+	if errors.Is(startErr, os.ErrNotExist) {
+		return result, errRecorderMissing
+	}
+	return result, errRecorderStart
 }
 
 func probe(pipe string) (recorderclient.StatusResult, error) {

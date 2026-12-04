@@ -58,7 +58,7 @@ func call(ctx context.Context, pipeName string, target responseTarget) error {
 			return err
 		}
 	}
-	if !validLeaf(pipeName) {
+	if !ValidPipeName(pipeName) {
 		return errors.New("invalid pipe name")
 	}
 	ctx, cancel := context.WithTimeout(ctx, callTimeout)
@@ -74,7 +74,14 @@ func call(ctx context.Context, pipeName string, target responseTarget) error {
 	}
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
-	err = exchange(conn, target)
+	return exchangeError(ctx, exchange(conn, target))
+}
+
+func exchangeError(ctx context.Context, err error) error {
+	var remote *RemoteError
+	if err == nil || errors.As(err, &remote) {
+		return err
+	}
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
@@ -93,6 +100,7 @@ func exchange(conn net.Conn, target responseTarget) error {
 	return readResponse(conn, id, target)
 }
 
-func validLeaf(name string) bool {
+// ValidPipeName reports whether name is a valid nonempty pipe leaf.
+func ValidPipeName(name string) bool {
 	return len(name) <= 128 && name != "." && name != ".." && asciiName.MatchString(name)
 }

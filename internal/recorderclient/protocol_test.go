@@ -110,17 +110,17 @@ func serveTestStatus(server net.Conn) error {
 
 func TestValidLeaf(t *testing.T) {
 	for _, name := range []string{"", ".", "..", `a\b`, "a/b", strings.Repeat("x", 129)} {
-		if validLeaf(name) {
+		if ValidPipeName(name) {
 			t.Fatalf("accepted %q", name)
 		}
 	}
-	if !validLeaf(strings.Repeat("x", 128)) {
+	if !ValidPipeName(strings.Repeat("x", 128)) {
 		t.Fatal("rejected maximum leaf")
 	}
-	if validLeaf("é") {
+	if ValidPipeName("é") {
 		t.Fatal("accepted non-ASCII leaf")
 	}
-	if !validLeaf("kybg-recorder-S-1-5-21") {
+	if !ValidPipeName("synthetic-1") {
 		t.Fatal("rejected SID leaf")
 	}
 }

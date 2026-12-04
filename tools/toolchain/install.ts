@@ -25,6 +25,12 @@ export interface BootstrapOptions {
   readonly specs?: readonly ToolSpec[];
 }
 
+interface InstallContext {
+  readonly binDir: string;
+  readonly platform: NodeJS.Platform;
+  readonly fetcher: FetchLike;
+}
+
 export interface InstalledTool {
   readonly name: string;
   readonly version: string;
@@ -176,21 +182,16 @@ async function fetchVerifiedArchive(spec: ToolSpec, fetcher: FetchLike, workDir:
   return archiveName;
 }
 
-async function installTool(
-  spec: ToolSpec,
-  binDir: string,
-  platform: NodeJS.Platform,
-  fetcher: FetchLike,
-): Promise<InstalledTool> {
-  const destPath = join(binDir, spec.exeName);
-  if (isValidInstalled(destPath, spec.binarySha256, platform)) {
+async function installTool(spec: ToolSpec, ctx: InstallContext): Promise<InstalledTool> {
+  const destPath = join(ctx.binDir, spec.exeName);
+  if (isValidInstalled(destPath, spec.binarySha256, ctx.platform)) {
     return { name: spec.name, version: spec.version, path: destPath, status: 'up-to-date' };
   }
-  mkdirSync(binDir, { recursive: true });
-  const workDir = mkdtempSync(join(binDir, '.tmp-'));
+  mkdirSync(ctx.binDir, { recursive: true });
+  const workDir = mkdtempSync(join(ctx.binDir, '.tmp-'));
   try {
-    const archiveName = await fetchVerifiedArchive(spec, fetcher, workDir);
-    const tarBin = resolveTarExecutable(platform);
+    const archiveName = await fetchVerifiedArchive(spec, ctx.fetcher, workDir);
+    const tarBin = resolveTarExecutable(ctx.platform);
     const tarRes = Bun.spawnSync([tarBin, '-xf', archiveName, spec.member], {
       cwd: workDir,
       stdin: 'ignore',
@@ -208,7 +209,7 @@ async function installTool(
     if (binHash !== spec.binarySha256) {
       throw new Error(`Binary SHA-256 mismatch for ${spec.name}: expected ${spec.binarySha256}, got ${binHash}`);
     }
-    if (platform !== 'win32') chmodSync(extractedPath, 0o755);
+    if (ctx.platform !== 'win32') chmodSync(extractedPath, 0o755);
     renameSync(extractedPath, destPath);
     return { name: spec.name, version: spec.version, path: destPath, status: 'installed' };
   } finally {
@@ -222,14 +223,17 @@ async function installTool(
 export async function bootstrapToolchain(options: BootstrapOptions = {}): Promise<InstalledTool[]> {
   const hostPlatform = options.platform ?? process.platform;
   const target = resolvePlatform(hostPlatform, options.arch ?? process.arch);
-  const binDir = resolve(options.cwd ?? process.cwd(), options.binDir ?? join('.tools', 'bin'));
-  const fetcher: FetchLike = options.fetcher ?? ((url, init) => fetch(url, init));
+  const ctx: InstallContext = {
+    binDir: resolve(options.cwd ?? process.cwd(), options.binDir ?? join('.tools', 'bin')),
+    platform: hostPlatform,
+    fetcher: options.fetcher ?? ((url, init) => fetch(url, init)),
+  };
 
   if (options.verifyHost !== false) verifyHostToolchains(hostPlatform);
 
   const results: InstalledTool[] = [];
   for (const spec of options.specs ?? TOOL_MANIFEST[target]) {
-    results.push(await installTool(spec, binDir, hostPlatform, fetcher));
+    results.push(await installTool(spec, ctx));
   }
   return results;
 }

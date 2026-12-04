@@ -6,10 +6,15 @@ use std::os::windows::io::{AsRawHandle, FromRawHandle};
 use std::ptr::null_mut;
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::thread;
+use std::time::{Duration, Instant};
+
+mod overlapped;
+
+#[cfg(test)]
+mod expiry_tests;
 
 use windows_sys::Win32::Foundation::{
-    CloseHandle, ERROR_NO_DATA, ERROR_PIPE_CONNECTED, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
-    LocalFree,
+    CloseHandle, ERROR_NO_DATA, HANDLE, INVALID_HANDLE_VALUE, LocalFree,
 };
 use windows_sys::Win32::Security::Authorization::{
     ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
@@ -17,16 +22,18 @@ use windows_sys::Win32::Security::Authorization::{
 use windows_sys::Win32::Security::{
     GetTokenInformation, SECURITY_ATTRIBUTES, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
-use windows_sys::Win32::Storage::FileSystem::{FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX};
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_FLAG_FIRST_PIPE_INSTANCE, FILE_FLAG_OVERLAPPED, PIPE_ACCESS_DUPLEX,
+};
 use windows_sys::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, PIPE_REJECT_REMOTE_CLIENTS,
-    PIPE_TYPE_BYTE, PIPE_WAIT,
+    CreateNamedPipeW, DisconnectNamedPipe, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 const PIPE_BUFFER_SIZE: u32 = 65_536 + 4;
 const MAX_PIPE_INSTANCES: u32 = 16;
 const MAX_CLIENTS: usize = MAX_PIPE_INSTANCES as usize - 1;
+const CONNECTION_LIFETIME: Duration = Duration::from_secs(30);
 
 fn failure() -> io::Error {
     io::Error::last_os_error()
@@ -121,6 +128,7 @@ fn create_pipe(name: &str, descriptor: &LocalAllocation, first: bool) -> io::Res
         CreateNamedPipeW(
             name.as_ptr(),
             PIPE_ACCESS_DUPLEX
+                | FILE_FLAG_OVERLAPPED
                 | if first {
                     FILE_FLAG_FIRST_PIPE_INSTANCE
                 } else {
@@ -151,22 +159,25 @@ impl Drop for Permit {
 fn connect(pipe: &File) -> io::Result<()> {
     let handle = pipe.as_raw_handle();
     loop {
-        if unsafe { ConnectNamedPipe(handle, null_mut()) } != 0 {
-            return Ok(());
-        }
-        match unsafe { GetLastError() } {
-            ERROR_PIPE_CONNECTED => return Ok(()),
-            ERROR_NO_DATA => unsafe {
+        match overlapped::connect(pipe) {
+            Ok(()) => return Ok(()),
+            Err(error) if error.raw_os_error() == Some(ERROR_NO_DATA as i32) => unsafe {
                 DisconnectNamedPipe(handle);
             },
-            _ => return Err(failure()),
+            Err(error) => return Err(error),
         }
     }
 }
 
-fn serve_client(pipe: File, permit: Permit) {
-    let mut reader = &pipe;
-    let mut writer = &pipe;
+fn serve_client(pipe: File, permit: Permit, deadline: Instant) {
+    let mut reader = overlapped::PipeIo {
+        pipe: &pipe,
+        deadline,
+    };
+    let mut writer = overlapped::PipeIo {
+        pipe: &pipe,
+        deadline,
+    };
     let _ = super::serve(&mut reader, &mut writer);
     unsafe {
         DisconnectNamedPipe(pipe.as_raw_handle());
@@ -176,6 +187,10 @@ fn serve_client(pipe: File, permit: Permit) {
 }
 
 pub fn run(name: Option<&str>) -> io::Result<()> {
+    run_with_lifetime(name, CONNECTION_LIFETIME)
+}
+
+fn run_with_lifetime(name: Option<&str>, lifetime: Duration) -> io::Result<()> {
     let sid = current_user_sid()?;
     let default_name = format!("kybg-recorder-{sid}");
     let descriptor = security(&sid)?;
@@ -195,7 +210,8 @@ pub fn run(name: Option<&str>) -> io::Result<()> {
             None => create_pipe(name, &descriptor, false)?,
         };
         connect(&pipe)?;
-        thread::Builder::new().spawn(move || serve_client(pipe, permit))?;
+        let deadline = Instant::now() + lifetime;
+        thread::Builder::new().spawn(move || serve_client(pipe, permit, deadline))?;
     }
 }
 
@@ -210,7 +226,7 @@ mod tests {
     const TIMEOUT: Duration = Duration::from_secs(5);
     const RETRY_INTERVAL: Duration = Duration::from_millis(10);
 
-    fn open_client(name: &str) -> io::Result<File> {
+    pub(super) fn open_client(name: &str) -> io::Result<File> {
         let deadline = Instant::now() + TIMEOUT;
         let path = format!(r"\\.\pipe\{name}");
         loop {
@@ -222,7 +238,7 @@ mod tests {
         }
     }
 
-    fn request(name: &str, method: &str) -> io::Result<Vec<u8>> {
+    pub(super) fn request(name: &str, method: &str) -> io::Result<Vec<u8>> {
         let mut pipe = open_client(name)?;
         let request = format!(r#"{{"version":1,"id":"test-1","method":"{method}"}}"#);
         recording_core::write_frame(&mut pipe, request.as_bytes())?;
