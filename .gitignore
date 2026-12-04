@@ -44,3 +44,9 @@ node_modules/
 *.m4s
 *.mkv
 *.pdb
+/.tools/
+.env.*
+!.env.example
+*.dmp
+*.trace
+*.etl

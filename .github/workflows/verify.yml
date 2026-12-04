@@ -1,0 +1,81 @@
+name: Verify
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  native:
+    name: Build and test (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, windows-2025]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 25
+    env:
+      HUSKY: "0"
+      BUN_CONFIG_REGISTRY: https://registry.npmjs.org
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6
+        with:
+          bun-version: 1.4.4
+      - name: Install developer tools
+        run: |
+          rustup show active-toolchain
+          bun install --frozen-lockfile
+          bun tools/toolchain/install.ts
+      - name: Set up the synthetic media tools
+        shell: bash
+        run: bash tools/dev/ci-media.sh
+      - name: Verify
+        run: bun tools/dev/tasks.ts verify
+
+  audit:
+    name: Check dependencies and workflow
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5
+        with:
+          go-version-file: go.mod
+      - uses: taiki-e/install-action@b581dad4aab2de49d9f6c9a8dfadeeef765c8960
+        with:
+          tool: cargo-deny@0.22.3,actionlint@1.7.12
+      - run: actionlint
+      - run: cargo deny --locked check advisories licenses sources
+      - run: go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+      - name: Audit Windows dependencies
+        env:
+          GOOS: windows
+          GOARCH: amd64
+        run: govulncheck ./...
+
+  verify:
+    name: Verify foundation
+    if: always()
+    needs: [native, audit]
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Require native builds and audits
+        env:
+          NATIVE: ${{ needs.native.result }}
+          AUDIT: ${{ needs.audit.result }}
+        run: test "$NATIVE" = success && test "$AUDIT" = success
