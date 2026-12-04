@@ -1,0 +1,17 @@
+{
+  "requests": [
+    { "valid": true, "value": { "version": 1, "id": "first", "method": "hello" } },
+    { "valid": true, "value": { "version": 1, "id": "next-2", "method": "status", "optional": true } },
+    { "valid": false, "value": { "version": 2, "id": "first", "method": "hello" } },
+    { "valid": false, "value": { "version": 1, "id": "", "method": "hello" } },
+    { "valid": false, "value": { "version": 1, "id": "first", "method": "missing" } }
+  ],
+  "responses": [
+    { "valid": true, "value": { "version": 1, "id": "first", "result": { "major": 1, "minor": 0, "capabilities": ["status"] } } },
+    { "valid": true, "value": { "version": 1, "id": "next-2", "result": { "state": "idle", "sessionId": null } } },
+    { "valid": true, "value": { "version": 1, "id": null, "error": { "code": "invalid_request", "message": "Invalid request." } } },
+    { "valid": false, "value": { "version": 1, "id": null, "result": { "state": "idle", "sessionId": null } } },
+    { "valid": false, "value": { "version": 1, "id": null, "result": { "state": "idle", "sessionId": null }, "error": { "code": "invalid_request", "message": "Invalid request." } } },
+    { "valid": false, "value": { "version": 1, "id": "first", "result": { "state": "idle", "sessionId": null }, "error": { "code": "invalid_request", "message": "Invalid request." } } }
+  ]
+}

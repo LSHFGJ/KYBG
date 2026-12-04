@@ -1,0 +1,15 @@
+{
+  "name": "kybg-tools",
+  "private": true,
+  "packageManager": "bun@1.4.4",
+  "scripts": {
+    "prepare": "bun ./node_modules/husky/bin.js",
+    "contracts": "bun test ./contracts"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "21.3.0",
+    "@commitlint/config-conventional": "21.3.0",
+    "ajv": "8.20.0",
+    "husky": "9.1.7"
+  }
+}
