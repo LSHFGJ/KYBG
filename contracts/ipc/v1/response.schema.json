@@ -1,0 +1,46 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["version", "id"],
+  "properties": {
+    "version": { "const": 1 },
+    "id": { "anyOf": [{ "$ref": "#/$defs/id" }, { "type": "null" }] },
+    "result": { "oneOf": [{ "$ref": "#/$defs/hello" }, { "$ref": "#/$defs/status" }] },
+    "error": { "$ref": "#/$defs/error" }
+  },
+  "oneOf": [
+    {
+      "required": ["result"],
+      "properties": { "id": { "$ref": "#/$defs/id" }, "result": true, "error": false }
+    },
+    { "required": ["error"], "properties": { "error": true, "result": false } }
+  ],
+  "$defs": {
+    "id": { "type": "string", "pattern": "^[A-Za-z0-9._-]{1,64}$" },
+    "hello": {
+      "type": "object",
+      "required": ["major", "minor", "capabilities"],
+      "properties": {
+        "major": { "const": 1 },
+        "minor": { "type": "integer", "minimum": 0 },
+        "capabilities": { "type": "array", "items": { "type": "string" }, "uniqueItems": true }
+      }
+    },
+    "status": {
+      "type": "object",
+      "required": ["state", "sessionId"],
+      "properties": {
+        "state": { "type": "string", "minLength": 1 },
+        "sessionId": { "anyOf": [{ "$ref": "#/$defs/id" }, { "type": "null" }] }
+      }
+    },
+    "error": {
+      "type": "object",
+      "required": ["code", "message"],
+      "properties": {
+        "code": { "type": "string", "minLength": 1 },
+        "message": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

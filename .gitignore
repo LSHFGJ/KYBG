@@ -32,3 +32,21 @@ go.work.sum
 # Editor/IDE
 # .idea/
 # .vscode/
+node_modules/
+/target/
+/dist/
+/artifacts/
+*.log
+*.sqlite
+*.sqlite-shm
+*.sqlite-wal
+*.mp4
+*.m4s
+*.mkv
+*.pdb
+/.tools/
+.env.*
+!.env.example
+*.dmp
+*.trace
+*.etl

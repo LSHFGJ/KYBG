@@ -1,0 +1,4 @@
+#!/usr/bin/env sh
+set -eu
+git -c core.whitespace=trailing-space,space-before-indent diff --cached --check
+bun tools/quality/staged.ts
