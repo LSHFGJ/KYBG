@@ -1,2 +1,12 @@
 [licenses]
 allow = ["Apache-2.0", "GPL-3.0-only", "MIT"]
+
+[[licenses.exceptions]]
+name = "libloading"
+version = "=0.9.1"
+allow = ["ISC"]
+
+[[licenses.exceptions]]
+name = "unicode-ident"
+version = "=1.0.27"
+allow = ["Unicode-3.0"]
