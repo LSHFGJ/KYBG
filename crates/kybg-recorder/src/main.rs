@@ -1,11 +1,24 @@
+use std::ffi::OsString;
 use std::io::{self, Read, Write};
 
 use recording_core::{dispatch, read_frame, write_frame};
 
 #[cfg(windows)]
+mod capture;
+mod record;
+#[cfg(windows)]
 mod windows_pipe;
 
 const MAX_PIPE_LEAF_LEN: usize = 128;
+const USAGE: &str = "Usage: kybg-recorder [--stdio | --pipe-name NAME | record --window HWND --pid PID --output PATH --seconds SECS [--fps FPS] [--size WxH]]";
+
+type BoxError = Box<dyn std::error::Error + Send + Sync>;
+
+enum Command {
+    Stdio,
+    Pipe(Option<String>),
+    Record(record::Options),
+}
 
 fn serve(reader: &mut impl Read, writer: &mut impl Write) -> io::Result<()> {
     loop {
@@ -28,23 +41,38 @@ fn valid_leaf(value: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
 }
 
-fn run() -> Result<(), &'static str> {
-    let mut args = std::env::args_os().skip(1);
-    match (args.next(), args.next(), args.next(), args.next()) {
-        (Some(flag), None, None, None) if flag == "--stdio" => {
-            serve(&mut io::stdin().lock(), &mut io::stdout().lock())
-                .map_err(|_| "Connection closed")
-        }
-        (None, None, None, None) => run_pipe(None),
-        (Some(flag), Some(name), None, None) if flag == "--pipe-name" => {
+fn parse_command(mut args: impl Iterator<Item = OsString>) -> Result<Command, &'static str> {
+    let Some(first) = args.next() else {
+        return Ok(Command::Pipe(None));
+    };
+    if first == "record" {
+        return record::parse(args).map(Command::Record);
+    }
+    match (first, args.next(), args.next()) {
+        (flag, None, None) if flag == "--stdio" => Ok(Command::Stdio),
+        (flag, Some(name), None) if flag == "--pipe-name" => {
             let name = name
                 .to_str()
                 .filter(|name| valid_leaf(name))
                 .ok_or("Invalid pipe name")?;
-            run_pipe(Some(name))
+            Ok(Command::Pipe(Some(name.to_owned())))
         }
-        _ => Err("Usage: kybg-recorder [--stdio | --pipe-name NAME]"),
+        _ => Err(USAGE),
     }
+}
+
+fn execute(command: Command) -> Result<(), BoxError> {
+    match command {
+        Command::Stdio => serve(&mut io::stdin().lock(), &mut io::stdout().lock())
+            .map_err(|_| "Connection closed".into()),
+        Command::Pipe(name) => run_pipe(name.as_deref()).map_err(Into::into),
+        Command::Record(options) => run_record(options),
+    }
+}
+
+fn run() -> Result<(), BoxError> {
+    let command = parse_command(std::env::args_os().skip(1))?;
+    execute(command)
 }
 
 #[cfg(windows)]
@@ -55,6 +83,16 @@ fn run_pipe(name: Option<&str>) -> Result<(), &'static str> {
 #[cfg(not(windows))]
 fn run_pipe(_name: Option<&str>) -> Result<(), &'static str> {
     Err("Named pipes are only available on Windows")
+}
+
+#[cfg(windows)]
+fn run_record(options: record::Options) -> Result<(), BoxError> {
+    crate::capture::record(options)
+}
+
+#[cfg(not(windows))]
+fn run_record(_options: record::Options) -> Result<(), BoxError> {
+    Err("Recording is only supported on Windows".into())
 }
 
 fn main() {
@@ -68,6 +106,12 @@ fn main() {
 mod tests {
     use super::*;
     use std::io::Cursor;
+    use std::path::PathBuf;
+    use std::time::Duration;
+
+    fn parse_strs(items: &[&str]) -> Result<Command, &'static str> {
+        parse_command(items.iter().map(OsString::from))
+    }
 
     #[test]
     fn serves_multiple_requests_until_eof() {
@@ -97,5 +141,88 @@ mod tests {
         assert!(!valid_leaf("é"));
         assert!(!valid_leaf("../other"));
         assert!(!valid_leaf(&"a".repeat(MAX_PIPE_LEAF_LEN + 1)));
+    }
+
+    #[test]
+    fn parses_existing_cli_modes() {
+        assert!(matches!(parse_strs(&[]), Ok(Command::Pipe(None))));
+        assert!(matches!(parse_strs(&["--stdio"]), Ok(Command::Stdio)));
+        let Ok(Command::Pipe(Some(name))) = parse_strs(&["--pipe-name", "custom.pipe"]) else {
+            panic!("expected named pipe command");
+        };
+        assert_eq!(name, "custom.pipe");
+    }
+
+    #[test]
+    fn rejects_invalid_existing_cli_modes() {
+        let cases: &[&[&str]] = &[
+            &["--stdio", "extra"],
+            &["--pipe-name"],
+            &["--pipe-name", "../bad"],
+            &["--pipe-name", "ok", "extra"],
+            &["--unknown"],
+        ];
+        for case in cases {
+            assert!(parse_strs(case).is_err());
+        }
+    }
+
+    #[test]
+    fn parses_record_subcommand() {
+        let cmd = parse_strs(&[
+            "record",
+            "--window",
+            "123",
+            "--pid",
+            "456",
+            "--output",
+            "out.mp4",
+            "--seconds",
+            "10",
+            "--fps",
+            "120",
+            "--size",
+            "1280x720",
+        ]);
+        let Ok(Command::Record(opts)) = cmd else {
+            panic!("expected record command");
+        };
+        assert_eq!(
+            opts.target,
+            record::Target {
+                hwnd: 123,
+                pid: 456
+            }
+        );
+        assert_eq!(
+            opts.size,
+            Some(record::Size {
+                width: 1280,
+                height: 720
+            })
+        );
+        assert_eq!(opts.fps.get(), 120);
+        assert_eq!(opts.duration, Duration::from_secs(10));
+        assert_eq!(opts.output, PathBuf::from("out.mp4"));
+        assert!(parse_strs(&["record"]).is_err());
+    }
+
+    #[cfg(not(windows))]
+    #[test]
+    fn linux_record_fails_gracefully() {
+        let Ok(cmd) = parse_strs(&[
+            "record",
+            "--window",
+            "1",
+            "--pid",
+            "2",
+            "--output",
+            "out.mp4",
+            "--seconds",
+            "3",
+        ]) else {
+            panic!("expected valid record command");
+        };
+        assert!(execute(cmd).is_err());
     }
 }
