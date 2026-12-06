@@ -29,6 +29,7 @@ func main() {
 
 func run() error {
 	status := flag.Bool("status", false, "Print recorder status as JSON")
+	playback := reviewFlags()
 	pipe := flag.String("pipe-name", "", "Recorder pipe leaf")
 	dir := flag.String("recordings-dir", os.Getenv("KYBG_RECORDING_DIR"), "Recordings directory (default: Videos/KYBG; or KYBG_RECORDING_DIR)")
 	var replayDir string
@@ -43,6 +44,9 @@ func run() error {
 	flag.Parse()
 	if flag.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments")
+	}
+	if playback.enabled() {
+		return playback.run(*status)
 	}
 	if *status {
 		ctx, cancel := context.WithTimeout(context.Background(), statusTimeout)

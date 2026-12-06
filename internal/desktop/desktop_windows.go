@@ -29,6 +29,8 @@ type app struct {
 	done         chan struct{}
 	pinBusy      bool
 	pinMessage   string
+	review       reviewState
+	player       reviewPlayer
 }
 
 type Options struct {
@@ -46,6 +48,7 @@ func Run(options Options) error {
 	mygo.App.WhenReady(a.open)
 	err := mygo.App.Run()
 	cancel()
+	a.player.stop()
 	if a.window != nil {
 		<-a.done
 	}
@@ -70,6 +73,10 @@ func (a *app) view(c *ui.Context) {
 	theme.Surface = ui.Hex("#20242d")
 	theme.Accent = ui.Hex("#779dfb")
 	c.SetTheme(theme)
+	if a.review.open {
+		a.reviewView(c)
+		return
+	}
 	ui.Column(c).Fill().Padding(40).Gap(20).Children(func() {
 		ui.Text(c, "Recorder").FontSize(30).Bold()
 		ui.Text(c, a.heading).FontSize(22).Bold()
@@ -89,6 +96,9 @@ func (a *app) view(c *ui.Context) {
 		if a.dir != "" && ui.PrimaryButton(c, "Open Recordings").Clicked() {
 			path := a.dir
 			go openPath(path)
+		}
+		if ui.PrimaryButton(c, "Review Recordings").Clicked() {
+			a.openReview()
 		}
 		a.latestControls(c)
 	})

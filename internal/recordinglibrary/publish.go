@@ -66,10 +66,14 @@ func (l *Library) publishStageLocked(stageID, absStage string, info Info) (strin
 	if err != nil {
 		return "", err
 	}
+	var matchID string
+	if info.Match {
+		matchID = info.MatchID
+	}
 	rec := record{
 		ID: stageID, StageRel: filepath.ToSlash(stageRel),
 		Start: info.Start, CreatedAt: time.Now().UTC(),
-		Match: info.Match, Mode: info.Mode, Map: info.Map,
+		Match: info.Match, MatchID: matchID, Mode: info.Mode, Map: info.Map,
 		Size: meta.size, State: statePublishing,
 	}
 	return l.tryPublishSlotsLocked(absStage, rec, info)

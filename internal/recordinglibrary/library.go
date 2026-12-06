@@ -39,10 +39,11 @@ type Options struct {
 
 // Info describes a completed recording being published into the library.
 type Info struct {
-	Start time.Time
-	Match bool
-	Mode  string
-	Map   string
+	Start   time.Time
+	Match   bool
+	MatchID string
+	Mode    string
+	Map     string
 }
 
 // Library manages staging, atomic publication, pinning, quota maintenance, and recent enumeration.

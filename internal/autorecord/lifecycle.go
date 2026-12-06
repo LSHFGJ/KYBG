@@ -6,6 +6,7 @@ import (
 
 	"github.com/LSHFGJ/KYBG/internal/gamewindow"
 	"github.com/LSHFGJ/KYBG/internal/matchsignal"
+	"github.com/LSHFGJ/KYBG/internal/pubgmatchid"
 	"github.com/LSHFGJ/KYBG/internal/recordinglibrary"
 )
 
@@ -187,11 +188,16 @@ func (c *controller) publishCompletedSegment(seg *segment, audioWarn bool) strin
 		_ = c.lib.Abandon(seg.stagePath)
 		return ""
 	}
+	var matchID string
+	if seg.match {
+		matchID = pubgmatchid.FromReplayName(seg.matchKey)
+	}
 	published, err := c.lib.Publish(seg.stagePath, recordinglibrary.Info{
-		Start: seg.startedAt,
-		Match: seg.match,
-		Mode:  seg.mode,
-		Map:   seg.mapName,
+		Start:   seg.startedAt,
+		Match:   seg.match,
+		MatchID: matchID,
+		Mode:    seg.mode,
+		Map:     seg.mapName,
 	})
 	if err != nil {
 		c.handleSpaceOrError(err, "Failed to save recording")

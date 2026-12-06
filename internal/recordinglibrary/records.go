@@ -15,19 +15,21 @@ const (
 )
 
 type record struct {
-	ID              string    `json:"id"`
-	RelPath         string    `json:"relPath"`
-	StageRel        string    `json:"stageRel,omitempty"`
-	FileID          string    `json:"fileId,omitempty"`
-	ModTimeUnixNano int64     `json:"modTimeUnixNano,omitempty"`
-	Start           time.Time `json:"start"`
-	CreatedAt       time.Time `json:"createdAt"`
-	Match           bool      `json:"match"`
-	Mode            string    `json:"mode,omitempty"`
-	Map             string    `json:"map,omitempty"`
-	Size            uint64    `json:"size"`
-	Pinned          bool      `json:"pinned"`
-	State           string    `json:"state"`
+	ID              string          `json:"id"`
+	RelPath         string          `json:"relPath"`
+	StageRel        string          `json:"stageRel,omitempty"`
+	FileID          string          `json:"fileId,omitempty"`
+	ModTimeUnixNano int64           `json:"modTimeUnixNano,omitempty"`
+	Start           time.Time       `json:"start"`
+	CreatedAt       time.Time       `json:"createdAt"`
+	Match           bool            `json:"match"`
+	MatchID         string          `json:"matchId,omitempty"`
+	Mode            string          `json:"mode,omitempty"`
+	Map             string          `json:"map,omitempty"`
+	Size            uint64          `json:"size"`
+	Pinned          bool            `json:"pinned"`
+	State           string          `json:"state"`
+	Review          json.RawMessage `json:"review,omitempty"`
 }
 
 type fileIdentity struct {
