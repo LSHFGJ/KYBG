@@ -3,12 +3,14 @@ use std::num::NonZeroU32;
 use std::path::PathBuf;
 use std::time::Duration;
 
-const DEFAULT_FPS: NonZeroU32 = NonZeroU32::new(60).unwrap();
+const DEFAULT_FPS: NonZeroU32 = NonZeroU32::new(30).unwrap();
 const MIN_SECONDS: u64 = 1;
 const MAX_SECONDS: u64 = 3_600;
 const SESSION_LIMIT: Duration = Duration::from_hours(12);
 const MIN_FPS: u32 = 1;
 const MAX_FPS: u32 = 240;
+const MIN_BITRATE_MBPS: u32 = 1;
+const MAX_BITRATE_MBPS: u32 = 60;
 const MIN_DIMENSION: u32 = 2;
 const MAX_DIMENSION: u32 = 8_192;
 
@@ -27,12 +29,23 @@ pub(crate) struct Size {
 }
 
 #[cfg_attr(not(windows), allow(dead_code))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) enum OutputColor {
+    Auto,
+    #[default]
+    Sdr,
+    Hdr,
+}
+
+#[cfg_attr(not(windows), allow(dead_code))]
 pub(crate) struct Options {
     pub(crate) target: Target,
     pub(crate) size: Option<Size>,
     pub(crate) fps: NonZeroU32,
+    pub(crate) bitrate_mbps: Option<NonZeroU32>,
     pub(crate) duration: Duration,
     pub(crate) until_stop: bool,
+    pub(crate) color: OutputColor,
     pub(crate) output: PathBuf,
 }
 
@@ -44,7 +57,9 @@ struct RawOptions {
     seconds: Option<u64>,
     until_stop: Option<()>,
     fps: Option<NonZeroU32>,
+    bitrate_mbps: Option<NonZeroU32>,
     size: Option<Size>,
+    color: Option<OutputColor>,
 }
 
 impl RawOptions {
@@ -61,8 +76,10 @@ impl RawOptions {
             target: Target { hwnd, pid },
             size: self.size,
             fps: self.fps.unwrap_or(DEFAULT_FPS),
+            bitrate_mbps: self.bitrate_mbps,
             duration,
             until_stop: self.until_stop.is_some(),
+            color: self.color.unwrap_or_default(),
             output,
         })
     }
@@ -89,7 +106,12 @@ fn apply_flag(
         "--seconds" => set_once(&mut raw.seconds, parse_seconds(&require_str(args)?)?),
         "--until-stop" => set_once(&mut raw.until_stop, ()),
         "--fps" => set_once(&mut raw.fps, parse_fps(&require_str(args)?)?),
+        "--bitrate-mbps" => set_once(
+            &mut raw.bitrate_mbps,
+            parse_bitrate_mbps(&require_str(args)?)?,
+        ),
         "--size" => set_once(&mut raw.size, parse_size(&require_str(args)?)?),
+        "--color" => set_once(&mut raw.color, parse_color(&require_str(args)?)?),
         _ => Err("Unknown flag"),
     }
 }
@@ -164,6 +186,15 @@ fn parse_fps(raw: &str) -> Result<NonZeroU32, &'static str> {
     NonZeroU32::new(value).ok_or("Invalid fps")
 }
 
+fn parse_bitrate_mbps(raw: &str) -> Result<NonZeroU32, &'static str> {
+    let digits = parse_decimal_digits(raw)?;
+    let value = digits.parse::<u32>().map_err(|_| "Invalid bitrate")?;
+    if !(MIN_BITRATE_MBPS..=MAX_BITRATE_MBPS).contains(&value) {
+        return Err("Invalid bitrate");
+    }
+    NonZeroU32::new(value).ok_or("Invalid bitrate")
+}
+
 fn parse_dimension(raw: &str) -> Result<u32, &'static str> {
     let digits = parse_decimal_digits(raw)?;
     let value = digits.parse::<u32>().map_err(|_| "Invalid size")?;
@@ -179,6 +210,15 @@ fn parse_size(raw: &str) -> Result<Size, &'static str> {
         width: parse_dimension(width)?,
         height: parse_dimension(height)?,
     })
+}
+
+fn parse_color(raw: &str) -> Result<OutputColor, &'static str> {
+    match raw {
+        "auto" => Ok(OutputColor::Auto),
+        "sdr" => Ok(OutputColor::Sdr),
+        "hdr" => Ok(OutputColor::Hdr),
+        _ => Err("Invalid color"),
+    }
 }
 
 #[cfg(test)]

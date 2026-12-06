@@ -73,7 +73,7 @@ func (a *app) automaticConfig() (autorecord.Config, error) {
 	return autorecord.Config{
 		RecorderPath: filepath.Join(filepath.Dir(exe), "kybg-recorder.exe"),
 		RecordingDir: dir, DemosDir: demos,
-		MaxBytes: a.maxBytes, ReserveBytes: a.reserveBytes,
+		MaxBytes: a.maxBytes, ReserveBytes: a.reserveBytes, CaptureSettings: a.currentCaptureSettings,
 	}, nil
 }
 

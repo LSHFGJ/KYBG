@@ -8,20 +8,24 @@ import (
 	"github.com/LSHFGJ/KYBG/internal/recordinglibrary"
 )
 
-const currentVersion = 1
+const (
+	minVersion     = 1
+	currentVersion = 2
+)
 
 type Service struct {
 	root string
 }
 
 type savedReview struct {
-	Version  int           `json:"version"`
-	MatchID  string        `json:"matchId,omitempty"`
-	Player   string        `json:"player"`
-	Start    time.Time     `json:"start"`
-	Duration time.Duration `json:"duration"`
-	Events   []savedEvent  `json:"events"`
-	Anchors  []Anchor      `json:"anchors,omitempty"`
+	Version             int           `json:"version"`
+	MatchID             string        `json:"matchId,omitempty"`
+	Player              string        `json:"player"`
+	Start               time.Time     `json:"start"`
+	Duration            time.Duration `json:"duration"`
+	FrameOriginUnixNano int64         `json:"frameOriginUnixNano,omitempty"`
+	Events              []savedEvent  `json:"events"`
+	Anchors             []Anchor      `json:"anchors,omitempty"`
 }
 
 type savedEvent struct {
@@ -121,10 +125,7 @@ func save(lib *recordinglibrary.Library, id string, change reviewChange) (Review
 }
 
 func (s savedReview) valid() bool {
-	if s.Version != currentVersion || s.Start.IsZero() || s.Duration <= 0 || s.Player == "" || len(s.Events) == 0 {
-		return false
-	}
-	if s.Events[0].ID != "start" || !s.Events[0].At.Equal(s.Start) {
+	if !s.validHeader() || !s.validOriginField() {
 		return false
 	}
 	if len(s.Anchors) == 0 {
@@ -132,4 +133,25 @@ func (s savedReview) valid() bool {
 	}
 	_, err := s.mapping(s.Anchors)
 	return err == nil
+}
+
+func (s savedReview) validHeader() bool {
+	if s.Version < minVersion || s.Version > currentVersion {
+		return false
+	}
+	if s.Start.IsZero() || s.Duration <= 0 || s.Player == "" || len(s.Events) == 0 {
+		return false
+	}
+	return s.Events[0].ID == "start" && s.Events[0].At.Equal(s.Start)
+}
+
+func (s savedReview) validOriginField() bool {
+	if s.FrameOriginUnixNano < 0 || (s.Version == 1 && s.FrameOriginUnixNano != 0) {
+		return false
+	}
+	if s.FrameOriginUnixNano == 0 {
+		return true
+	}
+	_, ok := s.autoOrigin()
+	return ok
 }

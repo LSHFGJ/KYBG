@@ -8,14 +8,15 @@ import (
 
 // Recording describes a validated, published recording currently owned by the library.
 type Recording struct {
-	ID      string
-	Path    string
-	Start   time.Time
-	Match   bool
-	MatchID string
-	Mode    string
-	Map     string
-	Size    uint64
+	ID                  string
+	Path                string
+	Start               time.Time
+	FrameOriginUnixNano int64
+	Match               bool
+	MatchID             string
+	Mode                string
+	Map                 string
+	Size                uint64
 }
 
 // Recordings returns published, currently owned recordings ordered newest first.
@@ -119,13 +120,14 @@ func recordingFromEntry(entry managedEntry) Recording {
 		matchID = entry.rec.MatchID
 	}
 	return Recording{
-		ID:      entry.rec.ID,
-		Path:    entry.abs,
-		Start:   entry.rec.Start,
-		Match:   entry.rec.Match,
-		MatchID: matchID,
-		Mode:    entry.rec.Mode,
-		Map:     entry.rec.Map,
-		Size:    entry.meta.size,
+		ID:                  entry.rec.ID,
+		Path:                entry.abs,
+		Start:               entry.rec.Start,
+		FrameOriginUnixNano: normalizeFrameOriginUnixNano(entry.rec.FrameOriginUnixNano),
+		Match:               entry.rec.Match,
+		MatchID:             matchID,
+		Mode:                entry.rec.Mode,
+		Map:                 entry.rec.Map,
+		Size:                entry.meta.size,
 	}
 }

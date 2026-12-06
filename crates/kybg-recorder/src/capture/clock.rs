@@ -7,6 +7,14 @@ use std::sync::{
 use std::time::Duration;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
+mod utc;
+pub(super) use utc::ClockSample;
+
+#[link(name = "kernel32")]
+unsafe extern "system" {
+    fn GetSystemTimePreciseAsFileTime(time: *mut windows::Win32::Foundation::FILETIME);
+}
+
 const TICKS_PER_SECOND: u128 = 10_000_000;
 const NANOS_PER_TICK: u64 = 100;
 
@@ -34,6 +42,27 @@ impl CaptureClock {
         let ticks = u128::try_from(counter)? * TICKS_PER_SECOND / u128::from(self.frequency);
         let elapsed = u64::try_from(ticks)?.saturating_sub(self.origin);
         Ok(media_elapsed(elapsed, last_pts, limit))
+    }
+
+    pub(super) fn utc_sample(&self) -> Option<ClockSample> {
+        let mut before = 0;
+        let mut after = 0;
+        let mut time = windows::Win32::Foundation::FILETIME::default();
+        unsafe {
+            QueryPerformanceCounter(&mut before).ok()?;
+            GetSystemTimePreciseAsFileTime(&mut time);
+            QueryPerformanceCounter(&mut after).ok()?;
+        }
+        let filetime = (u64::from(time.dwHighDateTime) << 32) | u64::from(time.dwLowDateTime);
+        ClockSample::new(
+            self.origin,
+            self.frequency,
+            utc::UtcReading {
+                before,
+                after,
+                filetime,
+            },
+        )
     }
 }
 

@@ -23,16 +23,22 @@ type worker struct {
 	stopErr  error
 }
 
-func startWorker(path string, target gamewindow.Target, output string) (*worker, error) {
+type workerTarget struct {
+	window   gamewindow.Target
+	output   string
+	settings CaptureSettings
+}
+
+func startWorker(path string, target workerTarget) (*worker, error) {
+	if err := target.settings.Validate(); err != nil {
+		return nil, err
+	}
 	reader, writer, err := os.Pipe()
 	if err != nil {
 		return nil, &workerError{class: "pipe"}
 	}
 	stderr := &stderrMarkerWriter{}
-	cmd := exec.Command(path, "record",
-		"--window", strconv.FormatUint(uint64(target.HWND), 10),
-		"--pid", strconv.FormatUint(uint64(target.PID), 10),
-		"--output", output, "--until-stop")
+	cmd := exec.Command(path, target.args()...)
 	cmd.Stdin = reader
 	cmd.Stderr = stderr
 	cmd.SysProcAttr = &syscall.SysProcAttr{CreationFlags: windows.CREATE_NO_WINDOW}
@@ -48,8 +54,21 @@ func startWorker(path string, target gamewindow.Target, output string) (*worker,
 	return w, nil
 }
 
+func (t workerTarget) args() []string {
+	return []string{
+		"record",
+		"--window", strconv.FormatUint(uint64(t.window.HWND), 10),
+		"--pid", strconv.FormatUint(uint64(t.window.PID), 10),
+		"--output", t.output, "--until-stop",
+		"--color", string(t.settings.Color), "--size", t.settings.Size,
+		"--fps", strconv.FormatUint(uint64(t.settings.FPS), 10),
+		"--bitrate-mbps", strconv.FormatUint(uint64(t.settings.BitrateMbps), 10),
+	}
+}
+
 func (w *worker) wait(cmd *exec.Cmd, done chan<- error) {
 	err := cmd.Wait()
+	w.stderr.finish()
 	_ = w.Stop()
 	switch {
 	case err != nil:

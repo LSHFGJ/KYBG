@@ -41,6 +41,7 @@ func run() error {
 		return nil
 	})
 	maxStorage := flag.Uint64("max-storage-gib", 20, "Recording storage quota in GiB; keeps at least 2 GiB free")
+	settings := recordingFlags()
 	flag.Parse()
 	if flag.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments")
@@ -60,8 +61,13 @@ func run() error {
 	if *maxStorage == 0 || *maxStorage > ^uint64(0)/gib {
 		return fmt.Errorf("max-storage-gib must be a positive value within the supported range")
 	}
+	capture, err := settings()
+	if err != nil {
+		return err
+	}
 	return desktop.Run(desktop.Options{
 		Pipe: *pipe, RecordingDir: *dir, ReplayDir: replayDir, MaxBytes: *maxStorage * gib, ReserveBytes: 2 * gib,
+		CaptureSettings: capture,
 	})
 }
 

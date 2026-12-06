@@ -35,11 +35,12 @@ var (
 
 // Config configures automatic Steam PUBG match recording and library retention.
 type Config struct {
-	RecorderPath string
-	RecordingDir string
-	DemosDir     string
-	MaxBytes     uint64
-	ReserveBytes uint64
+	RecorderPath    string
+	RecordingDir    string
+	DemosDir        string
+	CaptureSettings func() CaptureSettings
+	MaxBytes        uint64
+	ReserveBytes    uint64
 }
 
 // Status reports the current automatic recording lifecycle state for UI display.

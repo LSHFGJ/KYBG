@@ -8,6 +8,11 @@ use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R16G16B16A16_FLOAT;
 use windows::core::Interface;
 
+pub(super) struct Conversion {
+    pub(super) encoding: Encoding,
+    pub(super) hdr_source: bool,
+}
+
 pub struct ColorConverter {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
@@ -23,8 +28,9 @@ impl ColorConverter {
     pub fn new(
         device: &ID3D11Device,
         context: &ID3D11DeviceContext,
-        encoding: Encoding,
+        conversion: Conversion,
     ) -> Result<Self> {
+        let encoding = conversion.encoding;
         let output = encoding.size;
         if output.width == 0
             || output.height == 0
@@ -39,7 +45,8 @@ impl ColorConverter {
             return Err("Color conversion requires the device's immediate context".into());
         }
         let (texture, planes) = resources::create_output(device, &output, encoding.profile)?;
-        let (vertex, pixels, constants) = resources::create_shaders(device, encoding.profile)?;
+        let (vertex, pixels, constants) =
+            resources::create_shaders(device, encoding.profile, conversion.hdr_source)?;
         Ok(Self {
             device: device.clone(),
             context: context.clone(),

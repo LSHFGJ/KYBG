@@ -135,7 +135,11 @@ func (a *app) importReview(local bool) {
 		data, err := service.Import(ctx, id, source)
 		return func() {
 			a.setReviewData(data)
-			a.review.message = "Telemetry imported. Choose two visible events to align the video."
+			if data.Automatic {
+				a.review.message = "Telemetry imported and aligned to the recording clock."
+			} else {
+				a.review.message = "Telemetry imported. Choose two visible events to align the video."
+			}
 		}, err
 	})
 	if !local {

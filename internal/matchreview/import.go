@@ -38,10 +38,17 @@ func prepareReview(ctx context.Context, recording recordinglibrary.Recording, so
 	if err != nil {
 		return savedReview{}, err
 	}
-	return savedReview{
-		Version: currentVersion, MatchID: pubgmatchid.Normalize(match.ID), Player: player.Name,
-		Start: match.Start, Duration: duration, Events: entriesFor(match, player),
-	}, nil
+	entries := entriesFor(match, player)
+	saved := savedReview{
+		Version:  currentVersion,
+		MatchID:  pubgmatchid.Normalize(match.ID),
+		Player:   player.Name,
+		Start:    match.Start,
+		Duration: duration,
+		Events:   entries,
+	}
+	saved.FrameOriginUnixNano = validatedAutoOrigin(recording, match, saved)
+	return saved, nil
 }
 
 func importMatch(ctx context.Context, source ImportSource) (pubgtelemetry.Match, error) {
@@ -148,5 +155,26 @@ func matchesIdentity(recording recordinglibrary.Recording, match pubgtelemetry.M
 	if recording.MatchID == "" {
 		return true
 	}
-	return pubgmatchid.Normalize(match.ID) == recording.MatchID
+	recMatchID := pubgmatchid.Normalize(recording.MatchID)
+	return recMatchID != "" && pubgmatchid.Normalize(match.ID) == recMatchID
+}
+
+func validatedAutoOrigin(recording recordinglibrary.Recording, match pubgtelemetry.Match, saved savedReview) int64 {
+	recMatchID := pubgmatchid.Normalize(recording.MatchID)
+	if recMatchID == "" || pubgmatchid.Normalize(match.ID) != recMatchID || recording.FrameOriginUnixNano <= 0 {
+		return 0
+	}
+	origin := time.Unix(0, recording.FrameOriginUnixNano).UTC()
+	start := recording.Start.Round(0)
+	if !isPlausibleClock(start) || !isPlausibleClock(origin) {
+		return 0
+	}
+	delta := origin.Sub(start)
+	if delta < -recordingClockTolerance || delta > recordingClockTolerance {
+		return 0
+	}
+	if !match.End.After(origin) || !saved.validAutoOrigin(origin) {
+		return 0
+	}
+	return origin.UnixNano()
 }

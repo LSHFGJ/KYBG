@@ -192,12 +192,17 @@ func (c *controller) publishCompletedSegment(seg *segment, audioWarn bool) strin
 	if seg.match {
 		matchID = pubgmatchid.FromReplayName(seg.matchKey)
 	}
+	var origin int64
+	if worker, ok := seg.worker.(interface{ frameOriginUnixNano() int64 }); ok {
+		origin = worker.frameOriginUnixNano()
+	}
 	published, err := c.lib.Publish(seg.stagePath, recordinglibrary.Info{
-		Start:   seg.startedAt,
-		Match:   seg.match,
-		MatchID: matchID,
-		Mode:    seg.mode,
-		Map:     seg.mapName,
+		Start:               seg.startedAt,
+		Match:               seg.match,
+		MatchID:             matchID,
+		Mode:                seg.mode,
+		Map:                 seg.mapName,
+		FrameOriginUnixNano: origin,
 	})
 	if err != nil {
 		c.handleSpaceOrError(err, "Failed to save recording")

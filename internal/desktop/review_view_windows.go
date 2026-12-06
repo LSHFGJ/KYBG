@@ -86,31 +86,95 @@ func (a *app) reviewImportControls(c *ui.Context) {
 
 func (a *app) reviewTimeline(c *ui.Context) {
 	r := &a.review
+	aligned := reviewHasAlignment(r.data)
 	ui.Text(c, fmt.Sprintf("Match %s · Player %s", r.data.MatchID, r.data.Player)).Bold()
 	ui.Text(c, "Match start: 00:00:00.000. Timeline times are relative to match start.")
-	ui.Text(c, "Open the original and find the same visible event in the video. Select two different events below and enter their video positions.")
-	for i := range r.anchorID {
-		ui.Text(c, fmt.Sprintf("Anchor %d: %s", i+1, reviewEventLabel(r.data.Events, r.anchorID[i])))
-		ui.TextInput(c.Key(fmt.Sprintf("anchor-position-%d", i)), &r.anchorPosition[i]).Placeholder("hh:mm:ss.mmm or seconds").Disabled(r.busy)
-	}
-	if ui.Button(c, "Calibrate Alignment").Disabled(r.busy).Clicked() {
-		a.alignReview()
-	}
-	if reviewAligned(r.data) && reviewEventSeekable(r.data.Events, "start") {
+	ui.Text(c, reviewAlignmentStatus(r.data))
+	if aligned && reviewEventSeekable(r.data.Events, "start") {
 		if ui.Button(c, "Play from Match Start").Disabled(r.busy).Clicked() {
 			a.playReview("start")
 		}
-	} else if !reviewAligned(r.data) {
+	} else if !aligned {
 		ui.Text(c, "Seeking is available after a valid alignment.")
 	} else {
 		ui.Text(c, "Match start is outside the seekable part of this recording.")
 	}
+	a.reviewCalibrationControls(c)
 	ui.Text(c, "Timeline").FontSize(18).Bold()
 	start, end := reviewPageBounds(r.eventPage, len(r.data.Events))
 	for _, event := range r.data.Events[start:end] {
 		a.reviewEventRow(c, event)
 	}
 	reviewPager(c, &r.eventPage, len(r.data.Events), r.busy, "events")
+}
+
+type overrideDisclosureState struct {
+	open  bool
+	draft bool
+}
+
+func (a *app) reviewCalibrationControls(c *ui.Context) {
+	r := &a.review
+	if !r.data.Automatic {
+		a.reviewCalibrationForm(c, "Calibrate Alignment", "Open the original and find the same visible event in the video. Select two different events below and enter their video positions.")
+		return
+	}
+	section := ui.Column(c.Key("manual-override-" + r.selected.ID)).Gap(8)
+	state := ui.Local(section, "disclosure", func() overrideDisclosureState {
+		return overrideDisclosureState{}
+	})
+	hasDraft := reviewAnchorDraftStarted(r)
+	if hasDraft && !state.draft {
+		state.open = true
+	}
+	state.draft = hasDraft
+	section.Children(func() {
+		ui.Collapsible(c, "Manual alignment override (optional)", &state.open, func() {
+			a.reviewCalibrationForm(c, "Override Alignment", "Select two different events below and enter their video positions to override automatic alignment.")
+		})
+	})
+}
+
+func (a *app) reviewCalibrationForm(c *ui.Context, buttonLabel, instructions string) {
+	r := &a.review
+	ui.Text(c, instructions)
+	for i := range r.anchorID {
+		ui.Text(c, fmt.Sprintf("Anchor %d: %s", i+1, reviewEventLabel(r.data.Events, r.anchorID[i])))
+		ui.TextInput(c.Key(fmt.Sprintf("anchor-position-%d", i)), &r.anchorPosition[i]).Placeholder("hh:mm:ss.mmm or seconds").Disabled(r.busy)
+	}
+	if ui.Button(c, buttonLabel).Disabled(r.busy).Clicked() {
+		a.alignReview()
+	}
+}
+
+func reviewAnchorDraftStarted(r *reviewState) bool {
+	return r.anchorID[0] != "" || r.anchorID[1] != "" || r.anchorPosition[0] != "" || r.anchorPosition[1] != ""
+}
+
+func reviewHasAlignment(data matchreview.Review) bool {
+	if reviewAligned(data) {
+		return true
+	}
+	if !data.Automatic {
+		return false
+	}
+	for _, event := range data.Events {
+		if event.Seekable {
+			return true
+		}
+	}
+	return false
+}
+
+func reviewAlignmentStatus(data matchreview.Review) string {
+	switch {
+	case data.Automatic && reviewHasAlignment(data):
+		return "Alignment: Automatic from recording clock (manual override optional)."
+	case reviewAligned(data):
+		return "Alignment: Manual (two-anchor calibration)."
+	default:
+		return "Alignment: Manual calibration required."
+	}
 }
 
 func (a *app) reviewEventRow(c *ui.Context, event matchreview.Event) {
@@ -123,7 +187,7 @@ func (a *app) reviewEventRow(c *ui.Context, event matchreview.Event) {
 		if ui.Button(c.Key("anchor-2-"+event.ID), "Set Anchor 2").Disabled(r.busy).Clicked() {
 			r.anchorID[1] = event.ID
 		}
-		if reviewAligned(r.data) && event.Seekable {
+		if reviewHasAlignment(r.data) && event.Seekable {
 			if ui.Button(c.Key("play-"+event.ID), "Play Event at "+formatReviewTime(event.VideoTime)).Disabled(r.busy).Clicked() {
 				a.playReview(event.ID)
 			}

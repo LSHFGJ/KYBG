@@ -21,12 +21,17 @@ fn parses_defaults_and_optional_flags() {
         }
     );
     assert_eq!(opts.size, None);
-    assert_eq!(opts.fps.get(), 60);
+    assert_eq!(opts.fps.get(), 30);
+    assert_eq!(opts.bitrate_mbps, None);
     assert_eq!(opts.duration, Duration::from_secs(15));
+    assert_eq!(opts.color, OutputColor::Sdr);
     assert_eq!(opts.output, PathBuf::from("out.mp4"));
+}
 
+#[test]
+fn parses_reordered_optional_flags() {
     let reordered = parse_line(
-        "--size 1920x1080 --fps 240 --seconds 3600 --output clip.mp4 --pid 1 --window 1",
+        "--size 1920x1080 --fps 240 --bitrate-mbps 12 --seconds 3600 --output clip.mp4 --pid 1 --window 1",
     )
     .unwrap();
     assert_eq!(
@@ -37,12 +42,13 @@ fn parses_defaults_and_optional_flags() {
         })
     );
     assert_eq!(reordered.fps.get(), 240);
+    assert_eq!(reordered.bitrate_mbps.map(NonZeroU32::get), Some(12));
     assert_eq!(reordered.duration, Duration::from_secs(3600));
 }
 
 #[test]
 fn accepts_boundary_values() {
-    let min = parse_with_base("--fps 1 --size 2x2").unwrap();
+    let min = parse_with_base("--fps 1 --size 2x2 --bitrate-mbps 1").unwrap();
     assert_eq!(
         min.size,
         Some(Size {
@@ -51,10 +57,11 @@ fn accepts_boundary_values() {
         })
     );
     assert_eq!(min.fps.get(), 1);
+    assert_eq!(min.bitrate_mbps.map(NonZeroU32::get), Some(1));
     assert_eq!(min.duration, Duration::from_secs(1));
 
     let max = parse_line(&format!(
-        "--window {} --pid {} --output b.mp4 --seconds 3600 --fps 240 --size 8192x8192",
+        "--window {} --pid {} --output b.mp4 --seconds 3600 --fps 240 --bitrate-mbps 60 --size 8192x8192",
         isize::MAX,
         u32::MAX,
     ))
@@ -66,6 +73,7 @@ fn accepts_boundary_values() {
             pid: u32::MAX
         }
     );
+    assert_eq!(max.bitrate_mbps.map(NonZeroU32::get), Some(60));
     assert_eq!(
         max.size,
         Some(Size {
@@ -130,7 +138,11 @@ fn rejects_missing_and_duplicate_flags() {
         "--output b",
         "--seconds 2",
         "--fps 30 --fps 60",
+        "--bitrate-mbps 3 --bitrate-mbps 6",
+        "--bitrate-mbps 3 --bitrate-mbps 3",
         "--size 2x2 --size 4x4",
+        "--color auto --color sdr",
+        "--color hdr --color hdr",
     ];
     for extra in duplicates {
         assert!(
@@ -181,4 +193,99 @@ fn rejects_invalid_size_values() {
             "expected size failure for: {size}"
         );
     }
+}
+
+#[test]
+fn parses_color_flag_variants() {
+    for (flag, expected) in [
+        ("auto", OutputColor::Auto),
+        ("sdr", OutputColor::Sdr),
+        ("hdr", OutputColor::Hdr),
+    ] {
+        let opts = parse_with_base(&format!("--color {flag}")).unwrap();
+        assert_eq!(opts.color, expected);
+    }
+
+    let reordered =
+        parse_line("--color hdr --window 1 --pid 2 --output clip.mp4 --until-stop").unwrap();
+    assert_eq!(reordered.color, OutputColor::Hdr);
+    assert!(reordered.until_stop);
+
+    fn assert_traits<T: Copy + Eq + std::fmt::Debug>(value: T) -> T {
+        let copied = value;
+        assert_eq!(copied, value);
+        let _ = format!("{copied:?}");
+        copied
+    }
+    assert_eq!(assert_traits(OutputColor::default()), OutputColor::Sdr);
+    assert_eq!(assert_traits(OutputColor::Auto), OutputColor::Auto);
+}
+
+#[test]
+fn rejects_invalid_color_flag_values() {
+    for invalid in ["", "AUTO", "SDR", "HDR", "bt709", "pq", "unknown"] {
+        let args = [
+            "--window",
+            "1",
+            "--pid",
+            "1",
+            "--output",
+            "o",
+            "--seconds",
+            "1",
+            "--color",
+            invalid,
+        ];
+        assert!(
+            parse(args.into_iter().map(OsString::from)).is_err(),
+            "expected color failure for: {invalid}"
+        );
+    }
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStringExt;
+        let bad_utf8 = OsString::from_vec(vec![b's', b'd', 0xff]);
+        let args = [
+            OsString::from("--window"),
+            OsString::from("1"),
+            OsString::from("--pid"),
+            OsString::from("1"),
+            OsString::from("--output"),
+            OsString::from("o"),
+            OsString::from("--seconds"),
+            OsString::from("1"),
+            OsString::from("--color"),
+            bad_utf8,
+        ];
+        assert!(parse(args.into_iter()).is_err());
+    }
+
+    assert!(parse_with_base("--color").is_err());
+    assert!(parse_with_base("--color=sdr").is_err());
+}
+
+#[test]
+fn rejects_invalid_bitrate_mbps_values() {
+    for invalid in ["", "0", "61", "-1", "+3", "3.5", "0x10", "3M"] {
+        let args = [
+            "--window",
+            "1",
+            "--pid",
+            "1",
+            "--output",
+            "o",
+            "--seconds",
+            "1",
+            "--bitrate-mbps",
+            invalid,
+        ];
+        assert!(
+            parse(args.into_iter().map(OsString::from)).is_err(),
+            "expected bitrate failure for: {invalid}"
+        );
+    }
+
+    assert!(parse_with_base("--bitrate-mbps").is_err());
+    assert!(parse_with_base("--bitrate-mbps=3").is_err());
 }

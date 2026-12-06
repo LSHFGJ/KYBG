@@ -42,20 +42,50 @@ float2 psUV(float4 pos : SV_Position) : SV_Target {
     return float2(quantize(uv.x, 896.0, 512.0, 64.0, 960.0), quantize(uv.y, 896.0, 512.0, 64.0, 960.0));
 }
 
-float3 sdrYuv(float2 pixel) {
-    float3 rgb = saturate(sampleWindow(pixel));
+static const float3 luma709 = float3(0.2126, 0.7152, 0.0722);
+
+float3 sdrYuv(float3 linear) {
+    float3 rgb = saturate(linear);
     float3 encoded = lerp(4.5 * rgb, 1.099 * pow(rgb, 0.45) - 0.099, step(0.018, rgb));
-    float y = dot(encoded, float3(0.2126, 0.7152, 0.0722));
+    float y = dot(encoded, luma709);
     return float3(y, (encoded.b - y) / 1.8556, (encoded.r - y) / 1.5748);
 }
 float quantize8(float x, float scale, float offset, float low, float high) {
     return round(clamp(x * scale + offset, low, high)) / 255.0;
 }
 float psSdrY(float4 pos : SV_Position) : SV_Target {
-    return quantize8(sdrYuv(pos.xy).x, 219.0, 16.0, 16.0, 235.0);
+    return quantize8(sdrYuv(sampleWindow(pos.xy)).x, 219.0, 16.0, 16.0, 235.0);
 }
 float2 psSdrUV(float4 pos : SV_Position) : SV_Target {
     float2 p = floor(pos.xy) * 2.0 + 0.5;
-    float2 uv = (sdrYuv(p).yz + sdrYuv(p + float2(1, 0)).yz + sdrYuv(p + float2(0, 1)).yz + sdrYuv(p + 1).yz) * 0.25;
+    float2 uv = (sdrYuv(sampleWindow(p)).yz + sdrYuv(sampleWindow(p + float2(1, 0))).yz
+               + sdrYuv(sampleWindow(p + float2(0, 1))).yz + sdrYuv(sampleWindow(p + 1)).yz) * 0.25;
+    return float2(quantize8(uv.x, 224.0, 128.0, 16.0, 240.0), quantize8(uv.y, 224.0, 128.0, 16.0, 240.0));
+}
+
+float3 toneMappedYuv(float2 pixel) {
+    const float knee = 0.55;
+    const float headroom = 1.0 - knee;
+    float3 rgb = sampleWindow(pixel);
+    float y = dot(rgb, luma709);
+    if (y <= 0.0) return 0.0;
+    // Preserve shadows and roll highlights toward white. In scRGB, the
+    // nominal 80-nit white (1.0) maps to 0.775 in linear SDR.
+    float over = max(y - knee, 0.0);
+    float mapped = min(y, knee) + over / (1.0 + over / headroom);
+    float3 chroma = (rgb - y) * (mapped / y);
+    // Fit wide-gamut colors to BT.709 at the same luminance and hue.
+    float upper = max(chroma.r, max(chroma.g, chroma.b));
+    float lower = -min(chroma.r, min(chroma.g, chroma.b));
+    const float epsilon = 1e-6;
+    float chromaScale = saturate(min((1.0 - mapped) / max(upper, epsilon), mapped / max(lower, epsilon)));
+    return sdrYuv(mapped + chroma * chromaScale);
+}
+float psToneMappedY(float4 pos : SV_Position) : SV_Target {
+    return quantize8(toneMappedYuv(pos.xy).x, 219.0, 16.0, 16.0, 235.0);
+}
+float2 psToneMappedUV(float4 pos : SV_Position) : SV_Target {
+    float2 p = floor(pos.xy) * 2.0 + 0.5;
+    float2 uv = (toneMappedYuv(p).yz + toneMappedYuv(p + float2(1, 0)).yz + toneMappedYuv(p + float2(0, 1)).yz + toneMappedYuv(p + 1).yz) * 0.25;
     return float2(quantize8(uv.x, 224.0, 128.0, 16.0, 240.0), quantize8(uv.y, 224.0, 128.0, 16.0, 240.0));
 }

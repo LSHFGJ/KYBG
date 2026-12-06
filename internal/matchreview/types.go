@@ -29,11 +29,12 @@ type Event struct {
 
 // Review contains the original duration, event candidates and confirmed alignment.
 type Review struct {
-	MatchID  string
-	Player   string
-	Events   []Event
-	Anchors  []Anchor
-	Duration time.Duration
+	MatchID   string
+	Player    string
+	Events    []Event
+	Anchors   []Anchor
+	Duration  time.Duration
+	Automatic bool
 }
 
 // Seek targets the original recording without writing to it.

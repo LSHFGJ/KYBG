@@ -10,7 +10,7 @@ mod record;
 mod windows_pipe;
 
 const MAX_PIPE_LEAF_LEN: usize = 128;
-const USAGE: &str = "Usage: kybg-recorder [--stdio | --pipe-name NAME | record --window HWND --pid PID --output PATH (--seconds SECS | --until-stop) [--fps FPS] [--size WxH]]";
+const USAGE: &str = "Usage: kybg-recorder [--stdio | --pipe-name NAME | record --window HWND --pid PID --output PATH (--seconds SECS | --until-stop) [--fps FPS] [--size WxH] [--bitrate-mbps MBPS] [--color auto|sdr|hdr]]";
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
@@ -202,9 +202,44 @@ mod tests {
             })
         );
         assert_eq!(opts.fps.get(), 120);
+        assert_eq!(opts.bitrate_mbps, None);
         assert_eq!(opts.duration, Duration::from_secs(10));
+        assert_eq!(opts.color, record::OutputColor::Sdr);
         assert_eq!(opts.output, PathBuf::from("out.mp4"));
         assert!(parse_strs(&["record"]).is_err());
+    }
+
+    #[test]
+    fn parses_record_subcommand_with_color_and_bitrate() {
+        let Ok(Command::Record(opts)) = parse_strs(&[
+            "record",
+            "--window",
+            "123",
+            "--pid",
+            "456",
+            "--output",
+            "out.mp4",
+            "--until-stop",
+            "--bitrate-mbps",
+            "3",
+            "--color",
+            "auto",
+        ]) else {
+            panic!("expected record command with --bitrate-mbps 3 --color auto");
+        };
+        assert_eq!(opts.fps.get(), 30);
+        assert_eq!(opts.size, None);
+        assert_eq!(opts.bitrate_mbps.map(std::num::NonZeroU32::get), Some(3));
+        assert_eq!(opts.color, record::OutputColor::Auto);
+    }
+
+    #[test]
+    fn usage_advertises_record_flags() {
+        let Err(usage) = parse_strs(&["--unknown"]) else {
+            panic!("expected usage error");
+        };
+        assert!(usage.contains("[--bitrate-mbps MBPS]"));
+        assert!(usage.contains("[--color auto|sdr|hdr]"));
     }
 
     #[cfg(not(windows))]

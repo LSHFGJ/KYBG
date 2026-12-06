@@ -108,11 +108,13 @@ fn bytecode(blob: &ID3DBlob) -> &[u8] {
 pub(super) fn create_shaders(
     device: &ID3D11Device,
     profile: ColorProfile,
+    hdr_source: bool,
 ) -> Result<(ID3D11VertexShader, [ID3D11PixelShader; 2], ID3D11Buffer)> {
     let vertex_code = compile(b"vs\0", b"vs_4_0\0")?;
-    let (y_entry, uv_entry): (&[u8], &[u8]) = match profile {
-        ColorProfile::Sdr => (b"psSdrY\0", b"psSdrUV\0"),
-        ColorProfile::Hdr => (b"psY\0", b"psUV\0"),
+    let (y_entry, uv_entry): (&[u8], &[u8]) = match (profile, hdr_source) {
+        (ColorProfile::Sdr, true) => (b"psToneMappedY\0", b"psToneMappedUV\0"),
+        (ColorProfile::Sdr, false) => (b"psSdrY\0", b"psSdrUV\0"),
+        (ColorProfile::Hdr, _) => (b"psY\0", b"psUV\0"),
     };
     let y_code = compile(y_entry, b"ps_4_0\0")?;
     let uv_code = compile(uv_entry, b"ps_4_0\0")?;
