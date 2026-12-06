@@ -79,6 +79,7 @@ dependencies = [
  "recording-core",
  "tempfile",
  "windows",
+ "windows-core",
  "windows-sys",
 ]
 

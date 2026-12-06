@@ -2,9 +2,10 @@ use super::invalid;
 use std::{io, time::Duration};
 
 const HUNDRED_NS_PER_SECOND: u64 = 10_000_000;
-const MAX_SECONDS: u64 = 3_600;
 const PRECISE_SECONDS: u64 = 429;
 const LONG_TIMESCALE: u32 = 1_000_000;
+const HOURS_TIMESCALE: u32 = 10_000;
+const LONG_SECONDS: u64 = 4_294;
 const NANOS_PER_SECOND: u128 = 1_000_000_000;
 
 pub(super) struct Timeline {
@@ -17,13 +18,15 @@ pub(super) struct Timeline {
 
 impl Timeline {
     pub fn new(duration: Duration) -> Result<Self, io::Error> {
-        if duration.is_zero() || duration > Duration::from_secs(MAX_SECONDS) {
-            return Err(invalid("duration must be positive and at most one hour"));
+        if duration.is_zero() {
+            return Err(invalid("duration must be positive"));
         }
         let timescale = if duration <= Duration::from_secs(PRECISE_SECONDS) {
             HUNDRED_NS_PER_SECOND as u32
-        } else {
+        } else if duration <= Duration::from_secs(LONG_SECONDS) {
             LONG_TIMESCALE
+        } else {
+            HOURS_TIMESCALE
         };
         let duration_ns = duration.as_nanos();
         let end = round_ticks(duration_ns, timescale)?;
@@ -72,8 +75,20 @@ impl Timeline {
     pub fn timescale(&self) -> u32 {
         self.timescale
     }
-    pub fn end_tick(&self) -> u32 {
-        self.end
+    pub fn end_tick(&self, elapsed: Duration) -> Result<u32, io::Error> {
+        if elapsed.is_zero() || elapsed.as_nanos() > self.duration_ns {
+            return Err(invalid("elapsed duration is outside the recording"));
+        }
+        let (pts, tick) = self
+            .previous
+            .ok_or_else(|| invalid("movie contains no frames"))?;
+        let origin = self
+            .origin
+            .ok_or_else(|| invalid("movie contains no frames"))?;
+        if elapsed.as_nanos() <= u128::from(pts - origin) * 100 {
+            return Err(invalid("elapsed duration must follow the last frame"));
+        }
+        Ok(round_ticks(elapsed.as_nanos(), self.timescale)?.max(tick + 1))
     }
 }
 
@@ -93,7 +108,7 @@ mod tests {
         t.commit(123, 0);
         assert_eq!(t.check(124).unwrap(), 1);
         assert!(t.check(20_000_123).is_err());
-        assert_eq!(t.end_tick(), 20_000_000);
+        assert_eq!(t.end_tick(Duration::from_secs(2)).unwrap(), 20_000_000);
     }
 
     #[test]
@@ -105,15 +120,30 @@ mod tests {
         assert_eq!(t.check(105).unwrap(), 1);
         t.commit(105, 1);
         assert_eq!(t.check(115).unwrap(), 2);
-        assert_eq!(t.end_tick(), 3_600_000_000);
+        assert_eq!(
+            t.end_tick(Duration::from_secs(3_600)).unwrap(),
+            3_600_000_000
+        );
     }
 
     #[test]
     fn bounds_duration_and_rejects_end_rounding() {
         assert!(Timeline::new(Duration::ZERO).is_err());
-        assert!(Timeline::new(Duration::from_secs(3601)).is_err());
+        assert!(Timeline::new(Duration::from_secs(3601)).is_ok());
         let mut t = Timeline::new(Duration::from_secs(430)).unwrap();
         t.commit(0, 0);
         assert!(t.check(4_299_999_999).is_err());
+    }
+
+    #[test]
+    fn early_end_keeps_the_last_frame_positive() {
+        let mut t = Timeline::new(Duration::from_secs(4_300)).unwrap();
+        t.commit(100, t.check(100).unwrap());
+        let pts = 600;
+        t.commit(pts, t.check(pts).unwrap());
+        assert!(t.end_tick(Duration::from_nanos(50_000)).is_err());
+        assert_eq!(t.end_tick(Duration::from_nanos(50_001)).unwrap(), 2);
+        assert_eq!(t.end_tick(Duration::from_millis(250)).unwrap(), 2_500);
+        assert!(t.end_tick(Duration::from_secs(4_301)).is_err());
     }
 }

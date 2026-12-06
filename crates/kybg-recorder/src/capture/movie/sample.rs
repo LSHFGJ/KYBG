@@ -22,9 +22,11 @@ impl Configuration {
             return Err(invalid("short SPS"));
         }
         let profile = rbsp[1];
-        if profile & 31 != 2 {
-            return Err(invalid("expected HEVC Main10 profile"));
-        }
+        let bit_depth = match profile & 31 {
+            1 => 8,
+            2 => 10,
+            _ => return Err(invalid("expected HEVC Main or Main10 profile")),
+        };
         let compatibility = u32::from_be_bytes(rbsp[2..6].try_into().unwrap());
         let mut constraint = [0u8; 8];
         constraint[2..].copy_from_slice(&rbsp[6..12]);
@@ -46,8 +48,8 @@ impl Configuration {
             general_constraint_indicator_flags: u64::from_be_bytes(constraint),
             general_level_idc: rbsp[12],
             chroma_format_idc: 1,
-            bit_depth_luma: 10,
-            bit_depth_chroma: 10,
+            bit_depth_luma: bit_depth,
+            bit_depth_chroma: bit_depth,
             num_temporal_layers: ((rbsp[0] >> 1) & 7) + 1,
             temporal_id_nested: rbsp[0] & 1 != 0,
             length_size: 4,

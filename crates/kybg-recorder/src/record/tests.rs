@@ -76,6 +76,16 @@ fn accepts_boundary_values() {
 }
 
 #[test]
+fn supervised_recording_has_an_exclusive_stop_policy() {
+    let args = "--window 1 --pid 2 --output clip.mp4";
+    let supervised = parse_line(&format!("{args} --until-stop")).unwrap();
+    assert!(supervised.until_stop);
+    assert!(!parse_with_base("").unwrap().until_stop);
+    assert!(parse_with_base("--until-stop").is_err());
+    assert!(parse_line(&format!("{args} --until-stop --until-stop")).is_err());
+}
+
+#[test]
 fn supports_non_utf8_os_string_output() {
     #[cfg(unix)]
     let raw_path = {

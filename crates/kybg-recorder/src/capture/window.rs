@@ -175,6 +175,15 @@ impl WindowFrames {
         self.size
     }
 
+    pub fn ended(&self) -> bool {
+        self.signal
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .closed
+            || validate_identity(self.target).is_err()
+    }
+
     pub fn next(&mut self, timeout: Duration) -> Result<Option<Frame>> {
         if !self.started {
             return Err(error("Capture has not started"));

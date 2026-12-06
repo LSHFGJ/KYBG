@@ -1,7 +1,8 @@
-use super::{Result, check, session::Session};
+use super::super::Size;
+use super::{ColorProfile, Encoding, Result, check, session::Session};
 use mini_nvcodec::{NvencApiVersion, guids::*, nvenc_sys::*};
 
-pub(super) fn initialize(session: &mut Session, size: &super::Size, fps: u32) -> Result<()> {
+pub(super) fn initialize(session: &mut Session, encoding: Encoding, fps: u32) -> Result<()> {
     let v = session.version;
     let mut preset: NV_ENC_PRESET_CONFIG = unsafe { std::mem::zeroed() };
     preset.version = v.preset_config_ver();
@@ -24,7 +25,10 @@ pub(super) fn initialize(session: &mut Session, size: &super::Size, fps: u32) ->
     )?;
     let mut config = preset.presetCfg;
     config.version = v.config_ver();
-    config.profileGUID = NV_ENC_HEVC_PROFILE_MAIN10_GUID;
+    config.profileGUID = match encoding.profile {
+        ColorProfile::Sdr => NV_ENC_HEVC_PROFILE_MAIN_GUID,
+        ColorProfile::Hdr => NV_ENC_HEVC_PROFILE_MAIN10_GUID,
+    };
     config.frameIntervalP = 1;
     config.gopLength = fps.saturating_mul(2).max(1);
     config.rcParams.rateControlMode = NV_ENC_PARAMS_RC_MODE::CONSTQP;
@@ -37,14 +41,14 @@ pub(super) fn initialize(session: &mut Session, size: &super::Size, fps: u32) ->
     config.rcParams.set_enableExtLookahead(0);
     config.rcParams.set_enableLookahead(0);
     config.rcParams.lookaheadDepth = 0;
-    configure_hevc(&mut config, v, fps);
-    initialize_encoder(session, (size, fps), &mut config)?;
+    configure_hevc(&mut config, v, (fps, encoding.profile));
+    initialize_encoder(session, (&encoding.size, fps), &mut config)?;
     session.create_bitstream()
 }
 
 fn initialize_encoder(
     session: &mut Session,
-    dimensions: (&super::Size, u32),
+    dimensions: (&Size, u32),
     config: &mut NV_ENC_CONFIG,
 ) -> Result<()> {
     let (size, fps) = dimensions;
@@ -70,29 +74,46 @@ fn initialize_encoder(
                 .nvEncInitializeEncoder
                 .expect("validated NVENC function"))(session.handle, &mut params)
         },
-        "initialize HEVC Main10 encoder; adapter, format or extent may be unsupported",
+        "initialize HEVC encoder; adapter, format or extent may be unsupported",
     )?;
     Ok(())
 }
 
-fn configure_hevc(config: &mut NV_ENC_CONFIG, version: NvencApiVersion, fps: u32) {
+fn configure_hevc(
+    config: &mut NV_ENC_CONFIG,
+    version: NvencApiVersion,
+    settings: (u32, ColorProfile),
+) {
+    let (fps, profile) = settings;
     let hevc = unsafe { &mut config.encodeCodecConfig.hevcConfig };
     hevc.idrPeriod = fps.saturating_mul(2).max(1);
     hevc.set_repeatSPSPPS(1);
     hevc.set_disableSPSPPS(0);
     hevc.set_chromaFormatIDC(1);
+    let hdr = matches!(profile, ColorProfile::Hdr);
     if version >= NvencApiVersion::V12_2 {
         hevc.set_pixelBitDepthMinus8(0);
-        hevc.inputBitDepth = NV_ENC_BIT_DEPTH::DEPTH_10;
-        hevc.outputBitDepth = NV_ENC_BIT_DEPTH::DEPTH_10;
+        let depth = if hdr {
+            NV_ENC_BIT_DEPTH::DEPTH_10
+        } else {
+            NV_ENC_BIT_DEPTH::DEPTH_8
+        };
+        hevc.inputBitDepth = depth;
+        hevc.outputBitDepth = depth;
     } else {
-        hevc.set_pixelBitDepthMinus8(2);
+        hevc.set_pixelBitDepthMinus8(if hdr { 2 } else { 0 });
     }
     let vui = &mut hevc.hevcVUIParameters;
     vui.videoSignalTypePresentFlag = 1;
     vui.videoFullRangeFlag = 0;
     vui.colourDescriptionPresentFlag = 1;
-    vui.colourPrimaries = NV_ENC_VUI_COLOR_PRIMARIES::BT2020;
-    vui.transferCharacteristics = NV_ENC_VUI_TRANSFER_CHARACTERISTIC::SMPTE2084;
-    vui.colourMatrix = NV_ENC_VUI_MATRIX_COEFFS::BT2020_NCL;
+    if hdr {
+        vui.colourPrimaries = NV_ENC_VUI_COLOR_PRIMARIES::BT2020;
+        vui.transferCharacteristics = NV_ENC_VUI_TRANSFER_CHARACTERISTIC::SMPTE2084;
+        vui.colourMatrix = NV_ENC_VUI_MATRIX_COEFFS::BT2020_NCL;
+    } else {
+        vui.colourPrimaries = NV_ENC_VUI_COLOR_PRIMARIES::BT709;
+        vui.transferCharacteristics = NV_ENC_VUI_TRANSFER_CHARACTERISTIC::BT709;
+        vui.colourMatrix = NV_ENC_VUI_MATRIX_COEFFS::BT709;
+    }
 }

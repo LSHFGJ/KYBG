@@ -1,14 +1,14 @@
-//! GPU-only scRGB to limited-range BT.2020 PQ P010 conversion.
+//! GPU-only scRGB conversion to limited-range SDR or HDR video.
 #[path = "color/resources.rs"]
 mod resources;
 
-use super::{Result, Size};
+use super::{Encoding, Result, Size};
 use windows::Win32::Graphics::Direct3D::D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_R16G16B16A16_FLOAT;
 use windows::core::Interface;
 
-pub struct HdrConverter {
+pub struct ColorConverter {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
     output: Size,
@@ -19,22 +19,27 @@ pub struct HdrConverter {
     constants: ID3D11Buffer,
 }
 
-impl HdrConverter {
-    pub fn new(device: &ID3D11Device, context: &ID3D11DeviceContext, output: Size) -> Result<Self> {
+impl ColorConverter {
+    pub fn new(
+        device: &ID3D11Device,
+        context: &ID3D11DeviceContext,
+        encoding: Encoding,
+    ) -> Result<Self> {
+        let output = encoding.size;
         if output.width == 0
             || output.height == 0
             || !output.width.is_multiple_of(2)
             || !output.height.is_multiple_of(2)
         {
-            return Err("P010 output dimensions must be positive and even".into());
+            return Err("Video output dimensions must be positive and even".into());
         }
         if unsafe { context.GetDevice()? }.as_raw() != device.as_raw()
             || unsafe { context.GetType() } != D3D11_DEVICE_CONTEXT_IMMEDIATE
         {
-            return Err("HDR conversion requires the device's immediate context".into());
+            return Err("Color conversion requires the device's immediate context".into());
         }
-        let (texture, planes) = resources::create_output(device, &output)?;
-        let (vertex, pixels, constants) = resources::create_shaders(device)?;
+        let (texture, planes) = resources::create_output(device, &output, encoding.profile)?;
+        let (vertex, pixels, constants) = resources::create_shaders(device, encoding.profile)?;
         Ok(Self {
             device: device.clone(),
             context: context.clone(),

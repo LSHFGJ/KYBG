@@ -1,5 +1,6 @@
 #[path = "session_input.rs"]
 mod input;
+use super::super::Size;
 use super::loader::Api;
 use super::{Packet, Result, check};
 use mini_nvcodec::{NvencApiVersion, nvenc_sys::*};
@@ -15,6 +16,7 @@ pub(super) struct Session {
     texture: Option<ID3D11Texture2D>,
     width: u32,
     height: u32,
+    format: NV_ENC_BUFFER_FORMAT,
     quarantined: bool,
     pub version: NvencApiVersion,
     pub handle: *mut c_void,
@@ -27,7 +29,7 @@ pub(super) struct Session {
 }
 
 impl Session {
-    pub fn open(device: &ID3D11Device, size: &super::Size) -> Result<Self> {
+    pub fn open(device: &ID3D11Device, size: &Size, format: NV_ENC_BUFFER_FORMAT) -> Result<Self> {
         let api = Api::load()?;
         let version = api.version;
         let mut params: NV_ENC_OPEN_ENCODE_SESSION_EX_PARAMS = unsafe { std::mem::zeroed() };
@@ -53,6 +55,7 @@ impl Session {
             texture: None,
             width: size.width,
             height: size.height,
+            format,
             quarantined: false,
             version,
             handle,
@@ -96,7 +99,7 @@ impl Session {
         pic.inputTimeStamp = pts;
         pic.inputBuffer = self.mapped;
         pic.outputBitstream = self.bitstream;
-        pic.bufferFmt = NV_ENC_BUFFER_FORMAT::YUV420_10BIT;
+        pic.bufferFmt = self.format;
         pic.pictureStruct = NV_ENC_PIC_STRUCT::FRAME;
         check(
             unsafe {

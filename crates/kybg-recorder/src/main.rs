@@ -10,7 +10,7 @@ mod record;
 mod windows_pipe;
 
 const MAX_PIPE_LEAF_LEN: usize = 128;
-const USAGE: &str = "Usage: kybg-recorder [--stdio | --pipe-name NAME | record --window HWND --pid PID --output PATH --seconds SECS [--fps FPS] [--size WxH]]";
+const USAGE: &str = "Usage: kybg-recorder [--stdio | --pipe-name NAME | record --window HWND --pid PID --output PATH (--seconds SECS | --until-stop) [--fps FPS] [--size WxH]]";
 
 type BoxError = Box<dyn std::error::Error + Send + Sync>;
 
