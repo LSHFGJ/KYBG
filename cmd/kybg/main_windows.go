@@ -8,6 +8,8 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"github.com/LSHFGJ/KYBG/internal/desktop"
@@ -15,6 +17,8 @@ import (
 )
 
 const statusTimeout = 3 * time.Second
+
+const gib = uint64(1024 * 1024 * 1024)
 
 func main() {
 	if err := run(); err != nil {
@@ -26,6 +30,16 @@ func main() {
 func run() error {
 	status := flag.Bool("status", false, "Print recorder status as JSON")
 	pipe := flag.String("pipe-name", "", "Recorder pipe leaf")
+	dir := flag.String("recordings-dir", os.Getenv("KYBG_RECORDING_DIR"), "Recordings directory (default: Videos/KYBG; or KYBG_RECORDING_DIR)")
+	var replayDir string
+	flag.Func("replay-dir", "Absolute PUBG replay directory (default: LocalAppData/TslGame/Saved/Demos)", func(value string) error {
+		if err := validateReplayDir(value); err != nil {
+			return err
+		}
+		replayDir = value
+		return nil
+	})
+	maxStorage := flag.Uint64("max-storage-gib", 20, "Recording storage quota in GiB; keeps at least 2 GiB free")
 	flag.Parse()
 	if flag.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments")
@@ -39,5 +53,17 @@ func run() error {
 		}
 		return json.NewEncoder(os.Stdout).Encode(result)
 	}
-	return desktop.Run(*pipe)
+	if *maxStorage == 0 || *maxStorage > ^uint64(0)/gib {
+		return fmt.Errorf("max-storage-gib must be a positive value within the supported range")
+	}
+	return desktop.Run(desktop.Options{
+		Pipe: *pipe, RecordingDir: *dir, ReplayDir: replayDir, MaxBytes: *maxStorage * gib, ReserveBytes: 2 * gib,
+	})
+}
+
+func validateReplayDir(path string) error {
+	if strings.TrimSpace(path) == "" || !filepath.IsAbs(path) {
+		return fmt.Errorf("replay directory must be a nonempty absolute path")
+	}
+	return nil
 }

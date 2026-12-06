@@ -3,33 +3,63 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 
+	"github.com/LSHFGJ/KYBG/internal/autorecord"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
 type app struct {
-	pipe    string
-	window  *mygo.Window
-	busy    bool
-	closed  bool
-	heading string
-	detail  string
+	pipe         string
+	window       *mygo.Window
+	busy         bool
+	closed       bool
+	heading      string
+	detail       string
+	auto         autorecord.Status
+	latest       string
+	dir          string
+	replayDir    string
+	maxBytes     uint64
+	reserveBytes uint64
+	cancel       context.CancelFunc
+	ctx          context.Context
+	done         chan struct{}
+	pinBusy      bool
+	pinMessage   string
 }
 
-func Run(pipe string) error {
-	a := &app{pipe: pipe}
+type Options struct {
+	Pipe         string
+	RecordingDir string
+	ReplayDir    string
+	MaxBytes     uint64
+	ReserveBytes uint64
+}
+
+func Run(options Options) error {
+	ctx, cancel := context.WithCancel(context.Background())
+	a := &app{pipe: options.Pipe, dir: options.RecordingDir, replayDir: options.ReplayDir, maxBytes: options.MaxBytes,
+		reserveBytes: options.ReserveBytes, ctx: ctx, cancel: cancel, done: make(chan struct{})}
 	mygo.App.WhenReady(a.open)
-	return mygo.App.Run()
+	err := mygo.App.Run()
+	cancel()
+	if a.window != nil {
+		<-a.done
+	}
+	return err
 }
 
 func (a *app) open() {
 	a.window = mygo.NewWindow(mygo.WindowOptions{
-		Title: "KYBG Review", Width: 760, Height: 520,
+		Title: "KYBG Review", Width: 760, Height: 680,
 		BackgroundColor: "#111318", Content: ui.View(a.view),
 	})
-	a.window.OnClosed(func() { a.closed = true })
+	a.window.OnClosed(func() { a.closed = true; a.cancel() })
+	a.auto = autorecord.Status{State: "waiting", Detail: "Preparing automatic recording..."}
+	go a.runAutomatic(a.ctx)
 	a.connect()
 	a.window.Invalidate()
 }
@@ -54,7 +84,33 @@ func (a *app) view(c *ui.Context) {
 		if ui.PrimaryButton(c, label).Clicked() && !a.busy {
 			a.connect()
 		}
+		ui.Text(c, "Automatic recording").FontSize(22).Bold()
+		ui.Text(c, automaticMessage(a.auto)).FontSize(14)
+		if a.dir != "" && ui.PrimaryButton(c, "Open Recordings").Clicked() {
+			path := a.dir
+			go openPath(path)
+		}
+		a.latestControls(c)
 	})
+}
+
+func (a *app) latestControls(c *ui.Context) {
+	if a.latest == "" {
+		return
+	}
+	if ui.PrimaryButton(c, "Open Latest Recording").Clicked() {
+		path := a.latest
+		go openPath(path)
+	}
+	if ui.PrimaryButton(c, "Pin Latest Recording").Clicked() && !a.pinBusy {
+		a.setLatestPinned(true)
+	}
+	if ui.PrimaryButton(c, "Unpin Latest Recording").Clicked() && !a.pinBusy {
+		a.setLatestPinned(false)
+	}
+	if a.pinMessage != "" {
+		ui.Text(c, a.pinMessage).FontSize(14)
+	}
 }
 
 func (a *app) connect() {
