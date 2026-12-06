@@ -12,6 +12,10 @@ const minTone = 0.004;
 const maxLeak = 0.003;
 const spectrumSize = 1920;
 const lineProminence = 1.5;
+// ST 2084 maps 40 nits (half the 80-nit stimulus white) to 0.4193.
+// Gray output is full-range; require at least half the samples above it.
+const pqBrightCode = Math.ceil(0.419284 * 255);
+const pqBrightFraction = 0.5;
 type Frame = { best_effort_timestamp_time: string; nb_samples?: number };
 type Point = { time: number; active: boolean };
 type Pulse = { start: number; end: number };
@@ -82,12 +86,17 @@ function checkPulses(items: Pulse[], label: string): void {
   }
 }
 
-function videoPoints(raw: Uint8Array, frames: Frame[]): Point[] {
+function videoPoints(raw: Uint8Array, frames: Frame[], color: string): Point[] {
   if (raw.length !== frames.length * frameBytes) throw new Error("video frames do not match decoded timestamps");
   return frames.map((f, i) => {
-    let sum = 0;
-    for (let j = 0; j < frameBytes; j++) sum += raw[i * frameBytes + j];
-    return { time: Number(f.best_effort_timestamp_time), active: sum / frameBytes > 190 };
+    let sum = 0, bright = 0;
+    for (let j = 0; j < frameBytes; j++) {
+      const value = raw[i * frameBytes + j];
+      sum += value;
+      if (value >= pqBrightCode) bright++;
+    }
+    const active = color === "HDR10" ? bright / frameBytes >= pqBrightFraction : sum / frameBytes > 190;
+    return { time: Number(f.best_effort_timestamp_time), active };
   });
 }
 
@@ -226,7 +235,7 @@ async function verify(path: string, sdr: boolean): Promise<string> {
     run(ffmpeg, ["-v", "error", "-xerror", "-i", path, "-map", "0:v:0", "-vf", "scale=16:16,format=gray", "-fps_mode", "passthrough", "-f", "rawvideo", "-"]),
     decodeAudio(path),
   ]);
-  const vp = videoPoints(vr, vf.frames);
+  const vp = videoPoints(vr, vf.frames, color);
   const ap = audioPoints(ar, af.frames);
   const leak = peak(spectrum1300(ar));
   validateTimes(vp, "video", 0.25);
