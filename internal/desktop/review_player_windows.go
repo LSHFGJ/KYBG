@@ -9,8 +9,7 @@ import (
 	"os/exec"
 	"strconv"
 	"sync"
-
-	"github.com/LSHFGJ/KYBG/internal/matchreview"
+	"time"
 )
 
 type reviewPlayer struct {
@@ -22,14 +21,24 @@ type reviewPlayer struct {
 
 var errReviewPlayback = errors.New("could not start review playback")
 
-func (p *reviewPlayer) start(ctx context.Context, seek matchreview.Seek, failed func()) error {
+type reviewPlaybackTarget struct {
+	id, root string
+	position time.Duration
+}
+
+func reviewPlayerArgs(target reviewPlaybackTarget) []string {
+	return []string{"--review-recording", target.id, "--recordings-dir", target.root,
+		"--review-offset-ms", strconv.FormatInt(target.position.Milliseconds(), 10)}
+}
+
+func (p *reviewPlayer) start(ctx context.Context, target reviewPlaybackTarget, failed func()) error {
 	p.operation.Lock()
 	defer p.operation.Unlock()
 	p.stopPrevious()
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	if seek.Position < 0 {
+	if target.position < 0 || target.id == "" || target.root == "" {
 		return errReviewPlayback
 	}
 	exe, err := os.Executable()
@@ -37,7 +46,7 @@ func (p *reviewPlayer) start(ctx context.Context, seek matchreview.Seek, failed 
 		return errReviewPlayback
 	}
 	playerCtx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(playerCtx, exe, "--review-play", seek.Path, "--review-offset-ms", strconv.FormatInt(seek.Position.Milliseconds(), 10))
+	cmd := exec.CommandContext(playerCtx, exe, reviewPlayerArgs(target)...)
 	if err := cmd.Start(); err != nil {
 		cancel()
 		return errReviewPlayback

@@ -68,9 +68,12 @@ func (a *app) reviewImportControls(c *ui.Context) {
 	ui.TextInput(c.Key("telemetry-path"), &r.path).Placeholder("Local telemetry file path").Disabled(r.busy)
 	ui.TextInput(c.Key("match-id"), &r.matchID).Placeholder("Steam match UUID").Disabled(r.busy)
 	if r.selected.MatchID != "" {
+		ui.Text(c, "A match UUID was detected. Confirm it belongs to this recording before fetching.")
 		if ui.Button(c, "Use Detected Match UUID").Disabled(r.busy).Clicked() {
 			r.useDetectedMatch()
 		}
+	} else {
+		ui.Text(c, "No match UUID was detected for this recording. Enter one and confirm it belongs to this match, or import a local file.")
 	}
 	ui.TextInput(c.Key("player"), &r.player).Placeholder("Exact PUBG player name").Disabled(r.busy)
 	if ui.Button(c, "Import Local File").Disabled(r.busy).Clicked() {

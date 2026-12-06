@@ -3,8 +3,10 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -28,6 +30,27 @@ func TestReviewPositionInput(t *testing.T) {
 		got, err := parseReviewTime(tc.input)
 		if (err == nil) != tc.valid || (tc.valid && got != tc.want) {
 			t.Errorf("parseReviewTime(%q) = %v, %v; want %v, valid %v", tc.input, got, err, tc.want, tc.valid)
+		}
+	}
+}
+
+func TestReviewPlaybackArgumentsAndErrors(t *testing.T) {
+	root := t.TempDir()
+	target := reviewPlaybackTarget{id: "recording-id", root: root, position: 1250 * time.Millisecond}
+	want := []string{"--review-recording", "recording-id", "--recordings-dir", root, "--review-offset-ms", "1250"}
+	if got := reviewPlayerArgs(target); !slices.Equal(want, got) {
+		t.Errorf("playback arguments = %q, want %q", got, want)
+	}
+	for _, tc := range []struct {
+		err  error
+		word string
+	}{
+		{context.DeadlineExceeded, "timed out"},
+		{recordinglibrary.ErrReviewChanged, "changed"},
+		{recordinglibrary.ErrNotOwned, "no longer available"},
+	} {
+		if message := reviewErrorMessage(tc.err); !strings.Contains(message, tc.word) {
+			t.Errorf("message for %v = %q, want %q", tc.err, message, tc.word)
 		}
 	}
 }

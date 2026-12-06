@@ -47,3 +47,18 @@ func TestLegacyRecordingRequiresTemporalIntersection(t *testing.T) {
 		t.Fatal("active recording after the start cannot prove the opening is present")
 	}
 }
+
+func TestLegacyRecordingRejectsLaterMatchInsideLongCapture(t *testing.T) {
+	start := time.Date(2026, 6, 2, 10, 0, 0, 0, time.UTC)
+	recording := recordinglibrary.Recording{Match: true, Start: start, Map: "Baltic_Main"}
+	match := pubgtelemetry.Match{
+		Map: recording.Map, Start: start.Add(20 * time.Minute), End: start.Add(21 * time.Minute),
+	}
+	if matchesRecording(recording, match, 25*time.Minute) {
+		t.Fatal("a much later match in the same map was accepted for a legacy recording")
+	}
+	match.Start = start.Add(2 * time.Minute)
+	if !matchesRecording(recording, match, 25*time.Minute) {
+		t.Fatal("a legacy recording with a plausible start should allow manual verification")
+	}
+}

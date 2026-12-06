@@ -46,7 +46,7 @@ func run() error {
 		return fmt.Errorf("unexpected arguments")
 	}
 	if playback.enabled() {
-		return playback.run(*status)
+		return playback.run(*status, *dir)
 	}
 	if *status {
 		ctx, cancel := context.WithTimeout(context.Background(), statusTimeout)

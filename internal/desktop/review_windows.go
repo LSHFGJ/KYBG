@@ -19,6 +19,7 @@ type reviewState struct {
 	loaded                         bool
 	initialSelection               bool
 	message, path, matchID, player string
+	root                           string
 	anchorID                       [2]string
 	anchorPosition                 [2]string
 	recordingPage, eventPage       int
@@ -31,6 +32,7 @@ func (a *app) openReview() {
 		a.review.message = "Could not locate the recordings folder."
 		return
 	}
+	a.review.root = config.RecordingDir
 	a.review.service = matchreview.New(config.RecordingDir)
 	a.refreshReviewRecordings()
 }
@@ -136,6 +138,10 @@ func (a *app) importReview(local bool) {
 			a.review.message = "Telemetry imported. Choose two visible events to align the video."
 		}, err
 	})
+	if !local {
+		r.message = "Fetching official telemetry. This may take a while..."
+		a.window.Invalidate()
+	}
 }
 
 func (a *app) alignReview() {
@@ -153,13 +159,14 @@ func (a *app) alignReview() {
 }
 
 func (a *app) playReview(eventID string) {
-	service, id, ctx := a.review.service, a.review.selected.ID, a.ctx
+	service, id, root, ctx := a.review.service, a.review.selected.ID, a.review.root, a.ctx
 	a.reviewWork(func() (func(), error) {
 		seek, err := service.Position(id, eventID)
 		if err != nil {
 			return nil, err
 		}
-		return nil, a.player.start(ctx, seek, func() {
+		target := reviewPlaybackTarget{id: id, root: root, position: seek.Position}
+		return nil, a.player.start(ctx, target, func() {
 			mygo.RunOnMain(func() {
 				if !a.closed && a.review.open && a.review.service == service && a.review.selected.ID == id {
 					a.review.message = "Review playback stopped unexpectedly. Check the recording and try again."

@@ -2,6 +2,7 @@ package matchreview
 
 import (
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -17,6 +18,7 @@ import (
 
 const (
 	recordingClockTolerance = 15 * time.Second
+	legacyOpeningWindow     = 5 * time.Minute
 	maxTelemetryBytes       = 64 << 20
 )
 
@@ -92,13 +94,14 @@ func readOfficialMatch(ctx context.Context, id string) (pubgtelemetry.Match, err
 	}()
 	match, parseErr := parseTelemetry(reader)
 	_ = reader.Close()
-	if err := <-done; err != nil {
-		return pubgtelemetry.Match{}, err
-	}
-	if parseErr != nil {
+	fetchErr := <-done
+	if parseErr != nil && (fetchErr == nil || errors.Is(fetchErr, pubgapi.ErrWriteFailed)) {
 		return pubgtelemetry.Match{}, parseErr
 	}
-	if match.ID != "" && pubgmatchid.Normalize(match.ID) != id {
+	if fetchErr != nil {
+		return pubgtelemetry.Match{}, fetchErr
+	}
+	if pubgmatchid.Normalize(match.ID) != id {
 		return pubgtelemetry.Match{}, ErrMatch
 	}
 	match.ID = id
@@ -127,6 +130,9 @@ func matchesRecording(recording recordinglibrary.Recording, match pubgtelemetry.
 		return false
 	}
 	if !matchesIdentity(recording, match) {
+		return false
+	}
+	if recording.MatchID == "" && match.Start.After(recording.Start.Add(legacyOpeningWindow)) {
 		return false
 	}
 	recordedUntil := recording.Start.Add(duration)

@@ -3,10 +3,12 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 
 	"github.com/LSHFGJ/KYBG/internal/matchreview"
 	"github.com/LSHFGJ/KYBG/internal/pubgapi"
+	"github.com/LSHFGJ/KYBG/internal/recordinglibrary"
 	"github.com/LSHFGJ/KYBG/internal/timelinealign"
 )
 
@@ -15,6 +17,9 @@ func reviewErrorMessage(err error) string {
 		cause   error
 		message string
 	}{
+		{context.DeadlineExceeded, "The telemetry request timed out. Check your connection and try again."},
+		{recordinglibrary.ErrReviewChanged, "This review changed in another session. Reselect the recording to reload it, then try again."},
+		{recordinglibrary.ErrNotOwned, "This recording is no longer available in the library. Refresh the recordings list."},
 		{timelinealign.ErrOutOfBounds, "An anchor is outside the recording. Check the video position."},
 		{timelinealign.ErrNonChronological, "Video positions must follow the same order as the selected events."},
 		{timelinealign.ErrAnchorsTooClose, "Choose events at least five seconds apart."},
