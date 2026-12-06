@@ -44,8 +44,8 @@ float2 psUV(float4 pos : SV_Position) : SV_Target {
 
 static const float3 luma709 = float3(0.2126, 0.7152, 0.0722);
 
-float3 sdrYuv(float3 linear) {
-    float3 rgb = saturate(linear);
+float3 sdrYuv(float3 linearRgb) {
+    float3 rgb = saturate(linearRgb);
     float3 encoded = lerp(4.5 * rgb, 1.099 * pow(rgb, 0.45) - 0.099, step(0.018, rgb));
     float y = dot(encoded, luma709);
     return float3(y, (encoded.b - y) / 1.8556, (encoded.r - y) / 1.5748);
