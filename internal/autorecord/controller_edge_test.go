@@ -7,7 +7,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -237,42 +236,49 @@ func TestSanitizedErrorsAndBoundedSeenKeys(t *testing.T) {
 	}
 }
 
-func TestControllerBackoffMatchAndPIDIsolation(t *testing.T) {
+func TestControllerPreservesMatchDuringBackoff(t *testing.T) {
 	h := newHarness(t)
 	h.setTargetState(gamewindow.Target{HWND: 1, PID: 100}, true, false)
 	h.queueWorker("match-after-backoff", nil)
-	var mu sync.Mutex
 	now := time.Unix(1000, 0)
 	deps := h.deps(time.Second)
-	deps.now = func() time.Time { mu.Lock(); defer mu.Unlock(); return now }
-	var starts int
-	deps.startWorker = func(p string, target gamewindow.Target, out string) (workerHandle, error) {
-		starts++
-		if starts == 1 {
-			return nil, &workerError{class: "start"}
-		}
-		return h.startFakeWorker(p, target, out)
+	deps.now = func() time.Time { return now }
+	deps.startWorker = func(string, gamewindow.Target, string) (workerHandle, error) {
+		return nil, &workerError{class: "start"}
 	}
-	ctx, cancel := context.WithCancel(context.Background())
-	done := make(chan error, 1)
-	go func() {
-		done <- runController(ctx, Config{RecorderPath: "rec.exe", RecordingDir: h.root, DemosDir: "demos"}, deps)
-	}()
-	time.Sleep(40 * time.Millisecond)
-	h.pushEvents(matchsignal.Event{Kind: matchsignal.Started, Key: "m-backoff", Mode: "solo", Map: "Vikendi"})
-	time.Sleep(40 * time.Millisecond)
-	mu.Lock()
-	now = now.Add(5 * time.Second)
-	mu.Unlock()
-	h.waitForWorkers(t, 1)
-	h.pushEvents(matchsignal.Event{Kind: matchsignal.Ended, Key: "m-backoff", Mode: "solo", Map: "Vikendi"})
-	h.waitForSaved(t, 1)
-	cancel()
-	if err := <-done; err != nil {
-		t.Fatalf("runController() error = %v", err)
+	cfg := Config{RecorderPath: "rec.exe", RecordingDir: h.root, DemosDir: "demos"}
+	ctrl := newController(cfg, normalizeDeps(deps))
+	if err := ctrl.init(); err != nil {
+		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = ctrl.lib.Close() })
+	t.Cleanup(ctrl.shutdown)
+	ctx := context.Background()
+	ctrl.step(ctx)
+	retryAt := ctrl.retryAt
+	if !retryAt.After(now) || ctrl.lastStatus.State != stateError {
+		t.Fatal("worker failure did not enter backoff")
+	}
+
+	started := matchsignal.Event{Kind: matchsignal.Started, Key: "m-backoff", Mode: "solo", Map: "Vikendi"}
+	h.pushEvents(started)
+	ctrl.step(ctx)
+	if ctrl.active != nil || ctrl.pending == nil || ctrl.pending.key != started.Key {
+		t.Fatal("match was not retained while the recorder was backing off")
+	}
+
+	now = retryAt
+	ctrl.deps.startWorker = h.startFakeWorker
+	ctrl.step(ctx)
+	if ctrl.active == nil || !ctrl.active.match {
+		t.Fatal("the next worker did not attach to the retained match")
+	}
+	ended := started
+	ended.Kind = matchsignal.Ended
+	h.pushEvents(ended)
+	ctrl.step(ctx)
 	if matches := listMP4s(t, filepath.Join(h.root, "matches")); len(matches) != 1 {
-		t.Fatalf("expected backoff live match to be preserved for same PID, got %d", len(matches))
+		t.Fatalf("expected the retained match to be published, got %d recordings", len(matches))
 	}
 }
 
