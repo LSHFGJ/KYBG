@@ -17,7 +17,7 @@ impl Session {
         reg.width = self.width;
         reg.height = self.height;
         reg.resourceToRegister = texture.as_raw();
-        reg.bufferFormat = NV_ENC_BUFFER_FORMAT::YUV420_10BIT;
+        reg.bufferFormat = self.format;
         reg.bufferUsage = NV_ENC_BUFFER_USAGE::INPUT_IMAGE;
         check(
             unsafe {
@@ -27,7 +27,7 @@ impl Session {
                     .nvEncRegisterResource
                     .expect("validated NVENC function"))(self.handle, &mut reg)
             },
-            "register P010 texture",
+            "register texture",
         )?;
         self.registered = reg.registeredResource;
         if self.registered.is_null() {
@@ -49,15 +49,15 @@ impl Session {
                     .nvEncMapInputResource
                     .expect("validated NVENC function"))(self.handle, &mut map)
             },
-            "map P010 texture",
+            "map texture",
         )?;
         self.mapped = map.mappedResource;
         if self.mapped.is_null() {
             self.quarantined = true;
             return Err("NVENC returned a null mapped resource; session quarantined".into());
         }
-        if map.mappedBufferFmt != NV_ENC_BUFFER_FORMAT::YUV420_10BIT {
-            return Err("NVENC returned an invalid mapped P010 format".into());
+        if map.mappedBufferFmt != self.format {
+            return Err("NVENC returned an invalid mapped texture format".into());
         }
         Ok(())
     }

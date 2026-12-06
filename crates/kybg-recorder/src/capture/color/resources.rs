@@ -1,4 +1,4 @@
-use super::super::{Result, Size};
+use super::super::{ColorProfile, Result, Size};
 use windows::Win32::Graphics::Direct3D::{Fxc::D3DCompile, ID3DBlob};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
@@ -7,16 +7,20 @@ use windows::core::{Interface, PCSTR};
 pub(super) fn create_output(
     device: &ID3D11Device,
     size: &Size,
+    profile: ColorProfile,
 ) -> Result<(ID3D11Texture2D, [ID3D11RenderTargetView; 2])> {
     let device3: ID3D11Device3 = device
         .cast()
-        .map_err(|_| "P010 plane rendering requires ID3D11Device3")?;
+        .map_err(|_| "Video plane rendering requires ID3D11Device3")?;
     let desc = D3D11_TEXTURE2D_DESC {
         Width: size.width,
         Height: size.height,
         MipLevels: 1,
         ArraySize: 1,
-        Format: DXGI_FORMAT_P010,
+        Format: match profile {
+            ColorProfile::Sdr => DXGI_FORMAT_NV12,
+            ColorProfile::Hdr => DXGI_FORMAT_P010,
+        },
         SampleDesc: DXGI_SAMPLE_DESC {
             Count: 1,
             Quality: 0,
@@ -27,23 +31,25 @@ pub(super) fn create_output(
     };
     let mut texture = None;
     unsafe { device.CreateTexture2D(&desc, None, Some(&mut texture)) }
-        .map_err(|e| format!("P010 render target texture unsupported: {e}"))?;
-    let texture = texture.ok_or("P010 texture creation returned no texture")?;
-    let y = plane(&device3, &texture, 0)?;
-    let uv = plane(&device3, &texture, 1)?;
+        .map_err(|e| format!("Video render target texture unsupported: {e}"))?;
+    let texture = texture.ok_or("Video texture creation returned no texture")?;
+    let y = plane(&device3, &texture, (profile, 0))?;
+    let uv = plane(&device3, &texture, (profile, 1))?;
     Ok((texture, [y, uv]))
 }
 
 fn plane(
     device: &ID3D11Device3,
     texture: &ID3D11Texture2D,
-    index: u32,
+    plane: (ColorProfile, u32),
 ) -> Result<ID3D11RenderTargetView> {
+    let (profile, index) = plane;
     let desc = D3D11_RENDER_TARGET_VIEW_DESC1 {
-        Format: if index == 0 {
-            DXGI_FORMAT_R16_UNORM
-        } else {
-            DXGI_FORMAT_R16G16_UNORM
+        Format: match (profile, index) {
+            (ColorProfile::Sdr, 0) => DXGI_FORMAT_R8_UNORM,
+            (ColorProfile::Sdr, _) => DXGI_FORMAT_R8G8_UNORM,
+            (ColorProfile::Hdr, 0) => DXGI_FORMAT_R16_UNORM,
+            (ColorProfile::Hdr, _) => DXGI_FORMAT_R16G16_UNORM,
         },
         ViewDimension: D3D11_RTV_DIMENSION_TEXTURE2D,
         Anonymous: D3D11_RENDER_TARGET_VIEW_DESC1_0 {
@@ -55,9 +61,9 @@ fn plane(
     };
     let mut view = None;
     unsafe { device.CreateRenderTargetView1(texture, Some(&desc), Some(&mut view)) }
-        .map_err(|e| format!("P010 plane {index} render target unsupported: {e}"))?;
+        .map_err(|e| format!("Video plane {index} render target unsupported: {e}"))?;
     Ok(view
-        .ok_or("P010 plane view creation returned no view")?
+        .ok_or("Video plane view creation returned no view")?
         .cast()?)
 }
 
@@ -90,9 +96,9 @@ fn compile(entry: &'static [u8], target: &'static [u8]) -> Result<ID3DBlob> {
                 .into_owned()
             })
             .unwrap_or_default();
-        return Err(format!("HDR shader compilation failed: {error}: {detail}").into());
+        return Err(format!("Color shader compilation failed: {error}: {detail}").into());
     }
-    code.ok_or_else(|| "HDR shader compilation returned no code".into())
+    code.ok_or_else(|| "Color shader compilation returned no code".into())
 }
 
 fn bytecode(blob: &ID3DBlob) -> &[u8] {
@@ -101,10 +107,15 @@ fn bytecode(blob: &ID3DBlob) -> &[u8] {
 
 pub(super) fn create_shaders(
     device: &ID3D11Device,
+    profile: ColorProfile,
 ) -> Result<(ID3D11VertexShader, [ID3D11PixelShader; 2], ID3D11Buffer)> {
     let vertex_code = compile(b"vs\0", b"vs_4_0\0")?;
-    let y_code = compile(b"psY\0", b"ps_4_0\0")?;
-    let uv_code = compile(b"psUV\0", b"ps_4_0\0")?;
+    let (y_entry, uv_entry): (&[u8], &[u8]) = match profile {
+        ColorProfile::Sdr => (b"psSdrY\0", b"psSdrUV\0"),
+        ColorProfile::Hdr => (b"psY\0", b"psUV\0"),
+    };
+    let y_code = compile(y_entry, b"ps_4_0\0")?;
+    let uv_code = compile(uv_entry, b"ps_4_0\0")?;
     let (mut vertex, mut y, mut uv, mut constants) = (None, None, None, None);
     let desc = D3D11_BUFFER_DESC {
         ByteWidth: 32,

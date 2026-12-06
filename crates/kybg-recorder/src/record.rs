@@ -6,6 +6,7 @@ use std::time::Duration;
 const DEFAULT_FPS: NonZeroU32 = NonZeroU32::new(60).unwrap();
 const MIN_SECONDS: u64 = 1;
 const MAX_SECONDS: u64 = 3_600;
+const SESSION_LIMIT: Duration = Duration::from_hours(12);
 const MIN_FPS: u32 = 1;
 const MAX_FPS: u32 = 240;
 const MIN_DIMENSION: u32 = 2;
@@ -31,6 +32,7 @@ pub(crate) struct Options {
     pub(crate) size: Option<Size>,
     pub(crate) fps: NonZeroU32,
     pub(crate) duration: Duration,
+    pub(crate) until_stop: bool,
     pub(crate) output: PathBuf,
 }
 
@@ -40,6 +42,7 @@ struct RawOptions {
     pid: Option<u32>,
     output: Option<PathBuf>,
     seconds: Option<u64>,
+    until_stop: Option<()>,
     fps: Option<NonZeroU32>,
     size: Option<Size>,
 }
@@ -49,12 +52,17 @@ impl RawOptions {
         let hwnd = self.hwnd.ok_or("Missing --window")?;
         let pid = self.pid.ok_or("Missing --pid")?;
         let output = self.output.ok_or("Missing --output")?;
-        let seconds = self.seconds.ok_or("Missing --seconds")?;
+        let duration = match (self.seconds, self.until_stop) {
+            (Some(seconds), None) => Duration::from_secs(seconds),
+            (None, Some(())) => SESSION_LIMIT,
+            _ => return Err("Choose exactly one of --seconds or --until-stop"),
+        };
         Ok(Options {
             target: Target { hwnd, pid },
             size: self.size,
             fps: self.fps.unwrap_or(DEFAULT_FPS),
-            duration: Duration::from_secs(seconds),
+            duration,
+            until_stop: self.until_stop.is_some(),
             output,
         })
     }
@@ -79,6 +87,7 @@ fn apply_flag(
         "--pid" => set_once(&mut raw.pid, parse_pid(&require_str(args)?)?),
         "--output" => set_once(&mut raw.output, parse_output(require_value(args)?)?),
         "--seconds" => set_once(&mut raw.seconds, parse_seconds(&require_str(args)?)?),
+        "--until-stop" => set_once(&mut raw.until_stop, ()),
         "--fps" => set_once(&mut raw.fps, parse_fps(&require_str(args)?)?),
         "--size" => set_once(&mut raw.size, parse_size(&require_str(args)?)?),
         _ => Err("Unknown flag"),

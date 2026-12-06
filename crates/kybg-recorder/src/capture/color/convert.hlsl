@@ -41,3 +41,21 @@ float2 psUV(float4 pos : SV_Position) : SV_Target {
     float2 uv = (yuv(p).yz + yuv(p + float2(1, 0)).yz + yuv(p + float2(0, 1)).yz + yuv(p + 1).yz) * 0.25;
     return float2(quantize(uv.x, 896.0, 512.0, 64.0, 960.0), quantize(uv.y, 896.0, 512.0, 64.0, 960.0));
 }
+
+float3 sdrYuv(float2 pixel) {
+    float3 rgb = saturate(sampleWindow(pixel));
+    float3 encoded = lerp(4.5 * rgb, 1.099 * pow(rgb, 0.45) - 0.099, step(0.018, rgb));
+    float y = dot(encoded, float3(0.2126, 0.7152, 0.0722));
+    return float3(y, (encoded.b - y) / 1.8556, (encoded.r - y) / 1.5748);
+}
+float quantize8(float x, float scale, float offset, float low, float high) {
+    return round(clamp(x * scale + offset, low, high)) / 255.0;
+}
+float psSdrY(float4 pos : SV_Position) : SV_Target {
+    return quantize8(sdrYuv(pos.xy).x, 219.0, 16.0, 16.0, 235.0);
+}
+float2 psSdrUV(float4 pos : SV_Position) : SV_Target {
+    float2 p = floor(pos.xy) * 2.0 + 0.5;
+    float2 uv = (sdrYuv(p).yz + sdrYuv(p + float2(1, 0)).yz + sdrYuv(p + float2(0, 1)).yz + sdrYuv(p + 1).yz) * 0.25;
+    return float2(quantize8(uv.x, 224.0, 128.0, 16.0, 240.0), quantize8(uv.y, 224.0, 128.0, 16.0, 240.0));
+}
