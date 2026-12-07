@@ -7,7 +7,9 @@ import (
 	"errors"
 	"sync/atomic"
 
+	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
 	"github.com/LSHFGJ/KYBG/internal/autorecord"
+	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
 	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
@@ -58,6 +60,7 @@ func Run(options Options) error {
 	a := &app{pipe: options.Pipe, dir: options.RecordingDir, replayDir: options.ReplayDir, maxBytes: options.MaxBytes,
 		reserveBytes: options.ReserveBytes, ctx: ctx, cancel: cancel, done: make(chan struct{})}
 	a.captureSettings.Store(&settings)
+	mygo.Theme.SetSource(mygo.ThemeDark)
 	mygo.App.WhenReady(a.open)
 	err := mygo.App.Run()
 	cancel()
@@ -85,10 +88,16 @@ func (a *app) saveCaptureSettings(settings autorecord.CaptureSettings) error {
 
 func (a *app) open() {
 	a.window = mygo.NewWindow(mygo.WindowOptions{
-		Title: "KYBG Review", Width: 760, Height: 680,
-		BackgroundColor: "#111318", Content: ui.View(a.view),
+		Title: locales.AppTitle(), Width: 1240, Height: 680,
+		MinWidth: 900, MinHeight: 540, UseContentSize: true,
+		TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: int(reviewTitleBarHeight),
+		Content: ui.View(a.view),
 	})
-	a.window.OnClosed(func() { a.closed = true; a.cancel() })
+	a.window.OnClosed(func() {
+		a.closed = true
+		a.closeReview()
+		a.cancel()
+	})
 	a.auto = autorecord.Status{State: "waiting", Detail: "Preparing automatic recording..."}
 	go a.runAutomatic(a.ctx)
 	a.connect()
@@ -96,20 +105,21 @@ func (a *app) open() {
 }
 
 func (a *app) view(c *ui.Context) {
-	theme := ui.DarkTheme()
-	theme.Background = ui.Hex("#111318")
-	theme.Surface = ui.Hex("#20242d")
-	theme.Accent = ui.Hex("#779dfb")
-	c.SetTheme(theme)
+	c.SetTheme(sunbeam.Theme(true))
 	if a.review.open {
 		a.reviewView(c)
 		return
 	}
-	if a.captureOptionsOpen {
-		a.recordingSettingsView(c)
-		return
-	}
-	a.recorderView(c)
+	ui.Column(c).Fill().Children(func() {
+		bar := c.TitleBar()
+		ui.Box(c).FillWidth().Height(max(bar.Height, reviewTitleBarHeight)).
+			MarginRight(bar.Right).Shrink(0).DragWindow()
+		if a.captureOptionsOpen {
+			a.recordingSettingsView(c)
+		} else {
+			a.recorderView(c)
+		}
+	})
 }
 
 func (a *app) recorderView(c *ui.Context) {

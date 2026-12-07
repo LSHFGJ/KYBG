@@ -1,0 +1,6 @@
+{
+  "name": "KYBG",
+  "identifier": "io.kybg.review",
+  "version": "0.1.0",
+  "i18n": { "dir": "locales", "source": "en" }
+}

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
 	"github.com/LSHFGJ/KYBG/internal/matchreview"
 	"github.com/LSHFGJ/KYBG/internal/recordinglibrary"
 )
@@ -96,7 +97,7 @@ func reviewEventLabel(events []matchreview.Event, id string) string {
 			return formatReviewTime(event.GameTime) + "  " + event.Label
 		}
 	}
-	return "Not selected"
+	return locales.NotSelected()
 }
 
 func matchRecordings(recordings []recordinglibrary.Recording) []recordinglibrary.Recording {
