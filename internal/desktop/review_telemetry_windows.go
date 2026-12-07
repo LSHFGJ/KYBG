@@ -4,6 +4,7 @@ package desktop
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
 	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
@@ -58,7 +59,7 @@ func (a *app) reviewAlignmentControls(c *ui.Context) {
 		r.telemetryOpen = false
 		a.playReview("start")
 	}
-	if r.data.Automatic {
+	if reviewAutomaticallyAligned(r.data) {
 		sunbeam.Accordion(c, &r.calibrationOpen, locales.ManualAlignment(), func() {
 			a.reviewCalibration(c)
 		})
@@ -85,9 +86,13 @@ func (a *app) reviewCalibration(c *ui.Context) {
 	reviewEventPager(c, &r.eventPage, len(r.data.Events), r.busy)
 }
 
+func reviewAutomaticallyAligned(data matchreview.Review) bool {
+	return data.Automatic && slices.ContainsFunc(data.Events, func(event matchreview.Event) bool { return event.Seekable })
+}
+
 func reviewAlignmentStatus(data matchreview.Review) string {
 	switch {
-	case data.Automatic:
+	case reviewAutomaticallyAligned(data):
 		return locales.AlignmentAutomatic()
 	case reviewAligned(data):
 		return locales.AlignmentManual()

@@ -63,17 +63,20 @@ func (a *app) reviewWork(work func() (func(), error)) {
 	go func() {
 		apply, err := work()
 		mygo.RunOnMain(func() {
-			if a.closed || ctx.Err() != nil || a.review.selected.ID != selectedID {
+			if a.closed || ctx.Err() != nil {
 				return
 			}
 			a.review.busy = false
 			a.review.message = ""
+			a.window.Invalidate()
+			if a.review.selected.ID != selectedID {
+				return
+			}
 			if err != nil {
 				a.review.message = reviewErrorMessage(err)
 			} else if apply != nil {
 				apply()
 			}
-			a.window.Invalidate()
 		})
 	}()
 }
@@ -163,7 +166,7 @@ func (a *app) importReview(local bool) {
 		data, err := service.Import(ctx, id, source)
 		return func() {
 			a.setReviewData(data)
-			if data.Automatic {
+			if reviewAutomaticallyAligned(data) {
 				a.review.message = locales.TelemetryImportedAligned()
 			} else {
 				a.review.message = locales.TelemetryImported()

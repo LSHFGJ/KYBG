@@ -28,10 +28,10 @@ func parseReviewTime(value string) (time.Duration, error) {
 		parts := strings.Split(value, ":")
 		duration, err = time.ParseDuration(parts[0] + "h" + parts[1] + "m" + parts[2] + "s")
 	default:
-		return 0, errors.New("enter a nonnegative video position as hh:mm:ss.mmm or seconds")
+		return 0, errors.New(locales.ErrorTimeFormat())
 	}
 	if err != nil || duration < 0 {
-		return 0, errors.New("video position is out of range")
+		return 0, errors.New(locales.ErrorTimeRange())
 	}
 	return duration, nil
 }
@@ -47,10 +47,10 @@ func formatReviewTime(value time.Duration) string {
 
 func validateReviewSource(source matchreview.ImportSource) error {
 	if strings.TrimSpace(source.Player) == "" {
-		return errors.New("enter the player name exactly as spelled in PUBG")
+		return errors.New(locales.ErrorPlayerRequired())
 	}
 	if (strings.TrimSpace(source.Path) == "") == (strings.TrimSpace(source.MatchID) == "") {
-		return errors.New("enter either a local telemetry file path or a Steam match UUID")
+		return errors.New(locales.ErrorSourceRequired())
 	}
 	return nil
 }
@@ -58,12 +58,12 @@ func validateReviewSource(source matchreview.ImportSource) error {
 func reviewAnchors(ids [2]string, positions [2]string) ([2]matchreview.Anchor, error) {
 	var anchors [2]matchreview.Anchor
 	if ids[0] == "" || ids[1] == "" || ids[0] == ids[1] {
-		return anchors, errors.New("select two different timeline events")
+		return anchors, errors.New(locales.ErrorDuplicateAnchors())
 	}
 	for i := range anchors {
 		position, err := parseReviewTime(positions[i])
 		if err != nil {
-			return anchors, fmt.Errorf("anchor %d: %w", i+1, err)
+			return anchors, errors.New(locales.AnchorValidation(i+1, err.Error()))
 		}
 		anchors[i] = matchreview.Anchor{EventID: ids[i], Position: position}
 	}

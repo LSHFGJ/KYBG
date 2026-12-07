@@ -102,6 +102,18 @@ func (msgs Messages) AnchorPosition() string {
 	return Catalog.Format(msgs.locale, "anchorPosition", nil)
 }
 
+// AnchorValidation says "Anchor {index, number, integer} · {error}"
+// in the language the app shows.
+func AnchorValidation(index int, error string) string {
+	return In(i18n.Locale()).AnchorValidation(index, error)
+}
+
+// AnchorValidation says "Anchor {index, number, integer} · {error}"
+// in the language of msgs.
+func (msgs Messages) AnchorValidation(index int, error string) string {
+	return Catalog.Format(msgs.locale, "anchorValidation", map[string]any{"index": index, "error": error})
+}
+
 // AppTitle says "KYBG"
 // in the language the app shows.
 func AppTitle() string { return In(i18n.Locale()).AppTitle() }
@@ -150,6 +162,256 @@ func ChooseRecording() string { return In(i18n.Locale()).ChooseRecording() }
 // in the language of msgs.
 func (msgs Messages) ChooseRecording() string {
 	return Catalog.Format(msgs.locale, "chooseRecording", nil)
+}
+
+// ErrorAnchorBounds says "An anchor is outside the recording. Check the video position."
+// in the language the app shows.
+func ErrorAnchorBounds() string { return In(i18n.Locale()).ErrorAnchorBounds() }
+
+// ErrorAnchorBounds says "An anchor is outside the recording. Check the video position."
+// in the language of msgs.
+func (msgs Messages) ErrorAnchorBounds() string {
+	return Catalog.Format(msgs.locale, "errorAnchorBounds", nil)
+}
+
+// ErrorAnchorDrift says "The positions do not agree. Find the same two events in the original video and try again."
+// in the language the app shows.
+func ErrorAnchorDrift() string { return In(i18n.Locale()).ErrorAnchorDrift() }
+
+// ErrorAnchorDrift says "The positions do not agree. Find the same two events in the original video and try again."
+// in the language of msgs.
+func (msgs Messages) ErrorAnchorDrift() string {
+	return Catalog.Format(msgs.locale, "errorAnchorDrift", nil)
+}
+
+// ErrorAnchorOrder says "Video positions must follow the same order as the selected events."
+// in the language the app shows.
+func ErrorAnchorOrder() string { return In(i18n.Locale()).ErrorAnchorOrder() }
+
+// ErrorAnchorOrder says "Video positions must follow the same order as the selected events."
+// in the language of msgs.
+func (msgs Messages) ErrorAnchorOrder() string {
+	return Catalog.Format(msgs.locale, "errorAnchorOrder", nil)
+}
+
+// ErrorAnchorSpacing says "Choose events at least five seconds apart."
+// in the language the app shows.
+func ErrorAnchorSpacing() string { return In(i18n.Locale()).ErrorAnchorSpacing() }
+
+// ErrorAnchorSpacing says "Choose events at least five seconds apart."
+// in the language of msgs.
+func (msgs Messages) ErrorAnchorSpacing() string {
+	return Catalog.Format(msgs.locale, "errorAnchorSpacing", nil)
+}
+
+// ErrorAnchors says "Use two different visible events and their exact video times."
+// in the language the app shows.
+func ErrorAnchors() string { return In(i18n.Locale()).ErrorAnchors() }
+
+// ErrorAnchors says "Use two different visible events and their exact video times."
+// in the language of msgs.
+func (msgs Messages) ErrorAnchors() string {
+	return Catalog.Format(msgs.locale, "errorAnchors", nil)
+}
+
+// ErrorChanged says "This review changed in another session. Reselect the recording to reload it, then try again."
+// in the language the app shows.
+func ErrorChanged() string { return In(i18n.Locale()).ErrorChanged() }
+
+// ErrorChanged says "This review changed in another session. Reselect the recording to reload it, then try again."
+// in the language of msgs.
+func (msgs Messages) ErrorChanged() string {
+	return Catalog.Format(msgs.locale, "errorChanged", nil)
+}
+
+// ErrorDuplicateAnchors says "Select two different timeline events."
+// in the language the app shows.
+func ErrorDuplicateAnchors() string { return In(i18n.Locale()).ErrorDuplicateAnchors() }
+
+// ErrorDuplicateAnchors says "Select two different timeline events."
+// in the language of msgs.
+func (msgs Messages) ErrorDuplicateAnchors() string {
+	return Catalog.Format(msgs.locale, "errorDuplicateAnchors", nil)
+}
+
+// ErrorLimit says "There are too many events to save this review."
+// in the language the app shows.
+func ErrorLimit() string { return In(i18n.Locale()).ErrorLimit() }
+
+// ErrorLimit says "There are too many events to save this review."
+// in the language of msgs.
+func (msgs Messages) ErrorLimit() string {
+	return Catalog.Format(msgs.locale, "errorLimit", nil)
+}
+
+// ErrorMatch says "The game map or match time disagrees with this recording."
+// in the language the app shows.
+func ErrorMatch() string { return In(i18n.Locale()).ErrorMatch() }
+
+// ErrorMatch says "The game map or match time disagrees with this recording."
+// in the language of msgs.
+func (msgs Messages) ErrorMatch() string {
+	return Catalog.Format(msgs.locale, "errorMatch", nil)
+}
+
+// ErrorMatchID says "Enter a valid Steam match UUID."
+// in the language the app shows.
+func ErrorMatchID() string { return In(i18n.Locale()).ErrorMatchID() }
+
+// ErrorMatchID says "Enter a valid Steam match UUID."
+// in the language of msgs.
+func (msgs Messages) ErrorMatchID() string {
+	return Catalog.Format(msgs.locale, "errorMatchID", nil)
+}
+
+// ErrorMatchNotFound says "The Steam match was not found."
+// in the language the app shows.
+func ErrorMatchNotFound() string { return In(i18n.Locale()).ErrorMatchNotFound() }
+
+// ErrorMatchNotFound says "The Steam match was not found."
+// in the language of msgs.
+func (msgs Messages) ErrorMatchNotFound() string {
+	return Catalog.Format(msgs.locale, "errorMatchNotFound", nil)
+}
+
+// ErrorMedia says "The recording duration could not be read."
+// in the language the app shows.
+func ErrorMedia() string { return In(i18n.Locale()).ErrorMedia() }
+
+// ErrorMedia says "The recording duration could not be read."
+// in the language of msgs.
+func (msgs Messages) ErrorMedia() string {
+	return Catalog.Format(msgs.locale, "errorMedia", nil)
+}
+
+// ErrorNotOwned says "This recording is no longer available in the library. Refresh the recordings list."
+// in the language the app shows.
+func ErrorNotOwned() string { return In(i18n.Locale()).ErrorNotOwned() }
+
+// ErrorNotOwned says "This recording is no longer available in the library. Refresh the recordings list."
+// in the language of msgs.
+func (msgs Messages) ErrorNotOwned() string {
+	return Catalog.Format(msgs.locale, "errorNotOwned", nil)
+}
+
+// ErrorPlayback says "Could not start review playback. Check the app and recording, then try again."
+// in the language the app shows.
+func ErrorPlayback() string { return In(i18n.Locale()).ErrorPlayback() }
+
+// ErrorPlayback says "Could not start review playback. Check the app and recording, then try again."
+// in the language of msgs.
+func (msgs Messages) ErrorPlayback() string {
+	return Catalog.Format(msgs.locale, "errorPlayback", nil)
+}
+
+// ErrorPlayer says "Enter a player name that identifies one player in the match data."
+// in the language the app shows.
+func ErrorPlayer() string { return In(i18n.Locale()).ErrorPlayer() }
+
+// ErrorPlayer says "Enter a player name that identifies one player in the match data."
+// in the language of msgs.
+func (msgs Messages) ErrorPlayer() string {
+	return Catalog.Format(msgs.locale, "errorPlayer", nil)
+}
+
+// ErrorPlayerRequired says "Enter the player name exactly as spelled in PUBG."
+// in the language the app shows.
+func ErrorPlayerRequired() string { return In(i18n.Locale()).ErrorPlayerRequired() }
+
+// ErrorPlayerRequired says "Enter the player name exactly as spelled in PUBG."
+// in the language of msgs.
+func (msgs Messages) ErrorPlayerRequired() string {
+	return Catalog.Format(msgs.locale, "errorPlayerRequired", nil)
+}
+
+// ErrorPosition says "This event has no confirmed position in the recording."
+// in the language the app shows.
+func ErrorPosition() string { return In(i18n.Locale()).ErrorPosition() }
+
+// ErrorPosition says "This event has no confirmed position in the recording."
+// in the language of msgs.
+func (msgs Messages) ErrorPosition() string {
+	return Catalog.Format(msgs.locale, "errorPosition", nil)
+}
+
+// ErrorRateLimit says "The PUBG API is rate limited. Try again later."
+// in the language the app shows.
+func ErrorRateLimit() string { return In(i18n.Locale()).ErrorRateLimit() }
+
+// ErrorRateLimit says "The PUBG API is rate limited. Try again later."
+// in the language of msgs.
+func (msgs Messages) ErrorRateLimit() string {
+	return Catalog.Format(msgs.locale, "errorRateLimit", nil)
+}
+
+// ErrorRequestTimeout says "The telemetry request timed out. Check your connection and try again."
+// in the language the app shows.
+func ErrorRequestTimeout() string { return In(i18n.Locale()).ErrorRequestTimeout() }
+
+// ErrorRequestTimeout says "The telemetry request timed out. Check your connection and try again."
+// in the language of msgs.
+func (msgs Messages) ErrorRequestTimeout() string {
+	return Catalog.Format(msgs.locale, "errorRequestTimeout", nil)
+}
+
+// ErrorReview says "The review operation failed. Check the selected recording and source, then try again."
+// in the language the app shows.
+func ErrorReview() string { return In(i18n.Locale()).ErrorReview() }
+
+// ErrorReview says "The review operation failed. Check the selected recording and source, then try again."
+// in the language of msgs.
+func (msgs Messages) ErrorReview() string {
+	return Catalog.Format(msgs.locale, "errorReview", nil)
+}
+
+// ErrorSource says "Enter one local telemetry file or one Steam match UUID."
+// in the language the app shows.
+func ErrorSource() string { return In(i18n.Locale()).ErrorSource() }
+
+// ErrorSource says "Enter one local telemetry file or one Steam match UUID."
+// in the language of msgs.
+func (msgs Messages) ErrorSource() string {
+	return Catalog.Format(msgs.locale, "errorSource", nil)
+}
+
+// ErrorSourceRequired says "Enter either a local telemetry file path or a Steam match UUID."
+// in the language the app shows.
+func ErrorSourceRequired() string { return In(i18n.Locale()).ErrorSourceRequired() }
+
+// ErrorSourceRequired says "Enter either a local telemetry file path or a Steam match UUID."
+// in the language of msgs.
+func (msgs Messages) ErrorSourceRequired() string {
+	return Catalog.Format(msgs.locale, "errorSourceRequired", nil)
+}
+
+// ErrorTelemetry says "The match telemetry could not be read."
+// in the language the app shows.
+func ErrorTelemetry() string { return In(i18n.Locale()).ErrorTelemetry() }
+
+// ErrorTelemetry says "The match telemetry could not be read."
+// in the language of msgs.
+func (msgs Messages) ErrorTelemetry() string {
+	return Catalog.Format(msgs.locale, "errorTelemetry", nil)
+}
+
+// ErrorTimeFormat says "Enter a nonnegative video position as hh:mm:ss.mmm or seconds."
+// in the language the app shows.
+func ErrorTimeFormat() string { return In(i18n.Locale()).ErrorTimeFormat() }
+
+// ErrorTimeFormat says "Enter a nonnegative video position as hh:mm:ss.mmm or seconds."
+// in the language of msgs.
+func (msgs Messages) ErrorTimeFormat() string {
+	return Catalog.Format(msgs.locale, "errorTimeFormat", nil)
+}
+
+// ErrorTimeRange says "Video position is out of range."
+// in the language the app shows.
+func ErrorTimeRange() string { return In(i18n.Locale()).ErrorTimeRange() }
+
+// ErrorTimeRange says "Video position is out of range."
+// in the language of msgs.
+func (msgs Messages) ErrorTimeRange() string {
+	return Catalog.Format(msgs.locale, "errorTimeRange", nil)
 }
 
 // FetchSteamMatch says "Fetch Steam Match"

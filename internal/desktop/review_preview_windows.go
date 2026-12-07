@@ -15,10 +15,10 @@ import (
 	"github.com/egoist/mygo/ui/video"
 )
 
-// MyGo can receive a paused Media Foundation frame after the last seek wake.
+// MyGo can receive paused Media Foundation frames after its last wake.
 const (
-	reviewSeekRefreshInterval = 16 * time.Millisecond
-	reviewSeekRefreshWindow   = 700 * time.Millisecond
+	reviewFrameRefreshInterval = 16 * time.Millisecond
+	reviewFrameRefreshWindow   = 700 * time.Millisecond
 )
 
 type reviewPreview struct {
@@ -44,7 +44,9 @@ func (p *reviewPreview) close() {
 
 func (p *reviewPreview) seek(position time.Duration) {
 	p.player.Seek(position)
-	p.refreshUntil = time.Now().Add(reviewSeekRefreshWindow)
+	if !p.player.Playing() {
+		p.refreshUntil = time.Now().Add(reviewFrameRefreshWindow)
+	}
 }
 
 func (a *app) loadReviewPreview() {
@@ -96,6 +98,7 @@ func (a *app) startReviewPreview(path string, lease io.Closer) {
 	} else {
 		player.Pause()
 		p.player, p.lease = player, lease
+		p.refreshUntil = time.Now().Add(reviewFrameRefreshWindow)
 	}
 	a.window.Invalidate()
 }
@@ -109,7 +112,7 @@ func (a *app) reviewVideoSurface(c *ui.Context) {
 	}
 	if p.player != nil {
 		if remaining := p.refreshUntil.Sub(c.Now()); remaining > 0 {
-			c.After(min(reviewSeekRefreshInterval, remaining))
+			c.After(min(reviewFrameRefreshInterval, remaining))
 		}
 		ui.Video(c.Key(r.selected.ID), p.player).Absolute().Top(0).Right(0).Bottom(0).Left(0).Fit(ui.Contain)
 	}
@@ -134,7 +137,7 @@ func (a *app) reviewPlaybackControls(c *ui.Context) {
 	if playing {
 		label = locales.Pause()
 	}
-	if sunbeam.Button(c, label).Disabled(p == nil || !p.Ready()).Clicked() {
+	if sunbeam.Button(c, label).Disabled(p == nil).Clicked() {
 		if playing {
 			p.Pause()
 		} else {
