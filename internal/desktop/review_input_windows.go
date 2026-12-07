@@ -110,10 +110,6 @@ func matchRecordings(recordings []recordinglibrary.Recording) []recordinglibrary
 	return matches
 }
 
-func recordingLabel(recording recordinglibrary.Recording) string {
-	return fmt.Sprintf("%s · %s · %s · %s", recording.Start.Local().Format("2006-01-02 15:04:05"), recording.Map, recording.Mode, recording.ID)
-}
-
 func reviewPageBounds(page, total int) (int, int) {
 	start := page * reviewPageSize
 	if start > total {

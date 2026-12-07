@@ -15,11 +15,18 @@ import (
 	"github.com/egoist/mygo/ui/video"
 )
 
+// MyGo can receive a paused Media Foundation frame after the last seek wake.
+const (
+	reviewSeekRefreshInterval = 16 * time.Millisecond
+	reviewSeekRefreshWindow   = 700 * time.Millisecond
+)
+
 type reviewPreview struct {
-	player *ui.VideoPlayer
-	lease  io.Closer
-	cancel context.CancelFunc
-	failed bool
+	player       *ui.VideoPlayer
+	lease        io.Closer
+	cancel       context.CancelFunc
+	failed       bool
+	refreshUntil time.Time
 }
 
 func (p *reviewPreview) close() {
@@ -33,6 +40,11 @@ func (p *reviewPreview) close() {
 		_ = p.lease.Close()
 	}
 	*p = reviewPreview{}
+}
+
+func (p *reviewPreview) seek(position time.Duration) {
+	p.player.Seek(position)
+	p.refreshUntil = time.Now().Add(reviewSeekRefreshWindow)
 }
 
 func (a *app) loadReviewPreview() {
@@ -71,7 +83,7 @@ func lockReviewPreview(root, id string) (recordinglibrary.Recording, io.Closer, 
 	if err != nil {
 		return recordinglibrary.Recording{}, nil, err
 	}
-	defer library.Close()
+	defer func() { _ = library.Close() }()
 	return library.LockRecording(id)
 }
 
@@ -82,6 +94,7 @@ func (a *app) startReviewPreview(path string, lease io.Closer) {
 		p.failed = true
 		_ = lease.Close()
 	} else {
+		player.Pause()
 		p.player, p.lease = player, lease
 	}
 	a.window.Invalidate()
@@ -95,7 +108,10 @@ func (a *app) reviewVideoSurface(c *ui.Context) {
 		p.failed = true
 	}
 	if p.player != nil {
-		ui.Video(c.Key(r.selected.ID), p.player).Fill().Fit(ui.Contain)
+		if remaining := p.refreshUntil.Sub(c.Now()); remaining > 0 {
+			c.After(min(reviewSeekRefreshInterval, remaining))
+		}
+		ui.Video(c.Key(r.selected.ID), p.player).Absolute().Top(0).Right(0).Bottom(0).Left(0).Fit(ui.Contain)
 	}
 	switch {
 	case r.selected.ID == "":
@@ -140,7 +156,7 @@ func (a *app) reviewTimelineProps() reviewTimelineProps {
 	r := &a.review
 	props := reviewTimelineProps{Duration: r.data.Duration, Events: r.data.Events, Jump: a.playReview, Busy: r.busy}
 	if p := r.preview.player; p != nil && p.Ready() && p.Err() == nil {
-		props.Position, props.Seek, props.Ready = p.Position(), p.Seek, true
+		props.Position, props.Seek, props.Ready = p.Position(), r.preview.seek, true
 		if duration := p.Duration(); duration > 0 {
 			props.Duration = duration
 		}

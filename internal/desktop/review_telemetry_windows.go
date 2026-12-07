@@ -26,7 +26,7 @@ func (a *app) reviewTelemetry(c *ui.Context) {
 		a.reviewImportControls(c)
 		if r.loaded {
 			sunbeam.Divider(c)
-			a.reviewCalibration(c)
+			a.reviewAlignmentControls(c)
 		}
 	})
 }
@@ -34,12 +34,12 @@ func (a *app) reviewTelemetry(c *ui.Context) {
 func (a *app) reviewImportControls(c *ui.Context) {
 	r := &a.review
 	reviewMuted(c, locales.TelemetryInstructions())
-	sunbeam.TextInput(c.Key("telemetry-path"), &r.path, locales.TelemetryPath()).Disabled(r.busy)
-	sunbeam.TextInput(c.Key("match-id"), &r.matchID, locales.MatchID()).Disabled(r.busy)
+	sunbeam.TextInput(c.Key("telemetry-path"), &r.path, locales.TelemetryPath()).Label(locales.TelemetryPath()).Disabled(r.busy)
+	sunbeam.TextInput(c.Key("match-id"), &r.matchID, locales.MatchID()).Label(locales.MatchID()).Disabled(r.busy)
 	if r.selected.MatchID != "" && sunbeam.GhostButton(c, locales.UseDetectedMatch()).Disabled(r.busy).Clicked() {
 		r.useDetectedMatch()
 	}
-	sunbeam.TextInput(c.Key("player"), &r.player, locales.PlayerName()).Disabled(r.busy)
+	sunbeam.TextInput(c.Key("player"), &r.player, locales.PlayerName()).Label(locales.PlayerName()).Disabled(r.busy)
 	ui.Row(c).Gap(reviewGap).Children(func() {
 		if sunbeam.Button(c, locales.ImportLocalFile()).Disabled(r.busy).Clicked() {
 			a.importReview(true)
@@ -50,7 +50,7 @@ func (a *app) reviewImportControls(c *ui.Context) {
 	})
 }
 
-func (a *app) reviewCalibration(c *ui.Context) {
+func (a *app) reviewAlignmentControls(c *ui.Context) {
 	r := &a.review
 	reviewMuted(c, reviewAlignmentStatus(r.data))
 	if reviewEventSeekable(r.data.Events, "start") &&
@@ -58,11 +58,22 @@ func (a *app) reviewCalibration(c *ui.Context) {
 		r.telemetryOpen = false
 		a.playReview("start")
 	}
+	if r.data.Automatic {
+		sunbeam.Accordion(c, &r.calibrationOpen, locales.ManualAlignment(), func() {
+			a.reviewCalibration(c)
+		})
+		return
+	}
+	a.reviewCalibration(c)
+}
+
+func (a *app) reviewCalibration(c *ui.Context) {
+	r := &a.review
 	reviewMuted(c, locales.CalibrateInstructions())
 	for i := range r.anchorID {
 		reviewMuted(c, locales.Anchor(i+1, reviewEventLabel(r.data.Events, r.anchorID[i])))
 		sunbeam.TextInput(c.Key(fmt.Sprintf("anchor-position-%d", i)), &r.anchorPosition[i], locales.AnchorPosition()).
-			Disabled(r.busy)
+			Label(locales.AnchorInput(i + 1)).Disabled(r.busy)
 	}
 	if sunbeam.Button(c, locales.Align()).Disabled(r.busy).Clicked() {
 		a.alignReview()

@@ -82,6 +82,16 @@ func (msgs Messages) Anchor(index int, event string) string {
 	return Catalog.Format(msgs.locale, "anchor", map[string]any{"index": index, "event": event})
 }
 
+// AnchorInput says "Anchor {index, number, integer} video position"
+// in the language the app shows.
+func AnchorInput(index int) string { return In(i18n.Locale()).AnchorInput(index) }
+
+// AnchorInput says "Anchor {index, number, integer} video position"
+// in the language of msgs.
+func (msgs Messages) AnchorInput(index int) string {
+	return Catalog.Format(msgs.locale, "anchorInput", map[string]any{"index": index})
+}
+
 // AnchorPosition says "hh:mm:ss.mmm or seconds"
 // in the language the app shows.
 func AnchorPosition() string { return In(i18n.Locale()).AnchorPosition() }
@@ -192,6 +202,16 @@ func (msgs Messages) LoadingPreview() string {
 	return Catalog.Format(msgs.locale, "loadingPreview", nil)
 }
 
+// ManualAlignment says "Manual alignment"
+// in the language the app shows.
+func ManualAlignment() string { return In(i18n.Locale()).ManualAlignment() }
+
+// ManualAlignment says "Manual alignment"
+// in the language of msgs.
+func (msgs Messages) ManualAlignment() string {
+	return Catalog.Format(msgs.locale, "manualAlignment", nil)
+}
+
 // MapColumn says "Map"
 // in the language the app shows.
 func MapColumn() string { return In(i18n.Locale()).MapColumn() }
@@ -230,6 +250,36 @@ func ModeColumn() string { return In(i18n.Locale()).ModeColumn() }
 // in the language of msgs.
 func (msgs Messages) ModeColumn() string {
 	return Catalog.Format(msgs.locale, "modeColumn", nil)
+}
+
+// ModeDuo says "Duo"
+// in the language the app shows.
+func ModeDuo() string { return In(i18n.Locale()).ModeDuo() }
+
+// ModeDuo says "Duo"
+// in the language of msgs.
+func (msgs Messages) ModeDuo() string {
+	return Catalog.Format(msgs.locale, "modeDuo", nil)
+}
+
+// ModeSolo says "Solo"
+// in the language the app shows.
+func ModeSolo() string { return In(i18n.Locale()).ModeSolo() }
+
+// ModeSolo says "Solo"
+// in the language of msgs.
+func (msgs Messages) ModeSolo() string {
+	return Catalog.Format(msgs.locale, "modeSolo", nil)
+}
+
+// ModeSquad says "Squad"
+// in the language the app shows.
+func ModeSquad() string { return In(i18n.Locale()).ModeSquad() }
+
+// ModeSquad says "Squad"
+// in the language of msgs.
+func (msgs Messages) ModeSquad() string {
+	return Catalog.Format(msgs.locale, "modeSquad", nil)
 }
 
 // NextPage says "Next"

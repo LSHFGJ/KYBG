@@ -32,9 +32,9 @@ type reviewTableProps struct {
 func reviewMatchTable(c *ui.Context, state *reviewTableState, props reviewTableProps) ui.Element {
 	rows := reviewTableRows(props.Recordings, state.sort)
 	columns := []ui.TableColumn{
-		{ID: "map", Title: locales.MapColumn(), Width: 24 * sunbeam.SpaceUnit, Align: ui.Start, Sortable: true},
-		{ID: "mode", Title: locales.ModeColumn(), Width: 24 * sunbeam.SpaceUnit, Align: ui.Center, Sortable: true},
-		{ID: "played", Title: locales.PlayedColumn(), Width: 20 * sunbeam.SpaceUnit, Align: ui.End, Sortable: true},
+		{ID: "map", Title: locales.MapColumn(), Width: 24 * sunbeam.SpaceUnit, Fixed: true, Align: ui.Start, Sortable: true},
+		{ID: "mode", Title: locales.ModeColumn(), Width: 24 * sunbeam.SpaceUnit, Fixed: true, Align: ui.Center, Sortable: true},
+		{ID: "played", Title: locales.PlayedColumn(), MinWidth: 20 * sunbeam.SpaceUnit, Fixed: true, Align: ui.End, Sortable: true},
 	}
 	prepareReviewTable(c, state, reviewTableInput{props, rows})
 	table := &state.table
@@ -99,9 +99,9 @@ func reviewTableRows(recordings []recordinglibrary.Recording, order ui.SortOrder
 		var result int
 		switch order.Column {
 		case "map":
-			result = cmp.Compare(strings.ToLower(a.Map), strings.ToLower(b.Map))
+			result = cmp.Compare(strings.ToLower(reviewMapName(a.Map)), strings.ToLower(reviewMapName(b.Map)))
 		case "mode":
-			result = cmp.Compare(strings.ToLower(a.Mode), strings.ToLower(b.Mode))
+			result = cmp.Compare(strings.ToLower(reviewModeName(a.Mode)), strings.ToLower(reviewModeName(b.Mode)))
 		default:
 			result = a.Start.Compare(b.Start)
 			if order.Column == "" {
@@ -122,15 +122,9 @@ func reviewTableRows(recordings []recordinglibrary.Recording, order ui.SortOrder
 func reviewTableValue(c *ui.Context, row recordinglibrary.Recording, col int) string {
 	switch col {
 	case 0:
-		if strings.TrimSpace(row.Map) == "" {
-			return locales.UnknownMap()
-		}
-		return row.Map
+		return reviewMapName(row.Map)
 	case 1:
-		if strings.TrimSpace(row.Mode) == "" {
-			return locales.UnknownMode()
-		}
-		return row.Mode
+		return reviewModeName(row.Mode)
 	default:
 		return reviewPlayedAgo(c, row.Start)
 	}

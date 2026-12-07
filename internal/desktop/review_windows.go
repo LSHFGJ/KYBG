@@ -14,6 +14,7 @@ import (
 )
 
 type reviewState struct {
+	calibrationOpen                bool
 	open, busy, telemetryOpen      bool
 	ctx                            context.Context
 	cancel                         context.CancelFunc
@@ -112,7 +113,7 @@ func (a *app) selectReviewRecording(recording recordinglibrary.Recording) {
 	r.selected, r.data, r.loaded = recording, matchreview.Review{}, false
 	r.path, r.matchID, r.player = "", "", ""
 	r.anchorID, r.anchorPosition = [2]string{}, [2]string{}
-	r.eventPage = 0
+	r.eventPage, r.calibrationOpen = 0, false
 	a.loadReviewPreview()
 	service := r.service
 	a.reviewWork(func() (func(), error) {
@@ -201,7 +202,7 @@ func (a *app) playReview(eventID string) {
 			p := a.review.preview.player
 			if p != nil && p.Ready() && p.Err() == nil {
 				a.player.stop()
-				p.Seek(seek.Position)
+				a.review.preview.seek(seek.Position)
 			} else {
 				a.openSeparateReview(seek.Position)
 			}
