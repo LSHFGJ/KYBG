@@ -32,6 +32,7 @@ func formFromSettings(settings autorecord.CaptureSettings) recordingSettingsForm
 
 func (a *app) recordingSettingsView(c *ui.Context) {
 	f := &a.captureForm
+	defaults := formFromSettings(autorecord.DefaultCaptureSettings())
 	ui.Scroll(c).Fill().Padding(24).Gap(12).Children(func() {
 		ui.Text(c, "Recording Settings").FontSize(26).Bold()
 		ui.Text(c, "Changes apply to the next clip and last for this app run.")
@@ -40,14 +41,14 @@ func (a *app) recordingSettingsView(c *ui.Context) {
 			return
 		}
 		if ui.Button(c, "Use Economical Defaults").Clicked() {
-			*f = formFromSettings(autorecord.DefaultCaptureSettings())
+			*f = defaults
 		}
 		ui.Text(c, "Resolution (width x height)").Bold()
-		ui.TextInput(c.Key("capture-size"), &f.size).Placeholder("1920x1080")
+		ui.TextInput(c.Key("capture-size"), &f.size).Placeholder(defaults.size)
 		ui.Text(c, "Frames per second (1–240)").Bold()
-		ui.TextInput(c.Key("capture-fps"), &f.fps).Placeholder("30")
+		ui.TextInput(c.Key("capture-fps"), &f.fps).Placeholder(defaults.fps)
 		ui.Text(c, "Video bitrate in Mbps (1–60)").Bold()
-		ui.TextInput(c.Key("capture-bitrate"), &f.bitrate).Placeholder("3")
+		ui.TextInput(c.Key("capture-bitrate"), &f.bitrate).Placeholder(defaults.bitrate)
 		recordingColorControls(c, f)
 		if f.message != "" {
 			ui.Text(c, "Error: "+f.message)

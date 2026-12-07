@@ -29,7 +29,7 @@ type CaptureSettings struct {
 }
 
 func DefaultCaptureSettings() CaptureSettings {
-	return CaptureSettings{Size: "1920x1080", FPS: 30, BitrateMbps: 3, Color: ColorSDR}
+	return CaptureSettings{Size: "1920x1080", FPS: 60, BitrateMbps: 3, Color: ColorSDR}
 }
 
 func (s CaptureSettings) Validate() error {
