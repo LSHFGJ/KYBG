@@ -29,6 +29,7 @@ func main() {
 
 func run() error {
 	status := flag.Bool("status", false, "Print recorder status as JSON")
+	playback := reviewFlags()
 	pipe := flag.String("pipe-name", "", "Recorder pipe leaf")
 	dir := flag.String("recordings-dir", os.Getenv("KYBG_RECORDING_DIR"), "Recordings directory (default: Videos/KYBG; or KYBG_RECORDING_DIR)")
 	var replayDir string
@@ -40,9 +41,13 @@ func run() error {
 		return nil
 	})
 	maxStorage := flag.Uint64("max-storage-gib", 20, "Recording storage quota in GiB; keeps at least 2 GiB free")
+	settings := recordingFlags()
 	flag.Parse()
 	if flag.NArg() != 0 {
 		return fmt.Errorf("unexpected arguments")
+	}
+	if playback.enabled() {
+		return playback.run(*status, *dir)
 	}
 	if *status {
 		ctx, cancel := context.WithTimeout(context.Background(), statusTimeout)
@@ -56,8 +61,13 @@ func run() error {
 	if *maxStorage == 0 || *maxStorage > ^uint64(0)/gib {
 		return fmt.Errorf("max-storage-gib must be a positive value within the supported range")
 	}
+	capture, err := settings()
+	if err != nil {
+		return err
+	}
 	return desktop.Run(desktop.Options{
 		Pipe: *pipe, RecordingDir: *dir, ReplayDir: replayDir, MaxBytes: *maxStorage * gib, ReserveBytes: 2 * gib,
+		CaptureSettings: capture,
 	})
 }
 

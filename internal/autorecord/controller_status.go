@@ -6,67 +6,9 @@ import (
 	"os"
 	"os/exec"
 	"strings"
-	"sync"
 
 	"github.com/LSHFGJ/KYBG/internal/recordinglibrary"
 )
-
-const (
-	audioInterruptedMarker = "Game audio was interrupted"
-	maxMarkerLineBytes     = 64
-)
-
-var errAudioInterrupted = errors.New("game audio was interrupted")
-
-type stderrMarkerWriter struct {
-	mu       sync.Mutex
-	buf      [maxMarkerLineBytes]byte
-	n        int
-	overflow bool
-	found    bool
-}
-
-func (w *stderrMarkerWriter) Write(p []byte) (int, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.found {
-		return len(p), nil
-	}
-	for _, b := range p {
-		if b == '\n' {
-			w.finishLine()
-			continue
-		}
-		if w.overflow {
-			continue
-		}
-		if w.n >= len(w.buf) {
-			w.overflow = true
-			continue
-		}
-		w.buf[w.n] = b
-		w.n++
-	}
-	return len(p), nil
-}
-
-func (w *stderrMarkerWriter) finishLine() {
-	line := strings.TrimRight(string(w.buf[:w.n]), "\r")
-	if !w.overflow && line == audioInterruptedMarker {
-		w.found = true
-	}
-	w.n = 0
-	w.overflow = false
-}
-
-func (w *stderrMarkerWriter) matched() bool {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if w.found {
-		return true
-	}
-	return !w.overflow && strings.TrimRight(string(w.buf[:w.n]), "\r") == audioInterruptedMarker
-}
 
 type seenTracker struct {
 	set   map[string]bool

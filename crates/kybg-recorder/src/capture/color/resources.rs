@@ -105,15 +105,21 @@ fn bytecode(blob: &ID3DBlob) -> &[u8] {
     unsafe { std::slice::from_raw_parts(blob.GetBufferPointer().cast(), blob.GetBufferSize()) }
 }
 
+fn shader_entries(profile: ColorProfile, hdr_source: bool) -> (&'static [u8], &'static [u8]) {
+    match (profile, hdr_source) {
+        (ColorProfile::Sdr, true) => (b"psToneMappedY\0", b"psToneMappedUV\0"),
+        (ColorProfile::Sdr, false) => (b"psSdrY\0", b"psSdrUV\0"),
+        (ColorProfile::Hdr, _) => (b"psY\0", b"psUV\0"),
+    }
+}
+
 pub(super) fn create_shaders(
     device: &ID3D11Device,
     profile: ColorProfile,
+    hdr_source: bool,
 ) -> Result<(ID3D11VertexShader, [ID3D11PixelShader; 2], ID3D11Buffer)> {
     let vertex_code = compile(b"vs\0", b"vs_4_0\0")?;
-    let (y_entry, uv_entry): (&[u8], &[u8]) = match profile {
-        ColorProfile::Sdr => (b"psSdrY\0", b"psSdrUV\0"),
-        ColorProfile::Hdr => (b"psY\0", b"psUV\0"),
-    };
+    let (y_entry, uv_entry) = shader_entries(profile, hdr_source);
     let y_code = compile(y_entry, b"ps_4_0\0")?;
     let uv_code = compile(uv_entry, b"ps_4_0\0")?;
     let (mut vertex, mut y, mut uv, mut constants) = (None, None, None, None);
@@ -134,4 +140,23 @@ pub(super) fn create_shaders(
         [y.ok_or("Missing Y shader")?, uv.ok_or("Missing UV shader")?],
         constants.ok_or("Missing constants")?,
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn compiles_all_capture_shaders_on_windows() {
+        compile(b"vs\0", b"vs_4_0\0").unwrap();
+        for (profile, hdr_source) in [
+            (ColorProfile::Sdr, false),
+            (ColorProfile::Sdr, true),
+            (ColorProfile::Hdr, true),
+        ] {
+            let (y, uv) = shader_entries(profile, hdr_source);
+            compile(y, b"ps_4_0\0").unwrap();
+            compile(uv, b"ps_4_0\0").unwrap();
+        }
+    }
 }

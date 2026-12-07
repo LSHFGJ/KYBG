@@ -5,6 +5,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 
 	"github.com/LSHFGJ/KYBG/internal/autorecord"
 	"github.com/egoist/mygo"
@@ -12,44 +13,74 @@ import (
 )
 
 type app struct {
-	pipe         string
-	window       *mygo.Window
-	busy         bool
-	closed       bool
-	heading      string
-	detail       string
-	auto         autorecord.Status
-	latest       string
-	dir          string
-	replayDir    string
-	maxBytes     uint64
-	reserveBytes uint64
-	cancel       context.CancelFunc
-	ctx          context.Context
-	done         chan struct{}
-	pinBusy      bool
-	pinMessage   string
+	pipe               string
+	window             *mygo.Window
+	busy               bool
+	closed             bool
+	heading            string
+	detail             string
+	auto               autorecord.Status
+	latest             string
+	dir                string
+	replayDir          string
+	captureSettings    atomic.Pointer[autorecord.CaptureSettings]
+	captureOptionsOpen bool
+	captureForm        recordingSettingsForm
+	maxBytes           uint64
+	reserveBytes       uint64
+	cancel             context.CancelFunc
+	ctx                context.Context
+	done               chan struct{}
+	pinBusy            bool
+	pinMessage         string
+	review             reviewState
+	player             reviewPlayer
 }
 
 type Options struct {
-	Pipe         string
-	RecordingDir string
-	ReplayDir    string
-	MaxBytes     uint64
-	ReserveBytes uint64
+	Pipe            string
+	RecordingDir    string
+	ReplayDir       string
+	CaptureSettings autorecord.CaptureSettings
+	MaxBytes        uint64
+	ReserveBytes    uint64
 }
 
 func Run(options Options) error {
+	settings := options.CaptureSettings
+	if settings == (autorecord.CaptureSettings{}) {
+		settings = autorecord.DefaultCaptureSettings()
+	}
+	if err := settings.Validate(); err != nil {
+		return err
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &app{pipe: options.Pipe, dir: options.RecordingDir, replayDir: options.ReplayDir, maxBytes: options.MaxBytes,
 		reserveBytes: options.ReserveBytes, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+	a.captureSettings.Store(&settings)
 	mygo.App.WhenReady(a.open)
 	err := mygo.App.Run()
 	cancel()
+	a.player.stop()
 	if a.window != nil {
 		<-a.done
 	}
 	return err
+}
+
+func (a *app) currentCaptureSettings() autorecord.CaptureSettings {
+	if settings := a.captureSettings.Load(); settings != nil {
+		return *settings
+	}
+	return autorecord.DefaultCaptureSettings()
+}
+
+func (a *app) saveCaptureSettings(settings autorecord.CaptureSettings) error {
+	if err := settings.Validate(); err != nil {
+		return err
+	}
+	a.captureSettings.Store(&settings)
+	return nil
 }
 
 func (a *app) open() {
@@ -70,6 +101,18 @@ func (a *app) view(c *ui.Context) {
 	theme.Surface = ui.Hex("#20242d")
 	theme.Accent = ui.Hex("#779dfb")
 	c.SetTheme(theme)
+	if a.review.open {
+		a.reviewView(c)
+		return
+	}
+	if a.captureOptionsOpen {
+		a.recordingSettingsView(c)
+		return
+	}
+	a.recorderView(c)
+}
+
+func (a *app) recorderView(c *ui.Context) {
 	ui.Column(c).Fill().Padding(40).Gap(20).Children(func() {
 		ui.Text(c, "Recorder").FontSize(30).Bold()
 		ui.Text(c, a.heading).FontSize(22).Bold()
@@ -86,9 +129,15 @@ func (a *app) view(c *ui.Context) {
 		}
 		ui.Text(c, "Automatic recording").FontSize(22).Bold()
 		ui.Text(c, automaticMessage(a.auto)).FontSize(14)
+		if ui.Button(c, "Recording Settings").Clicked() {
+			a.openRecordingSettings()
+		}
 		if a.dir != "" && ui.PrimaryButton(c, "Open Recordings").Clicked() {
 			path := a.dir
 			go openPath(path)
+		}
+		if ui.PrimaryButton(c, "Review Recordings").Clicked() {
+			a.openReview()
 		}
 		a.latestControls(c)
 	})

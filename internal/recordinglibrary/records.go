@@ -15,19 +15,29 @@ const (
 )
 
 type record struct {
-	ID              string    `json:"id"`
-	RelPath         string    `json:"relPath"`
-	StageRel        string    `json:"stageRel,omitempty"`
-	FileID          string    `json:"fileId,omitempty"`
-	ModTimeUnixNano int64     `json:"modTimeUnixNano,omitempty"`
-	Start           time.Time `json:"start"`
-	CreatedAt       time.Time `json:"createdAt"`
-	Match           bool      `json:"match"`
-	Mode            string    `json:"mode,omitempty"`
-	Map             string    `json:"map,omitempty"`
-	Size            uint64    `json:"size"`
-	Pinned          bool      `json:"pinned"`
-	State           string    `json:"state"`
+	ID                  string          `json:"id"`
+	RelPath             string          `json:"relPath"`
+	StageRel            string          `json:"stageRel,omitempty"`
+	FileID              string          `json:"fileId,omitempty"`
+	ModTimeUnixNano     int64           `json:"modTimeUnixNano,omitempty"`
+	Start               time.Time       `json:"start"`
+	CreatedAt           time.Time       `json:"createdAt"`
+	FrameOriginUnixNano int64           `json:"frameOriginUnixNano,omitempty"`
+	Match               bool            `json:"match"`
+	MatchID             string          `json:"matchId,omitempty"`
+	Mode                string          `json:"mode,omitempty"`
+	Map                 string          `json:"map,omitempty"`
+	Size                uint64          `json:"size"`
+	Pinned              bool            `json:"pinned"`
+	State               string          `json:"state"`
+	Review              json.RawMessage `json:"review,omitempty"`
+}
+
+func normalizeFrameOriginUnixNano(v int64) int64 {
+	if v <= 0 {
+		return 0
+	}
+	return v
 }
 
 type fileIdentity struct {
@@ -184,6 +194,7 @@ func finalizeValidEntry(root string, rec record, meta safeFileMeta) (managedEntr
 	if rec.State == statePublishing {
 		rec.State = statePublished
 		rec.StageRel = ""
+		rec.FrameOriginUnixNano = normalizeFrameOriginUnixNano(rec.FrameOriginUnixNano)
 		rec.FileID = meta.fileID()
 		rec.ModTimeUnixNano = meta.modTime.UnixNano()
 		rec.Size = meta.size
