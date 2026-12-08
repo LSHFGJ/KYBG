@@ -93,7 +93,7 @@ func (a *app) open() {
 	a.window = mygo.NewWindow(mygo.WindowOptions{
 		Title: locales.AppTitle(), Width: 1240, Height: 680,
 		MinWidth: 1080, MinHeight: 540, UseContentSize: true,
-		TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: int(reviewTitleBarHeight),
+		TitleBarStyle: mygo.TitleBarHidden, HideWindowButtons: true,
 		Content: ui.View(a.view),
 	})
 	a.window.OnClosed(func() {
@@ -109,25 +109,22 @@ func (a *app) open() {
 
 func (a *app) view(c *ui.Context) {
 	c.SetTheme(sunbeam.Theme(true))
-	if a.review.open {
-		if a.reviewFont != "" {
-			theme := sunbeam.Theme(true)
-			theme.Font = a.reviewFont
-			c.SetTheme(theme)
-		}
-		a.reviewView(c)
-		return
+	if a.review.open && a.reviewFont != "" {
+		theme := sunbeam.Theme(true)
+		theme.Font = a.reviewFont
+		c.SetTheme(theme)
 	}
-	ui.Column(c).Fill().Children(func() {
-		bar := c.TitleBar()
-		ui.Box(c).FillWidth().Height(max(bar.Height, reviewTitleBarHeight)).
-			MarginRight(bar.Right).Shrink(0).DragWindow()
-		if a.captureOptionsOpen {
+	ui.Column(c).Fill().PaddingTop(desktopCaptionHeight).Children(func() {
+		switch {
+		case a.review.open:
+			a.reviewView(c)
+		case a.captureOptionsOpen:
 			a.recordingSettingsView(c)
-		} else {
+		default:
 			a.recorderView(c)
 		}
 	})
+	a.caption(c)
 }
 
 func (a *app) recorderView(c *ui.Context) {

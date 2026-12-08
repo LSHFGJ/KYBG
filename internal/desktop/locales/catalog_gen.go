@@ -194,6 +194,16 @@ func (msgs Messages) ChooseRecording() string {
 	return Catalog.Format(msgs.locale, "chooseRecording", nil)
 }
 
+// CloseWindow says "Close window"
+// in the language the app shows.
+func CloseWindow() string { return In(i18n.Locale()).CloseWindow() }
+
+// CloseWindow says "Close window"
+// in the language of msgs.
+func (msgs Messages) CloseWindow() string {
+	return Catalog.Format(msgs.locale, "closeWindow", nil)
+}
+
 // CustomQueue says "Custom"
 // in the language the app shows.
 func CustomQueue() string { return In(i18n.Locale()).CustomQueue() }
@@ -668,6 +678,26 @@ func (msgs Messages) MatchTitle(mapName string, team string) string {
 	return Catalog.Format(msgs.locale, "matchTitle", map[string]any{"mapName": mapName, "team": team})
 }
 
+// MaximizeWindow says "Maximize window"
+// in the language the app shows.
+func MaximizeWindow() string { return In(i18n.Locale()).MaximizeWindow() }
+
+// MaximizeWindow says "Maximize window"
+// in the language of msgs.
+func (msgs Messages) MaximizeWindow() string {
+	return Catalog.Format(msgs.locale, "maximizeWindow", nil)
+}
+
+// MinimizeWindow says "Minimize window"
+// in the language the app shows.
+func MinimizeWindow() string { return In(i18n.Locale()).MinimizeWindow() }
+
+// MinimizeWindow says "Minimize window"
+// in the language of msgs.
+func (msgs Messages) MinimizeWindow() string {
+	return Catalog.Format(msgs.locale, "minimizeWindow", nil)
+}
+
 // ModeColumn says "Mode"
 // in the language the app shows.
 func ModeColumn() string { return In(i18n.Locale()).ModeColumn() }
@@ -966,6 +996,16 @@ func ResizeMatchHistory() string { return In(i18n.Locale()).ResizeMatchHistory()
 // in the language of msgs.
 func (msgs Messages) ResizeMatchHistory() string {
 	return Catalog.Format(msgs.locale, "resizeMatchHistory", nil)
+}
+
+// RestoreWindow says "Restore window"
+// in the language the app shows.
+func RestoreWindow() string { return In(i18n.Locale()).RestoreWindow() }
+
+// RestoreWindow says "Restore window"
+// in the language of msgs.
+func (msgs Messages) RestoreWindow() string {
+	return Catalog.Format(msgs.locale, "restoreWindow", nil)
 }
 
 // ReviewPlaybackStopped says "Review playback stopped unexpectedly. Check the recording and try again."

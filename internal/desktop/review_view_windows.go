@@ -9,7 +9,7 @@ import (
 )
 
 const (
-	reviewTitleBarHeight = 12 * sunbeam.SpaceUnit
+	reviewPaneTopInset   = 2 * sunbeam.SpaceUnit
 	reviewSplitterWidth  = 2 * sunbeam.SpaceUnit
 	reviewResizeStep     = 2 * sunbeam.SpaceTileInset
 	reviewVideoHeight    = 90 * sunbeam.SpaceUnit
@@ -84,8 +84,7 @@ func (a *app) toggleReviewStar(id string) {
 
 func (a *app) reviewPane(c *ui.Context) {
 	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-		a.reviewToolbar(c)
-		ui.Column(c).Grow(1).MinHeight(0).Padding(0, reviewInset, 0, reviewInset).Gap(reviewTimelineSpace).Children(func() {
+		ui.Column(c).Grow(1).MinHeight(0).Padding(reviewPaneTopInset, reviewInset, 0, reviewInset).Gap(reviewTimelineSpace).Children(func() {
 			a.reviewPreview(c)
 			reviewTimelineBar(c, a.reviewTimelineProps())
 			ui.Row(c).Height(sunbeam.SpaceHairline).AlignSelf(ui.Stretch).
@@ -96,40 +95,36 @@ func (a *app) reviewPane(c *ui.Context) {
 	})
 }
 
-func (a *app) reviewToolbar(c *ui.Context) {
+func (a *app) reviewActions(c *ui.Context) {
 	r := &a.review
-	bar := c.TitleBar()
-	ui.Row(c).FillWidth().Height(max(reviewTitleBarHeight, bar.Height)).Shrink(0).
-		PaddingLeft(reviewInset).PaddingRight(bar.Right).AlignItems(ui.Center).Gap(reviewGap).Children(func() {
-		if sunbeam.GhostButton(c, locales.BackToRecorder()).Clicked() {
-			a.closeReview()
-			return
-		}
-		if sunbeam.GhostButton(c, locales.RefreshRecordings()).Disabled(r.service == nil || r.busy).Clicked() {
-			a.refreshReviewRecordings()
-		}
-		ui.Box(c).Grow(1).FillHeight().DragWindow()
-		if sunbeam.GhostButton(c, locales.Telemetry()).Disabled(r.selected.ID == "").Clicked() {
-			r.telemetryOpen = true
-		}
-	})
+	if sunbeam.GhostButton(c, locales.Telemetry()).Disabled(r.selected.ID == "").Clicked() {
+		r.telemetryOpen = true
+	}
+	if sunbeam.GhostButton(c, locales.RefreshRecordings()).Disabled(r.service == nil || r.busy).Clicked() {
+		a.refreshReviewRecordings()
+	}
+	if sunbeam.GhostButton(c, locales.BackToRecorder()).Clicked() {
+		a.closeReview()
+	}
 }
 
 func (a *app) reviewPreview(c *ui.Context) {
 	r := &a.review
 	_, windowHeight := c.Size()
-	available := windowHeight - reviewTitleBarHeight - reviewControlsHeight - reviewLowerMinHeight - 6*reviewTimelineSpace
+	wrappedControlsHeight := 2*reviewControlsHeight + reviewGap
+	available := windowHeight - reviewPaneTopInset - wrappedControlsHeight - reviewLowerMinHeight - 6*reviewTimelineSpace
 	height := min(reviewVideoHeight, max(reviewVideoMinHeight, available))
 	ui.Column(c).FillWidth().Shrink(0).Children(func() {
 		ui.Box(c).FillWidth().Height(height).Shrink(0).Center().Background(sunbeam.Substrate).Children(func() {
 			a.reviewVideoSurface(c)
 		})
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(reviewGap).Children(func() {
+		ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(reviewGap).Children(func() {
 			a.reviewPlaybackControls(c)
-			if r.message != "" && !r.telemetryOpen {
-				reviewMuted(c, r.message).Grow(1).MinWidth(0).SingleLine()
-			}
+			a.reviewActions(c)
 		})
+		if r.message != "" && !r.telemetryOpen {
+			reviewMuted(c, r.message).FillWidth().SingleLine()
+		}
 	})
 }
 
