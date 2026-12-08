@@ -11,9 +11,12 @@ import (
 const (
 	reviewTitleBarHeight = 12 * sunbeam.SpaceUnit
 	reviewSplitterWidth  = 2 * sunbeam.SpaceUnit
-	minimumReviewPane    = 76 * sunbeam.SpaceUnit
-	preferredReviewPane  = 88 * sunbeam.SpaceUnit
-	reviewResizeStep     = 3 * sunbeam.SpaceUnit
+	reviewResizeStep     = 2 * sunbeam.SpaceTileInset
+	reviewVideoHeight    = 90 * sunbeam.SpaceUnit
+	reviewVideoMinHeight = 60 * sunbeam.SpaceUnit
+	reviewTimelineSpace  = 4 * sunbeam.SpaceUnit
+	reviewLowerMinHeight = 20 * sunbeam.SpaceUnit
+	reviewControlsHeight = 10 * sunbeam.SpaceUnit
 	reviewInset          = sunbeam.SpaceCardInsetSM
 	reviewGap            = 2 * sunbeam.SpaceUnit
 )
@@ -22,10 +25,13 @@ func (a *app) reviewView(c *ui.Context) {
 	r := &a.review
 	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
 		history := ui.Column(c).Shrink(0)
-		history.Width(r.reviewSplitter(c)).Children(func() {
+		windowWidth, _ := c.Size()
+		width := r.reviewSplitter(c, windowWidth)
+		history.Width(width).Role(ui.RoleGroup).Label(locales.MatchHistory()).Children(func() {
 			reviewMatchTable(c, &r.table, reviewTableProps{
 				Recordings: r.recordings, SelectedID: r.selected.ID, Select: a.selectReviewRecording,
-				Busy: r.busy,
+				Width: width, Stats: r.summaries, Starred: a.starredRecordings,
+				ToggleStar: a.toggleReviewStar, Busy: r.busy,
 			})
 		})
 		a.reviewPane(c)
@@ -35,7 +41,9 @@ func (a *app) reviewView(c *ui.Context) {
 	})
 }
 
-func (r *reviewState) reviewSplitter(c *ui.Context) float32 {
+func (r *reviewState) reviewSplitter(c *ui.Context, windowWidth float32) float32 {
+	minimum, maximum := reviewHistoryWidthRange(windowWidth)
+	width := min(max(r.historyWidth, minimum), maximum)
 	handle := ui.Box(c).Width(reviewSplitterWidth).FillHeight().Shrink(0).
 		Role(ui.RoleSplitter).Orientation(ui.Vertical).Label(locales.ResizeMatchHistory()).
 		Cursor(ui.CursorResizeEW).Focusable().FocusRing(true).FocusRingOffset(-sunbeam.SpaceHairline)
@@ -46,9 +54,11 @@ func (r *reviewState) reviewSplitter(c *ui.Context) float32 {
 	case handle.Shortcut(0, ui.KeyRight):
 		dx = reviewResizeStep
 	}
-	r.historyWidth = min(max(minimumReviewPane, r.historyWidth)+dx, preferredReviewPane)
-	r.historyWidth = max(minimumReviewPane, r.historyWidth)
-	handle.Range(float64(minimumReviewPane), float64(preferredReviewPane), float64(r.historyWidth)).Step(float64(reviewResizeStep))
+	resized := min(max(width+dx, minimum), maximum)
+	if resized != width {
+		r.historyWidth = resized
+	}
+	handle.Range(float64(minimum), float64(maximum), float64(resized)).Step(float64(reviewResizeStep))
 	ink := sunbeam.Colors(c).Border
 	if handle.Hovered() || handle.Pressed() {
 		ink = sunbeam.Colors(c).MutedForeground
@@ -57,13 +67,25 @@ func (r *reviewState) reviewSplitter(c *ui.Context) float32 {
 		bounds.W = sunbeam.SpaceHairline
 		p.Fill(bounds, ink, 0)
 	})
-	return r.historyWidth
+	return resized
+}
+
+func (a *app) toggleReviewStar(id string) {
+	if a.starredRecordings == nil {
+		a.starredRecordings = make(map[string]bool)
+	}
+	if a.starredRecordings[id] {
+		delete(a.starredRecordings, id)
+	} else {
+		a.starredRecordings[id] = true
+	}
+	a.window.Invalidate()
 }
 
 func (a *app) reviewPane(c *ui.Context) {
 	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 		a.reviewToolbar(c)
-		ui.Column(c).Grow(1).MinHeight(0).Padding(0, reviewInset, 0, reviewInset).Gap(reviewGap).Children(func() {
+		ui.Column(c).Grow(1).MinHeight(0).Padding(0, reviewInset, 0, reviewInset).Gap(reviewTimelineSpace).Children(func() {
 			a.reviewPreview(c)
 			reviewTimelineBar(c, a.reviewTimelineProps())
 			ui.Row(c).Height(sunbeam.SpaceHairline).AlignSelf(ui.Stretch).
@@ -95,8 +117,11 @@ func (a *app) reviewToolbar(c *ui.Context) {
 
 func (a *app) reviewPreview(c *ui.Context) {
 	r := &a.review
-	ui.Column(c).FillWidth().HeightPercent(66).MinHeight(0).Shrink(0).Children(func() {
-		ui.Box(c).FillWidth().Grow(1).MinHeight(0).Center().Background(sunbeam.Substrate).Children(func() {
+	_, windowHeight := c.Size()
+	available := windowHeight - reviewTitleBarHeight - reviewControlsHeight - reviewLowerMinHeight - 6*reviewTimelineSpace
+	height := min(reviewVideoHeight, max(reviewVideoMinHeight, available))
+	ui.Column(c).FillWidth().Shrink(0).Children(func() {
+		ui.Box(c).FillWidth().Height(height).Shrink(0).Center().Background(sunbeam.Substrate).Children(func() {
 			a.reviewVideoSurface(c)
 		})
 		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(reviewGap).Children(func() {

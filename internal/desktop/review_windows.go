@@ -9,6 +9,7 @@ import (
 
 	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
 	"github.com/LSHFGJ/KYBG/internal/matchreview"
+	"github.com/LSHFGJ/KYBG/internal/pubgapi"
 	"github.com/LSHFGJ/KYBG/internal/recordinglibrary"
 	"github.com/egoist/mygo"
 )
@@ -20,6 +21,8 @@ type reviewState struct {
 	cancel                         context.CancelFunc
 	preview                        reviewPreview
 	table                          reviewTableState
+	summaries                      map[string]pubgapi.MatchSummary
+	summarySources                 map[string]reviewSummarySource
 	historyWidth                   float32
 	service                        *matchreview.Service
 	recordings                     []recordinglibrary.Recording
@@ -132,6 +135,7 @@ func (a *app) setReviewData(data matchreview.Review) {
 	r := &a.review
 	r.data, r.loaded, r.eventPage = data, true, 0
 	r.player = data.Player
+	a.loadReviewSummary(data)
 	r.anchorID, r.anchorPosition = [2]string{}, [2]string{}
 	for i, anchor := range data.Anchors {
 		if i == 2 {

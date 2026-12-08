@@ -149,24 +149,11 @@ func (c *client) fetch(ctx context.Context, matchID string, output io.Writer) er
 }
 
 func (c *client) lookupTelemetryURL(ctx context.Context, matchID string) (string, error) {
-	matchURL := c.baseURL + "/shards/" + officialShard + "/matches/" + matchID
-	resp, err := c.doGet(ctx, matchURL)
+	body, err := c.fetchMatchDocumentBytes(ctx, matchID)
 	if err != nil {
 		return "", err
 	}
-	defer closeBody(resp.Body)
-
-	if err := checkHTTPStatus(resp.StatusCode); err != nil {
-		return "", err
-	}
-	if resp.ContentLength > c.maxMatchBytes+wireOverheadBytes {
-		return "", ErrResponseTooLarge
-	}
-	var body bytes.Buffer
-	if err := copyDecodedStream(ctx, resp.Body, c.maxMatchBytes, &body); err != nil {
-		return "", err
-	}
-	rawURL, err := extractTelemetryURL(body.Bytes(), matchID)
+	rawURL, err := extractTelemetryURL(body, matchID)
 	if err != nil {
 		return "", err
 	}
@@ -175,6 +162,27 @@ func (c *client) lookupTelemetryURL(ctx context.Context, matchID string) (string
 		return "", err
 	}
 	return parsed.String(), nil
+}
+
+func (c *client) fetchMatchDocumentBytes(ctx context.Context, matchID string) ([]byte, error) {
+	matchURL := c.baseURL + "/shards/" + officialShard + "/matches/" + matchID
+	resp, err := c.doGet(ctx, matchURL)
+	if err != nil {
+		return nil, err
+	}
+	defer closeBody(resp.Body)
+
+	if err := checkHTTPStatus(resp.StatusCode); err != nil {
+		return nil, err
+	}
+	if resp.ContentLength > c.maxMatchBytes+wireOverheadBytes {
+		return nil, ErrResponseTooLarge
+	}
+	var body bytes.Buffer
+	if err := copyDecodedStream(ctx, resp.Body, c.maxMatchBytes, &body); err != nil {
+		return nil, err
+	}
+	return body.Bytes(), nil
 }
 
 func (c *client) streamTelemetry(ctx context.Context, telemetryURL string, output io.Writer) error {

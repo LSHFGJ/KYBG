@@ -124,6 +124,26 @@ func (msgs Messages) AppTitle() string {
 	return Catalog.Format(msgs.locale, "appTitle", nil)
 }
 
+// ArcadeQueue says "Arcade"
+// in the language the app shows.
+func ArcadeQueue() string { return In(i18n.Locale()).ArcadeQueue() }
+
+// ArcadeQueue says "Arcade"
+// in the language of msgs.
+func (msgs Messages) ArcadeQueue() string {
+	return Catalog.Format(msgs.locale, "arcadeQueue", nil)
+}
+
+// AssistsColumn says "Assists"
+// in the language the app shows.
+func AssistsColumn() string { return In(i18n.Locale()).AssistsColumn() }
+
+// AssistsColumn says "Assists"
+// in the language of msgs.
+func (msgs Messages) AssistsColumn() string {
+	return Catalog.Format(msgs.locale, "assistsColumn", nil)
+}
+
 // BackToRecorder says "Back to Recorder"
 // in the language the app shows.
 func BackToRecorder() string { return In(i18n.Locale()).BackToRecorder() }
@@ -154,6 +174,16 @@ func (msgs Messages) CannotPreview() string {
 	return Catalog.Format(msgs.locale, "cannotPreview", nil)
 }
 
+// CasualQueue says "Casual"
+// in the language the app shows.
+func CasualQueue() string { return In(i18n.Locale()).CasualQueue() }
+
+// CasualQueue says "Casual"
+// in the language of msgs.
+func (msgs Messages) CasualQueue() string {
+	return Catalog.Format(msgs.locale, "casualQueue", nil)
+}
+
 // ChooseRecording says "Select a recording to review."
 // in the language the app shows.
 func ChooseRecording() string { return In(i18n.Locale()).ChooseRecording() }
@@ -162,6 +192,36 @@ func ChooseRecording() string { return In(i18n.Locale()).ChooseRecording() }
 // in the language of msgs.
 func (msgs Messages) ChooseRecording() string {
 	return Catalog.Format(msgs.locale, "chooseRecording", nil)
+}
+
+// CustomQueue says "Custom"
+// in the language the app shows.
+func CustomQueue() string { return In(i18n.Locale()).CustomQueue() }
+
+// CustomQueue says "Custom"
+// in the language of msgs.
+func (msgs Messages) CustomQueue() string {
+	return Catalog.Format(msgs.locale, "customQueue", nil)
+}
+
+// DamageColumn says "Damage"
+// in the language the app shows.
+func DamageColumn() string { return In(i18n.Locale()).DamageColumn() }
+
+// DamageColumn says "Damage"
+// in the language of msgs.
+func (msgs Messages) DamageColumn() string {
+	return Catalog.Format(msgs.locale, "damageColumn", nil)
+}
+
+// DamageHeader says "DMG"
+// in the language the app shows.
+func DamageHeader() string { return In(i18n.Locale()).DamageHeader() }
+
+// DamageHeader says "DMG"
+// in the language of msgs.
+func (msgs Messages) DamageHeader() string {
+	return Catalog.Format(msgs.locale, "damageHeader", nil)
 }
 
 // ErrorAnchorBounds says "An anchor is outside the recording. Check the video position."
@@ -414,6 +474,16 @@ func (msgs Messages) ErrorTimeRange() string {
 	return Catalog.Format(msgs.locale, "errorTimeRange", nil)
 }
 
+// FPP says "FPP"
+// in the language the app shows.
+func FPP() string { return In(i18n.Locale()).FPP() }
+
+// FPP says "FPP"
+// in the language of msgs.
+func (msgs Messages) FPP() string {
+	return Catalog.Format(msgs.locale, "fPP", nil)
+}
+
 // FetchSteamMatch says "Fetch Steam Match"
 // in the language the app shows.
 func FetchSteamMatch() string { return In(i18n.Locale()).FetchSteamMatch() }
@@ -454,6 +524,36 @@ func (msgs Messages) JumpToEvent() string {
 	return Catalog.Format(msgs.locale, "jumpToEvent", nil)
 }
 
+// KillsColumn says "Kills"
+// in the language the app shows.
+func KillsColumn() string { return In(i18n.Locale()).KillsColumn() }
+
+// KillsColumn says "Kills"
+// in the language of msgs.
+func (msgs Messages) KillsColumn() string {
+	return Catalog.Format(msgs.locale, "killsColumn", nil)
+}
+
+// KnockdownsColumn says "Knockdowns"
+// in the language the app shows.
+func KnockdownsColumn() string { return In(i18n.Locale()).KnockdownsColumn() }
+
+// KnockdownsColumn says "Knockdowns"
+// in the language of msgs.
+func (msgs Messages) KnockdownsColumn() string {
+	return Catalog.Format(msgs.locale, "knockdownsColumn", nil)
+}
+
+// KnocksHeader says "Knocks"
+// in the language the app shows.
+func KnocksHeader() string { return In(i18n.Locale()).KnocksHeader() }
+
+// KnocksHeader says "Knocks"
+// in the language of msgs.
+func (msgs Messages) KnocksHeader() string {
+	return Catalog.Format(msgs.locale, "knocksHeader", nil)
+}
+
 // LoadingPreview says "Loading preview…"
 // in the language the app shows.
 func LoadingPreview() string { return In(i18n.Locale()).LoadingPreview() }
@@ -484,6 +584,26 @@ func (msgs Messages) MapColumn() string {
 	return Catalog.Format(msgs.locale, "mapColumn", nil)
 }
 
+// MatchCount says "{count, number, ::group-off}"
+// in the language the app shows.
+func MatchCount(count int) string { return In(i18n.Locale()).MatchCount(count) }
+
+// MatchCount says "{count, number, ::group-off}"
+// in the language of msgs.
+func (msgs Messages) MatchCount(count int) string {
+	return Catalog.Format(msgs.locale, "matchCount", map[string]any{"count": count})
+}
+
+// MatchHistory says "Match history"
+// in the language the app shows.
+func MatchHistory() string { return In(i18n.Locale()).MatchHistory() }
+
+// MatchHistory says "Match history"
+// in the language of msgs.
+func (msgs Messages) MatchHistory() string {
+	return Catalog.Format(msgs.locale, "matchHistory", nil)
+}
+
 // MatchID says "Steam match UUID"
 // in the language the app shows.
 func MatchID() string { return In(i18n.Locale()).MatchID() }
@@ -494,6 +614,38 @@ func (msgs Messages) MatchID() string {
 	return Catalog.Format(msgs.locale, "matchID", nil)
 }
 
+// MatchPlacement says "#{place, number, integer}/{entrants, number, integer}"
+// in the language the app shows.
+func MatchPlacement(place int, entrants int) string {
+	return In(i18n.Locale()).MatchPlacement(place, entrants)
+}
+
+// MatchPlacement says "#{place, number, integer}/{entrants, number, integer}"
+// in the language of msgs.
+func (msgs Messages) MatchPlacement(place int, entrants int) string {
+	return Catalog.Format(msgs.locale, "matchPlacement", map[string]any{"place": place, "entrants": entrants})
+}
+
+// MatchPlacementMarker says "#"
+// in the language the app shows.
+func MatchPlacementMarker() string { return In(i18n.Locale()).MatchPlacementMarker() }
+
+// MatchPlacementMarker says "#"
+// in the language of msgs.
+func (msgs Messages) MatchPlacementMarker() string {
+	return Catalog.Format(msgs.locale, "matchPlacementMarker", nil)
+}
+
+// MatchPlacementTotal says "/{entrants, number, integer}"
+// in the language the app shows.
+func MatchPlacementTotal(entrants int) string { return In(i18n.Locale()).MatchPlacementTotal(entrants) }
+
+// MatchPlacementTotal says "/{entrants, number, integer}"
+// in the language of msgs.
+func (msgs Messages) MatchPlacementTotal(entrants int) string {
+	return Catalog.Format(msgs.locale, "matchPlacementTotal", map[string]any{"entrants": entrants})
+}
+
 // MatchRecords says "Match records"
 // in the language the app shows.
 func MatchRecords() string { return In(i18n.Locale()).MatchRecords() }
@@ -502,6 +654,18 @@ func MatchRecords() string { return In(i18n.Locale()).MatchRecords() }
 // in the language of msgs.
 func (msgs Messages) MatchRecords() string {
 	return Catalog.Format(msgs.locale, "matchRecords", nil)
+}
+
+// MatchTitle says "{mapName} · {team}"
+// in the language the app shows.
+func MatchTitle(mapName string, team string) string {
+	return In(i18n.Locale()).MatchTitle(mapName, team)
+}
+
+// MatchTitle says "{mapName} · {team}"
+// in the language of msgs.
+func (msgs Messages) MatchTitle(mapName string, team string) string {
+	return Catalog.Format(msgs.locale, "matchTitle", map[string]any{"mapName": mapName, "team": team})
 }
 
 // ModeColumn says "Mode"
@@ -574,6 +738,16 @@ func (msgs Messages) NoTelemetry() string {
 	return Catalog.Format(msgs.locale, "noTelemetry", nil)
 }
 
+// NormalQueue says "Normal"
+// in the language the app shows.
+func NormalQueue() string { return In(i18n.Locale()).NormalQueue() }
+
+// NormalQueue says "Normal"
+// in the language of msgs.
+func (msgs Messages) NormalQueue() string {
+	return Catalog.Format(msgs.locale, "normalQueue", nil)
+}
+
 // NotSelected says "Not selected"
 // in the language the app shows.
 func NotSelected() string { return In(i18n.Locale()).NotSelected() }
@@ -612,6 +786,26 @@ func Pause() string { return In(i18n.Locale()).Pause() }
 // in the language of msgs.
 func (msgs Messages) Pause() string {
 	return Catalog.Format(msgs.locale, "pause", nil)
+}
+
+// PerspectiveColumn says "View"
+// in the language the app shows.
+func PerspectiveColumn() string { return In(i18n.Locale()).PerspectiveColumn() }
+
+// PerspectiveColumn says "View"
+// in the language of msgs.
+func (msgs Messages) PerspectiveColumn() string {
+	return Catalog.Format(msgs.locale, "perspectiveColumn", nil)
+}
+
+// PlacementColumn says "Place"
+// in the language the app shows.
+func PlacementColumn() string { return In(i18n.Locale()).PlacementColumn() }
+
+// PlacementColumn says "Place"
+// in the language of msgs.
+func (msgs Messages) PlacementColumn() string {
+	return Catalog.Format(msgs.locale, "placementColumn", nil)
 }
 
 // Play says "Play"
@@ -714,6 +908,26 @@ func (msgs Messages) PreviousPage() string {
 	return Catalog.Format(msgs.locale, "previousPage", nil)
 }
 
+// Queue says "Queue"
+// in the language the app shows.
+func Queue() string { return In(i18n.Locale()).Queue() }
+
+// Queue says "Queue"
+// in the language of msgs.
+func (msgs Messages) Queue() string {
+	return Catalog.Format(msgs.locale, "queue", nil)
+}
+
+// RankedQueue says "Ranked"
+// in the language the app shows.
+func RankedQueue() string { return In(i18n.Locale()).RankedQueue() }
+
+// RankedQueue says "Ranked"
+// in the language of msgs.
+func (msgs Messages) RankedQueue() string {
+	return Catalog.Format(msgs.locale, "rankedQueue", nil)
+}
+
 // RecordingFolderError says "Could not locate the recordings folder."
 // in the language the app shows.
 func RecordingFolderError() string { return In(i18n.Locale()).RecordingFolderError() }
@@ -774,6 +988,16 @@ func (msgs Messages) SavedAlignment() string {
 	return Catalog.Format(msgs.locale, "savedAlignment", nil)
 }
 
+// SeasonalQueue says "Seasonal"
+// in the language the app shows.
+func SeasonalQueue() string { return In(i18n.Locale()).SeasonalQueue() }
+
+// SeasonalQueue says "Seasonal"
+// in the language of msgs.
+func (msgs Messages) SeasonalQueue() string {
+	return Catalog.Format(msgs.locale, "seasonalQueue", nil)
+}
+
 // SetAnchor says "Set anchor {index, number, integer}"
 // in the language the app shows.
 func SetAnchor(index int) string { return In(i18n.Locale()).SetAnchor(index) }
@@ -782,6 +1006,76 @@ func SetAnchor(index int) string { return In(i18n.Locale()).SetAnchor(index) }
 // in the language of msgs.
 func (msgs Messages) SetAnchor(index int) string {
 	return Catalog.Format(msgs.locale, "setAnchor", map[string]any{"index": index})
+}
+
+// SoloSquad says "1Squad"
+// in the language the app shows.
+func SoloSquad() string { return In(i18n.Locale()).SoloSquad() }
+
+// SoloSquad says "1Squad"
+// in the language of msgs.
+func (msgs Messages) SoloSquad() string {
+	return Catalog.Format(msgs.locale, "soloSquad", nil)
+}
+
+// StarMatch says "Star {match}"
+// in the language the app shows.
+func StarMatch(match string) string { return In(i18n.Locale()).StarMatch(match) }
+
+// StarMatch says "Star {match}"
+// in the language of msgs.
+func (msgs Messages) StarMatch(match string) string {
+	return Catalog.Format(msgs.locale, "starMatch", map[string]any{"match": match})
+}
+
+// StarThisGame says "Star this game"
+// in the language the app shows.
+func StarThisGame() string { return In(i18n.Locale()).StarThisGame() }
+
+// StarThisGame says "Star this game"
+// in the language of msgs.
+func (msgs Messages) StarThisGame() string {
+	return Catalog.Format(msgs.locale, "starThisGame", nil)
+}
+
+// StarredColumn says "Starred"
+// in the language the app shows.
+func StarredColumn() string { return In(i18n.Locale()).StarredColumn() }
+
+// StarredColumn says "Starred"
+// in the language of msgs.
+func (msgs Messages) StarredColumn() string {
+	return Catalog.Format(msgs.locale, "starredColumn", nil)
+}
+
+// SurvivalColumn says "Alive"
+// in the language the app shows.
+func SurvivalColumn() string { return In(i18n.Locale()).SurvivalColumn() }
+
+// SurvivalColumn says "Alive"
+// in the language of msgs.
+func (msgs Messages) SurvivalColumn() string {
+	return Catalog.Format(msgs.locale, "survivalColumn", nil)
+}
+
+// TPP says "TPP"
+// in the language the app shows.
+func TPP() string { return In(i18n.Locale()).TPP() }
+
+// TPP says "TPP"
+// in the language of msgs.
+func (msgs Messages) TPP() string {
+	return Catalog.Format(msgs.locale, "tPP", nil)
+}
+
+// TeamSize says "Team"
+// in the language the app shows.
+func TeamSize() string { return In(i18n.Locale()).TeamSize() }
+
+// TeamSize says "Team"
+// in the language of msgs.
+func (msgs Messages) TeamSize() string {
+	return Catalog.Format(msgs.locale, "teamSize", nil)
 }
 
 // Telemetry says "Telemetry"

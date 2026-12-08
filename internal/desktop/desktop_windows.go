@@ -36,6 +36,8 @@ type app struct {
 	pinBusy            bool
 	pinMessage         string
 	review             reviewState
+	starredRecordings  map[string]bool
+	reviewFont         string
 	player             reviewPlayer
 }
 
@@ -60,6 +62,7 @@ func Run(options Options) error {
 	a := &app{pipe: options.Pipe, dir: options.RecordingDir, replayDir: options.ReplayDir, maxBytes: options.MaxBytes,
 		reserveBytes: options.ReserveBytes, ctx: ctx, cancel: cancel, done: make(chan struct{})}
 	a.captureSettings.Store(&settings)
+	a.reviewFont = loadReviewFont()
 	mygo.Theme.SetSource(mygo.ThemeDark)
 	mygo.App.WhenReady(a.open)
 	err := mygo.App.Run()
@@ -89,7 +92,7 @@ func (a *app) saveCaptureSettings(settings autorecord.CaptureSettings) error {
 func (a *app) open() {
 	a.window = mygo.NewWindow(mygo.WindowOptions{
 		Title: locales.AppTitle(), Width: 1240, Height: 680,
-		MinWidth: 900, MinHeight: 540, UseContentSize: true,
+		MinWidth: 1080, MinHeight: 540, UseContentSize: true,
 		TitleBarStyle: mygo.TitleBarHidden, TitleBarHeight: int(reviewTitleBarHeight),
 		Content: ui.View(a.view),
 	})
@@ -107,6 +110,11 @@ func (a *app) open() {
 func (a *app) view(c *ui.Context) {
 	c.SetTheme(sunbeam.Theme(true))
 	if a.review.open {
+		if a.reviewFont != "" {
+			theme := sunbeam.Theme(true)
+			theme.Font = a.reviewFont
+			c.SetTheme(theme)
+		}
 		a.reviewView(c)
 		return
 	}

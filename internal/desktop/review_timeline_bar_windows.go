@@ -28,7 +28,7 @@ func reviewTimelineBar(c *ui.Context, props reviewTimelineProps) ui.Element {
 		return ui.Element{}
 	}
 	position := max(time.Duration(0), min(props.Position, props.Duration))
-	return ui.Row(c).FillWidth().AlignItems(ui.End).Gap(sunbeam.SpaceUnit * 2).
+	return ui.Row(c).FillWidth().AlignItems(ui.End).Gap(sunbeam.SpaceTileInset).
 		Role(ui.RoleGroup).Label(locales.GameTimeline()).Children(func() {
 		ui.Column(c).Grow(1).MinWidth(0).Children(func() {
 			reviewTimelineMarkers(c, props)
@@ -45,20 +45,40 @@ func reviewTimelineBar(c *ui.Context, props reviewTimelineProps) ui.Element {
 }
 
 func reviewTimelineMarkers(c *ui.Context, props reviewTimelineProps) {
+	active := reviewTimelineActiveEvent(props)
 	ui.Box(c).FillWidth().Height(reviewTimelineMarkerSize).
 		Role(ui.RoleGroup).Label(locales.JumpToEvent()).Children(func() {
 		ui.Box(c).Absolute().Top(0).Bottom(0).Left(reviewTimelineInset).Right(reviewTimelineInset).
 			Children(func() {
-				for _, event := range props.Events {
+				for index, event := range props.Events {
 					if event.Seekable && event.VideoTime >= 0 && event.VideoTime <= props.Duration {
-						reviewTimelineMarker(c, props, event)
+						reviewTimelineMarker(c, props, reviewTimelineMarkerData{event, index == active})
 					}
 				}
 			})
 	})
 }
 
-func reviewTimelineMarker(c *ui.Context, props reviewTimelineProps, event matchreview.Event) {
+func reviewTimelineActiveEvent(props reviewTimelineProps) int {
+	active := -1
+	for index, event := range props.Events {
+		if !event.Seekable || event.VideoTime < 0 || event.VideoTime > props.Duration || event.VideoTime > props.Position {
+			continue
+		}
+		if active < 0 || event.VideoTime >= props.Events[active].VideoTime {
+			active = index
+		}
+	}
+	return active
+}
+
+type reviewTimelineMarkerData struct {
+	event  matchreview.Event
+	active bool
+}
+
+func reviewTimelineMarker(c *ui.Context, props reviewTimelineProps, data reviewTimelineMarkerData) {
+	event := data.event
 	palette := sunbeam.Colors(c)
 	label := locales.TimelineEvent(formatReviewTime(event.VideoTime), event.Label)
 	position := 100 * float32(float64(event.VideoTime)/float64(props.Duration))
@@ -67,10 +87,13 @@ func reviewTimelineMarker(c *ui.Context, props reviewTimelineProps, event matchr
 		Cursor(ui.CursorPointer).Label(label).Disabled(!props.Ready || props.Busy || props.Jump == nil)
 	sunbeam.Tooltip(marker, label).Draw(func(p *ui.Painter, bounds ui.Rect) {
 		ink := palette.MutedForeground
-		if marker.Hovered() {
+		if data.active || marker.Hovered() {
 			ink = palette.Foreground
 		}
 		width := 2 * sunbeam.SpaceHairline
+		if data.active {
+			width = sunbeam.SpaceUnit
+		}
 		height := 2 * sunbeam.SpaceUnit
 		mark := ui.Rect{X: bounds.X + (bounds.W-width)/2, Y: bounds.Y + bounds.H - height, W: width, H: height}
 		p.Fill(mark, ink, width/2)
