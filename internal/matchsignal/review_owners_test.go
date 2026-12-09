@@ -222,7 +222,9 @@ func TestScanReplayOwnersSteamHashConflict(t *testing.T) {
 	base1 := "match.bro.official.pc-2018-01.steam.squad.fpp.2026.12.08.10.11111111-1111-4111-8111-111111111111"
 	writeReplayWithTime(t, root, base1+"__USER__"+h1, `{"bIsLive":false,"LengthInMS":5000,"RecordUserNickName":"Alice","RecordUserId":"`+h1+`"}`, true, now.Add(3*time.Second))
 	writeReplayWithTime(t, root, base1+"__USER__"+h2, `{"bIsLive":false,"LengthInMS":5000,"RecordUserNickName":"alice","RecordUserId":"`+h2+`"}`, true, now.Add(2*time.Second))
-	writeReplayWithTime(t, root, base1+"__USER__"+strings.ToUpper(h1), `{"bIsLive":false,"LengthInMS":5000,"RecordUserNickName":"ALICE","RecordUserId":"`+strings.ToUpper(h1)+`"}`, true, now.Add(time.Second))
+	// Use a distinct replay key so this fixture works on case-insensitive filesystems.
+	older := strings.Replace(base1, ".12.08.10.", ".12.08.09.", 1)
+	writeReplayWithTime(t, root, older+"__USER__"+strings.ToUpper(h1), `{"bIsLive":false,"LengthInMS":5000,"RecordUserNickName":"ALICE","RecordUserId":"`+strings.ToUpper(h1)+`"}`, true, now.Add(time.Second))
 
 	// Same MatchID, same Player, one empty hash + one valid hash -> valid hash preserved.
 	base2 := "match.bro.official.pc-2018-01.steam.squad.fpp.2026.12.08.10.22222222-2222-4222-8222-222222222222"
