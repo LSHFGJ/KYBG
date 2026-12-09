@@ -35,6 +35,8 @@ type Review struct {
 	Anchors   []Anchor
 	Duration  time.Duration
 	Automatic bool
+	// AutomaticAvailable reports a saved recording clock that still aligns the events.
+	AutomaticAvailable bool
 }
 
 // Seek targets the original recording without writing to it.
@@ -50,6 +52,7 @@ var (
 	ErrMatch       = errors.New("the official match disagrees with this recording")
 	ErrPlayer      = errors.New("the player name must identify one player in the match data")
 	ErrMedia       = errors.New("the recording duration could not be read")
+	ErrAutomatic   = errors.New("this recording has no trustworthy clock origin for automatic alignment")
 	ErrAnchor      = errors.New("use two different visible events and their exact video times")
 	ErrPosition    = errors.New("this event has no confirmed position in the recording")
 	ErrLimit       = errors.New("there are too many events to save this review")

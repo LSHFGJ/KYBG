@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 
 	"github.com/LSHFGJ/KYBG/internal/autorecord"
-	"github.com/LSHFGJ/KYBG/internal/recordinglibrary"
 	"github.com/egoist/mygo"
 	"golang.org/x/sys/windows"
 )
@@ -21,13 +20,6 @@ func (a *app) runAutomatic(ctx context.Context) {
 		a.notify(autorecord.Status{State: "error", Detail: "Could not locate the recording folders or recorder."})
 		return
 	}
-	mygo.RunOnMain(func() {
-		if !a.closed {
-			a.dir = config.RecordingDir
-			a.window.Invalidate()
-		}
-	})
-	a.loadRecent(config)
 	mutex, err := acquireAutomaticMutex()
 	if err != nil {
 		a.notify(autorecord.Status{State: "error", Detail: err.Error()})
@@ -77,38 +69,18 @@ func (a *app) automaticConfig() (autorecord.Config, error) {
 	}, nil
 }
 
-func (a *app) loadRecent(config autorecord.Config) {
-	lib, err := recordinglibrary.Open(recordinglibrary.Options{
-		Root: config.RecordingDir, MaxBytes: config.MaxBytes, ReserveBytes: config.ReserveBytes,
-	})
-	if err != nil {
-		return
-	}
-	defer func() { _ = lib.Close() }()
-	paths, err := lib.Recent()
-	if err != nil || len(paths) == 0 {
-		return
-	}
-	mygo.RunOnMain(func() {
-		if !a.closed && a.latest == "" {
-			a.latest = paths[0]
-			a.window.Invalidate()
-		}
-	})
-}
-
 func (a *app) notify(status autorecord.Status) {
 	mygo.RunOnMain(func() {
 		if a.closed {
 			return
 		}
-		a.auto = status
-		if status.Latest != "" {
-			if status.Latest != a.latest {
-				a.pinMessage = ""
+		if status.Latest != "" && status.Latest != a.auto.Latest {
+			select {
+			case a.review.catalogWake <- struct{}{}:
+			default:
 			}
-			a.latest = status.Latest
 		}
+		a.auto = status
 		a.window.Invalidate()
 	})
 }
@@ -147,11 +119,4 @@ func acquireAutomaticMutex() (windows.Handle, error) {
 		return 0, errors.New("could not create the automatic recording lock")
 	}
 	return handle, nil
-}
-
-func openPath(path string) {
-	target, err := windows.UTF16PtrFromString(path)
-	if err == nil {
-		_ = windows.ShellExecute(0, nil, target, nil, nil, windows.SW_SHOWNORMAL)
-	}
 }

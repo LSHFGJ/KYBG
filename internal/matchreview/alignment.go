@@ -35,6 +35,28 @@ func (s *Service) Align(id string, anchors [2]Anchor) (Review, error) {
 	return save(lib, id, reviewChange{previous: previous, data: saved})
 }
 
+// UseAutomaticAlignment drops manual anchors when a saved clock origin still
+// aligns the review, and keeps them untouched when it does not.
+func (s *Service) UseAutomaticAlignment(id string) (Review, error) {
+	lib, err := s.open()
+	if err != nil {
+		return Review{}, err
+	}
+	defer func() { _ = lib.Close() }()
+	saved, previous, err := load(lib, id)
+	if err != nil {
+		return Review{}, err
+	}
+	if len(saved.Anchors) == 0 {
+		return Review{}, ErrAutomatic
+	}
+	if _, ok := saved.autoOrigin(); !ok {
+		return Review{}, ErrAutomatic
+	}
+	saved.Anchors = nil
+	return save(lib, id, reviewChange{previous: previous, data: saved})
+}
+
 // Position resolves an aligned event against a currently owned recording.
 func (s *Service) Position(id, eventID string) (Seek, error) {
 	lib, err := s.open()
@@ -59,6 +81,8 @@ func (s *Service) Position(id, eventID string) (Seek, error) {
 
 func (s savedReview) view() Review {
 	view := Review{MatchID: s.MatchID, Player: s.Player, Duration: s.Duration, Anchors: slices.Clone(s.Anchors)}
+	origin, automatic := s.autoOrigin()
+	view.AutomaticAvailable = automatic
 	if len(s.Anchors) > 0 {
 		mapping, err := s.mapping(s.Anchors)
 		for _, event := range s.Events {
@@ -70,7 +94,7 @@ func (s savedReview) view() Review {
 		}
 		return view
 	}
-	if origin, ok := s.autoOrigin(); ok {
+	if automatic {
 		view.Automatic = true
 		for _, event := range s.Events {
 			pos, seekable := s.autoEventPosition(origin, event.At)

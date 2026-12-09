@@ -16,9 +16,11 @@ import (
 )
 
 const (
-	probeTimeout = 500 * time.Millisecond
-	startTimeout = 5 * time.Second
-	retryDelay   = 150 * time.Millisecond
+	probeTimeout         = 500 * time.Millisecond
+	startTimeout         = 5 * time.Second
+	retryDelay           = 150 * time.Millisecond
+	recorderRefreshDelay = 5 * time.Second
+	recorderRestartDelay = 30 * time.Second
 )
 
 var (
@@ -28,39 +30,42 @@ var (
 	errRecorderStart   = errors.New("recorder failed to start")
 )
 
-func connectRecorder(pipe string) (recorderclient.StatusResult, error) {
+func connectRecorder(ctx context.Context, pipe string, allowStart bool) (recorderclient.StatusResult, error) {
 	if pipe != "" && !recorderclient.ValidPipeName(pipe) {
 		return recorderclient.StatusResult{}, errInvalidPipe
 	}
-	deadline := time.Now().Add(startTimeout)
-	started := false
-	var result recorderclient.StatusResult
-	var err error
-	for time.Now().Before(deadline) {
-		result, err = probe(pipe)
-		if err == nil {
-			return result, nil
-		}
-		if !isTransient(err) {
-			return result, err
-		}
-		if errors.Is(err, windows.ERROR_FILE_NOT_FOUND) && !started {
-			started = true
-			if startErr := startRecorder(pipe); startErr != nil {
-				return afterStartFailure(pipe, startErr)
-			}
-		}
-		time.Sleep(retryDelay)
+	result, err := probe(ctx, pipe)
+	if !allowStart || !errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || ctx.Err() != nil {
+		return result, err
+	}
+	if startErr := startRecorder(pipe); startErr != nil {
+		return afterStartFailure(ctx, pipe, startErr)
+	}
+	startCtx, cancel := context.WithTimeout(ctx, startTimeout)
+	defer cancel()
+	for isTransient(err) && sleepContext(startCtx, retryDelay) {
+		result, err = probe(startCtx, pipe)
 	}
 	return result, err
+}
+
+func sleepContext(ctx context.Context, d time.Duration) bool {
+	timer := time.NewTimer(d)
+	defer timer.Stop()
+	select {
+	case <-ctx.Done():
+		return false
+	case <-timer.C:
+		return true
+	}
 }
 
 func isTransient(err error) bool {
 	return errors.Is(err, windows.ERROR_FILE_NOT_FOUND) || errors.Is(err, context.DeadlineExceeded)
 }
 
-func afterStartFailure(pipe string, startErr error) (recorderclient.StatusResult, error) {
-	result, err := probe(pipe)
+func afterStartFailure(ctx context.Context, pipe string, startErr error) (recorderclient.StatusResult, error) {
+	result, err := probe(ctx, pipe)
 	if err == nil {
 		return result, nil
 	}
@@ -70,17 +75,17 @@ func afterStartFailure(pipe string, startErr error) (recorderclient.StatusResult
 	return result, errRecorderStart
 }
 
-func probe(pipe string) (recorderclient.StatusResult, error) {
-	ctx, cancel := context.WithTimeout(context.Background(), probeTimeout)
+func probe(ctx context.Context, pipe string) (recorderclient.StatusResult, error) {
+	probeCtx, cancel := context.WithTimeout(ctx, probeTimeout)
 	defer cancel()
-	hello, err := recorderclient.Hello(ctx, pipe)
+	hello, err := recorderclient.Hello(probeCtx, pipe)
 	if err != nil {
 		return recorderclient.StatusResult{}, err
 	}
 	if hello.Major != 1 || !hasStatus(hello.Capabilities) {
 		return recorderclient.StatusResult{}, errIncompatible
 	}
-	return recorderclient.Status(ctx, pipe)
+	return recorderclient.Status(probeCtx, pipe)
 }
 
 func hasStatus(capabilities []string) bool {

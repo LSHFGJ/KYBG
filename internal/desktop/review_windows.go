@@ -3,104 +3,150 @@
 package desktop
 
 import (
+	"context"
 	"errors"
+	"time"
 
+	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
 	"github.com/LSHFGJ/KYBG/internal/matchreview"
+	"github.com/LSHFGJ/KYBG/internal/pubgapi"
 	"github.com/LSHFGJ/KYBG/internal/recordinglibrary"
 	"github.com/egoist/mygo"
 )
 
 type reviewState struct {
-	open, busy                     bool
+	calibrationOpen                bool
+	alignmentOpen                  bool
+	importMenu, importOpen         bool
+	importLocal                    bool
+	busy, settingsOpen             bool
+	settingsTab                    int
+	accountMenu, accountDialog     bool
+	removeAccountOpen              bool
+	accountToRemove                string
+	accountDraft                   string
+	accountError                   string
+	accountMessage                 string
+	accountCheck                   *reviewAccountCheck
+	ctx                            context.Context
+	cancel                         context.CancelFunc
+	preview                        reviewPreview
+	table                          reviewTableState
+	summaries                      map[string]pubgapi.MatchSummary
+	summarySources                 map[string]reviewSummarySource
+	historyWidth                   float32
 	service                        *matchreview.Service
+	catalogWake                    chan struct{}
+	catalogError                   string
+	catalogRecordings              []recordinglibrary.Recording
+	autoImportOwners               map[string]reviewMatchOwner
+	autoImports                    map[string]reviewAutoImport
+	autoImportRunningID            string
 	recordings                     []recordinglibrary.Recording
 	selected                       recordinglibrary.Recording
 	data                           matchreview.Review
 	loaded                         bool
-	initialSelection               bool
 	message, path, matchID, player string
 	root                           string
 	anchorID                       [2]string
 	anchorPosition                 [2]string
-	recordingPage, eventPage       int
+	eventPage                      int
 }
 
 func (a *app) openReview() {
-	a.review = reviewState{open: true}
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.review = reviewState{ctx: ctx, cancel: cancel}
 	config, err := a.automaticConfig()
 	if err != nil {
-		a.review.message = "Could not locate the recordings folder."
+		a.review.message = locales.RecordingFolderError()
 		return
 	}
 	a.review.root = config.RecordingDir
 	a.review.service = matchreview.New(config.RecordingDir)
-	a.refreshReviewRecordings()
+	a.review.catalogWake = make(chan struct{}, 1)
+	go a.watchReviewCatalog(ctx, a.review.service, reviewCatalogSource{config.DemosDir, a.review.catalogWake})
+}
+
+func (a *app) closeReview() {
+	r := &a.review
+	if r.cancel != nil {
+		r.cancel()
+	}
+	r.preview.close()
+	a.player.stop()
+	*r = reviewState{}
 }
 
 func (a *app) reviewWork(work func() (func(), error)) {
+	ctx, selectedID := a.review.ctx, a.review.selected.ID
 	a.review.busy = true
-	a.review.message = "Working..."
+	a.review.message = locales.Working()
 	go func() {
 		apply, err := work()
 		mygo.RunOnMain(func() {
-			if a.closed || !a.review.open {
+			if a.closed || ctx.Err() != nil {
 				return
 			}
 			a.review.busy = false
 			a.review.message = ""
+			defer a.refreshReviewRecordings()
+			a.window.Invalidate()
+			if a.review.selected.ID != selectedID {
+				return
+			}
 			if err != nil {
 				a.review.message = reviewErrorMessage(err)
 			} else if apply != nil {
 				apply()
 			}
-			a.window.Invalidate()
 		})
 	}()
 }
 
-func (a *app) refreshReviewRecordings() {
-	service := a.review.service
-	if service == nil {
+func (a *app) applyReviewRecordings(recordings []recordinglibrary.Recording) {
+	r := &a.review
+	r.recordings = recordings
+	for _, recording := range recordings {
+		if recording.ID == r.selected.ID {
+			r.selected = recording
+			return
+		}
+	}
+	if len(recordings) > 0 {
+		a.selectReviewRecording(recordings[0])
 		return
 	}
-	a.reviewWork(func() (func(), error) {
-		recordings, err := service.Recordings()
-		return func() {
-			a.review.recordings = recordings
-			a.review.recordingPage = 0
-			if !a.review.initialSelection {
-				a.review.initialSelection = true
-				matches := matchRecordings(recordings)
-				if len(matches) > 0 {
-					a.selectReviewRecording(matches[0])
-				}
-			}
-		}, err
-	})
+	r.preview.close()
+	a.player.stop()
+	r.selected, r.data, r.loaded = recordinglibrary.Recording{}, matchreview.Review{}, false
+	r.importMenu, r.importOpen, r.alignmentOpen = false, false, false
 }
 
 func (a *app) selectReviewRecording(recording recordinglibrary.Recording) {
 	r := &a.review
+	a.player.stop()
 	r.selected, r.data, r.loaded = recording, matchreview.Review{}, false
-	r.path, r.matchID, r.player = "", "", ""
+	r.importMenu, r.importOpen, r.alignmentOpen = false, false, false
+	r.path, r.matchID, r.player = "", "", a.reviewAccounts.defaultPlayer(recording)
 	r.anchorID, r.anchorPosition = [2]string{}, [2]string{}
-	r.eventPage = 0
+	r.eventPage, r.calibrationOpen = 0, false
+	a.loadReviewPreview()
 	service := r.service
 	a.reviewWork(func() (func(), error) {
 		data, err := service.Load(recording.ID)
 		if errors.Is(err, matchreview.ErrNotImported) {
-			return func() {
-				a.review.message = "No telemetry imported yet. Choose a source and enter the exact PUBG player name."
-			}, nil
+			return nil, nil
 		}
 		return func() { a.setReviewData(data) }, err
 	})
+	a.queueReviewAutoImport()
 }
 
 func (a *app) setReviewData(data matchreview.Review) {
 	r := &a.review
 	r.data, r.loaded, r.eventPage = data, true, 0
 	r.player = data.Player
+	a.loadReviewSummary(data)
 	r.anchorID, r.anchorPosition = [2]string{}, [2]string{}
 	for i, anchor := range data.Anchors {
 		if i == 2 {
@@ -111,15 +157,15 @@ func (a *app) setReviewData(data matchreview.Review) {
 	}
 }
 
-func (r *reviewState) useDetectedMatch() {
-	if r.selected.MatchID != "" {
-		r.matchID = r.selected.MatchID
-		r.path = ""
-	}
+func (a *app) canImportReview() bool {
+	return a.review.selected.ID != "" && matchreview.CanImportManually(a.review.selected)
 }
 
 func (a *app) importReview(local bool) {
 	r := &a.review
+	if r.busy || !a.canImportReview() {
+		return
+	}
 	source := matchreview.ImportSource{Player: r.player}
 	if local {
 		source.Path = r.path
@@ -130,20 +176,21 @@ func (a *app) importReview(local bool) {
 		r.message = err.Error()
 		return
 	}
-	service, id, ctx := r.service, r.selected.ID, a.ctx
+	service, id, ctx := r.service, r.selected.ID, r.ctx
 	a.reviewWork(func() (func(), error) {
-		data, err := service.Import(ctx, id, source)
+		data, err := service.ImportManual(ctx, id, source)
 		return func() {
 			a.setReviewData(data)
-			if data.Automatic {
-				a.review.message = "Telemetry imported and aligned to the recording clock."
+			a.review.importOpen = false
+			if reviewAutomaticallyAligned(data) {
+				a.review.message = locales.TelemetryImportedAligned()
 			} else {
-				a.review.message = "Telemetry imported. Choose two visible events to align the video."
+				a.review.message = locales.TelemetryImported()
 			}
 		}, err
 	})
 	if !local {
-		r.message = "Fetching official telemetry. This may take a while..."
+		r.message = locales.TelemetryFetching()
 		a.window.Invalidate()
 	}
 }
@@ -158,25 +205,43 @@ func (a *app) alignReview() {
 	service, id := r.service, r.selected.ID
 	a.reviewWork(func() (func(), error) {
 		data, err := service.Align(id, anchors)
-		return func() { a.setReviewData(data); a.review.message = "Alignment saved." }, err
+		return func() { a.setReviewData(data); a.review.message = locales.SavedAlignment() }, err
 	})
 }
 
 func (a *app) playReview(eventID string) {
-	service, id, root, ctx := a.review.service, a.review.selected.ID, a.review.root, a.ctx
+	r := &a.review
+	service, id := r.service, r.selected.ID
 	a.reviewWork(func() (func(), error) {
 		seek, err := service.Position(id, eventID)
 		if err != nil {
 			return nil, err
 		}
-		target := reviewPlaybackTarget{id: id, root: root, position: seek.Position}
-		return nil, a.player.start(ctx, target, func() {
+		return func() {
+			p := a.review.preview.player
+			if p != nil && p.Ready() && p.Err() == nil {
+				a.player.stop()
+				a.review.preview.seek(seek.Position)
+			} else {
+				a.openSeparateReview(seek.Position)
+			}
+		}, nil
+	})
+}
+
+func (a *app) openSeparateReview(position time.Duration) {
+	r := &a.review
+	ctx := r.ctx
+	target := reviewPlaybackTarget{id: r.selected.ID, root: r.root, position: position}
+	a.reviewWork(func() (func(), error) {
+		err := a.player.start(ctx, target, func() {
 			mygo.RunOnMain(func() {
-				if !a.closed && a.review.open && a.review.service == service && a.review.selected.ID == id {
-					a.review.message = "Review playback stopped unexpectedly. Check the recording and try again."
+				if !a.closed && ctx.Err() == nil && a.review.selected.ID == target.id {
+					a.review.message = locales.ReviewPlaybackStopped()
 					a.window.Invalidate()
 				}
 			})
 		})
+		return nil, err
 	})
 }

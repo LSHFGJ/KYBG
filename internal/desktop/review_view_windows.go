@@ -3,209 +3,180 @@
 package desktop
 
 import (
-	"fmt"
-
-	"github.com/LSHFGJ/KYBG/internal/matchreview"
+	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
+	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
 	"github.com/egoist/mygo/ui"
 )
 
-const reviewPageSize = 8
+const (
+	reviewTitleBarHeight = 12 * sunbeam.SpaceUnit
+	reviewSplitterWidth  = 2 * sunbeam.SpaceUnit
+	reviewResizeStep     = 2 * sunbeam.SpaceTileInset
+	reviewVideoHeight    = 90 * sunbeam.SpaceUnit
+	reviewVideoMinHeight = 60 * sunbeam.SpaceUnit
+	reviewTimelineSpace  = 4 * sunbeam.SpaceUnit
+	reviewLowerMinHeight = 20 * sunbeam.SpaceUnit
+	reviewInset          = sunbeam.SpaceCardInsetSM
+	reviewGap            = 2 * sunbeam.SpaceUnit
+	reviewSettingsSize   = 10 * sunbeam.SpaceUnit
+	reviewFooterIconSize = 4.5 * sunbeam.SpaceUnit
+)
+
+// Lucide Settings glyph, matching the rest of the Sunbeam icon set.
+var reviewSettingsIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>`))
 
 func (a *app) reviewView(c *ui.Context) {
 	r := &a.review
-	ui.Scroll(c).Fill().Padding(24).Gap(12).Children(func() {
-		ui.Text(c, "Review Recordings").FontSize(26).Bold()
-		if ui.Button(c, "Back to Recorder").Disabled(r.busy).Clicked() {
-			r.open = false
-			return
-		}
-		if r.message != "" {
-			ui.Text(c, r.message).FontSize(14)
-		}
-		if r.service == nil {
-			return
-		}
-		a.reviewRecordingList(c)
-		if r.selected.ID == "" {
-			return
-		}
-		ui.Text(c, "Selected: "+recordingLabel(r.selected)).Bold()
-		if ui.Button(c, "Open Original for Reference").Disabled(r.busy).Clicked() {
-			path := r.selected.Path
-			go openPath(path)
-		}
-		a.reviewImportControls(c)
-		if r.loaded {
-			a.reviewTimeline(c)
-		}
+	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
+		history := ui.Column(c).Shrink(0)
+		windowWidth, _ := c.Size()
+		width := r.reviewSplitter(c, windowWidth)
+		history.Width(width).Role(ui.RoleGroup).Label(locales.MatchHistory()).Children(func() {
+			reviewMatchTable(c, &r.table, reviewTableProps{
+				Recordings: r.recordings, SelectedID: r.selected.ID, Select: a.selectReviewRecording,
+				Width: width, Stats: r.summaries, Starred: a.starredRecordings,
+				ToggleStar: a.toggleReviewStar, Busy: r.busy,
+			}).MinHeight(0).Clip()
+			a.reviewHistoryFooter(c, width)
+		})
+		a.reviewPane(c)
 	})
-}
-
-func (a *app) reviewRecordingList(c *ui.Context) {
-	r := &a.review
-	ui.Text(c, "Choose a match recording").FontSize(18).Bold()
-	if ui.Button(c, "Refresh Recordings").Disabled(r.busy).Clicked() {
-		a.refreshReviewRecordings()
-	}
-	matches := matchRecordings(r.recordings)
-	if len(matches) == 0 {
-		ui.Text(c, "No owned match recordings found.")
-		return
-	}
-	start, end := reviewPageBounds(r.recordingPage, len(matches))
-	for _, recording := range matches[start:end] {
-		if ui.Button(c.Key("recording-"+recording.ID), recordingLabel(recording)).Disabled(r.busy).Clicked() {
-			a.selectReviewRecording(recording)
-		}
-	}
-	reviewPager(c, &r.recordingPage, len(matches), r.busy, "recordings")
-}
-
-func (a *app) reviewImportControls(c *ui.Context) {
-	r := &a.review
-	ui.Text(c, "Import official telemetry").FontSize(18).Bold()
-	ui.Text(c, "Choose a local telemetry file or a Steam match UUID. Enter the player name exactly as spelled in PUBG.")
-	ui.TextInput(c.Key("telemetry-path"), &r.path).Placeholder("Local telemetry file path").Disabled(r.busy)
-	ui.TextInput(c.Key("match-id"), &r.matchID).Placeholder("Steam match UUID").Disabled(r.busy)
-	if r.selected.MatchID != "" {
-		ui.Text(c, "A match UUID was detected. Confirm it belongs to this recording before fetching.")
-		if ui.Button(c, "Use Detected Match UUID").Disabled(r.busy).Clicked() {
-			r.useDetectedMatch()
-		}
-	} else {
-		ui.Text(c, "No match UUID was detected for this recording. Enter one and confirm it belongs to this match, or import a local file.")
-	}
-	ui.TextInput(c.Key("player"), &r.player).Placeholder("Exact PUBG player name").Disabled(r.busy)
-	if ui.Button(c, "Import Local File").Disabled(r.busy).Clicked() {
-		a.importReview(true)
-	}
-	if ui.Button(c, "Fetch Steam Match").Disabled(r.busy).Clicked() {
-		a.importReview(false)
-	}
-}
-
-func (a *app) reviewTimeline(c *ui.Context) {
-	r := &a.review
-	aligned := reviewHasAlignment(r.data)
-	ui.Text(c, fmt.Sprintf("Match %s · Player %s", r.data.MatchID, r.data.Player)).Bold()
-	ui.Text(c, "Match start: 00:00:00.000. Timeline times are relative to match start.")
-	ui.Text(c, reviewAlignmentStatus(r.data))
-	if aligned && reviewEventSeekable(r.data.Events, "start") {
-		if ui.Button(c, "Play from Match Start").Disabled(r.busy).Clicked() {
-			a.playReview("start")
-		}
-	} else if !aligned {
-		ui.Text(c, "Seeking is available after a valid alignment.")
-	} else {
-		ui.Text(c, "Match start is outside the seekable part of this recording.")
-	}
-	a.reviewCalibrationControls(c)
-	ui.Text(c, "Timeline").FontSize(18).Bold()
-	start, end := reviewPageBounds(r.eventPage, len(r.data.Events))
-	for _, event := range r.data.Events[start:end] {
-		a.reviewEventRow(c, event)
-	}
-	reviewPager(c, &r.eventPage, len(r.data.Events), r.busy, "events")
-}
-
-type overrideDisclosureState struct {
-	open  bool
-	draft bool
-}
-
-func (a *app) reviewCalibrationControls(c *ui.Context) {
-	r := &a.review
-	if !r.data.Automatic {
-		a.reviewCalibrationForm(c, "Calibrate Alignment", "Open the original and find the same visible event in the video. Select two different events below and enter their video positions.")
-		return
-	}
-	section := ui.Column(c.Key("manual-override-" + r.selected.ID)).Gap(8)
-	state := ui.Local(section, "disclosure", func() overrideDisclosureState {
-		return overrideDisclosureState{}
+	a.reviewSettingsDialog(c)
+	a.reviewImportDialog(c)
+	a.reviewAlignmentDialog(c)
+	sunbeam.Dialog(c, &r.accountDialog, locales.AddReviewAccount(), func() {
+		a.reviewAccountForm(c)
 	})
-	hasDraft := reviewAnchorDraftStarted(r)
-	if hasDraft && !state.draft {
-		state.open = true
+	if !r.accountDialog {
+		r.cancelAccountCheck()
 	}
-	state.draft = hasDraft
-	section.Children(func() {
-		ui.Collapsible(c, "Manual alignment override (optional)", &state.open, func() {
-			a.reviewCalibrationForm(c, "Override Alignment", "Select two different events below and enter their video positions to override automatic alignment.")
+	a.reviewRemoveAccountDialog(c)
+}
+
+func (a *app) reviewHistoryFooter(c *ui.Context, width float32) {
+	ui.Column(c).FillWidth().Height(reviewBarHeight(c)).Shrink(0).Children(func() {
+		sunbeam.Divider(c).Shrink(0).PassThrough()
+		ui.Row(c).FillWidth().Grow(1).AlignItems(ui.Center).PaddingX(sunbeam.SpaceUnit).Gap(sunbeam.SpaceUnit).Children(func() {
+			accountWidth := width - reviewRecorderTriggerWidth - 2*reviewSettingsSize - 6*sunbeam.SpaceUnit
+			a.reviewAccountSelector(c, accountWidth)
+			ui.Spacer(c).Grow(1)
+			a.reviewRecorderStatusControl(c)
+			a.reviewImportButton(c)
+			a.reviewSettingsButton(c)
 		})
 	})
 }
 
-func (a *app) reviewCalibrationForm(c *ui.Context, buttonLabel, instructions string) {
-	r := &a.review
-	ui.Text(c, instructions)
-	for i := range r.anchorID {
-		ui.Text(c, fmt.Sprintf("Anchor %d: %s", i+1, reviewEventLabel(r.data.Events, r.anchorID[i])))
-		ui.TextInput(c.Key(fmt.Sprintf("anchor-position-%d", i)), &r.anchorPosition[i]).Placeholder("hh:mm:ss.mmm or seconds").Disabled(r.busy)
-	}
-	if ui.Button(c, buttonLabel).Disabled(r.busy).Clicked() {
-		a.alignReview()
+// Footer actions use Sunbeam's ghost treatment on flat window chrome.
+func reviewFooterIconStyle(c *ui.Context, button ui.Element) {
+	if !button.Hovered() && !button.Pressed() {
+		button.Background(ui.Transparent).TextColor(sunbeam.Colors(c).MutedForeground)
 	}
 }
 
-func reviewAnchorDraftStarted(r *reviewState) bool {
-	return r.anchorID[0] != "" || r.anchorID[1] != "" || r.anchorPosition[0] != "" || r.anchorPosition[1] != ""
-}
-
-func reviewHasAlignment(data matchreview.Review) bool {
-	if reviewAligned(data) {
-		return true
-	}
-	if !data.Automatic {
-		return false
-	}
-	for _, event := range data.Events {
-		if event.Seekable {
-			return true
-		}
-	}
-	return false
-}
-
-func reviewAlignmentStatus(data matchreview.Review) string {
+func (r *reviewState) reviewSplitter(c *ui.Context, windowWidth float32) float32 {
+	minimum, maximum := reviewHistoryWidthRange(windowWidth)
+	width := min(max(r.historyWidth, minimum), maximum)
+	handle := ui.Box(c).Width(reviewSplitterWidth).FillHeight().Shrink(0).
+		Role(ui.RoleSplitter).Orientation(ui.Vertical).Label(locales.ResizeMatchHistory()).
+		Cursor(ui.CursorResizeEW).Focusable().FocusRing(true).FocusRingOffset(-sunbeam.SpaceHairline)
+	dx, _, _ := handle.Dragged()
 	switch {
-	case data.Automatic && reviewHasAlignment(data):
-		return "Alignment: Automatic from recording clock (manual override optional)."
-	case reviewAligned(data):
-		return "Alignment: Manual (two-anchor calibration)."
-	default:
-		return "Alignment: Manual calibration required."
+	case handle.Shortcut(0, ui.KeyLeft):
+		dx = -reviewResizeStep
+	case handle.Shortcut(0, ui.KeyRight):
+		dx = reviewResizeStep
 	}
+	resized := min(max(width+dx, minimum), maximum)
+	if resized != width {
+		r.historyWidth = resized
+	}
+	handle.Range(float64(minimum), float64(maximum), float64(resized)).Step(float64(reviewResizeStep))
+	ink := sunbeam.Colors(c).Border
+	if handle.Hovered() || handle.Pressed() {
+		ink = sunbeam.Colors(c).MutedForeground
+	}
+	handle.Draw(func(p *ui.Painter, bounds ui.Rect) {
+		bounds.W = sunbeam.SpaceHairline
+		p.Fill(bounds, ink, 0)
+	})
+	return resized
 }
 
-func (a *app) reviewEventRow(c *ui.Context, event matchreview.Event) {
-	r := &a.review
-	ui.Text(c.Key("event-label-"+event.ID), formatReviewTime(event.GameTime)+"  "+event.Label)
-	ui.Row(c.Key("event-controls-" + event.ID)).Gap(8).Children(func() {
-		if ui.Button(c.Key("anchor-1-"+event.ID), "Set Anchor 1").Disabled(r.busy).Clicked() {
-			r.anchorID[0] = event.ID
-		}
-		if ui.Button(c.Key("anchor-2-"+event.ID), "Set Anchor 2").Disabled(r.busy).Clicked() {
-			r.anchorID[1] = event.ID
-		}
-		if reviewHasAlignment(r.data) && event.Seekable {
-			if ui.Button(c.Key("play-"+event.ID), "Play Event at "+formatReviewTime(event.VideoTime)).Disabled(r.busy).Clicked() {
-				a.playReview(event.ID)
+func (a *app) toggleReviewStar(id string) {
+	if a.starredRecordings == nil {
+		a.starredRecordings = make(map[string]bool)
+	}
+	if a.starredRecordings[id] {
+		delete(a.starredRecordings, id)
+	} else {
+		a.starredRecordings[id] = true
+	}
+	a.window.Invalidate()
+}
+
+func (a *app) reviewPane(c *ui.Context) {
+	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
+		a.reviewTitleBar(c)
+		ui.Column(c).Grow(1).MinHeight(0).Padding(0, reviewInset, 0, reviewInset).Gap(reviewTimelineSpace).Children(func() {
+			a.reviewPreview(c)
+			reviewTimelineBar(c, a.reviewTimelineProps())
+			reviewPaneDivider(c, reviewInset)
+		})
+	})
+}
+
+func (a *app) reviewTitleBar(c *ui.Context) {
+	bar := c.TitleBar()
+	ui.Column(c).FillWidth().Height(reviewBarHeight(c)).Shrink(0).Children(func() {
+		ui.Row(c).FillWidth().Grow(1).AlignItems(ui.Center).PaddingRight(bar.Right + reviewGap).Children(func() {
+			a.reviewTitleBarDragRegion(c)
+			if !a.reviewAutoImportRetry(c) {
+				a.reviewAlignmentButton(c)
 			}
+			a.reviewOpenPlayerButton(c)
+		})
+		reviewPaneDivider(c, 0)
+	})
+}
+
+func (a *app) reviewTitleBarDragRegion(c *ui.Context) {
+	r := &a.review
+	ui.Row(c).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).PaddingLeft(reviewInset).
+		DragWindow().Children(func() {
+		message := r.message
+		if message == "" {
+			message = r.catalogError
+		}
+		if message == "" {
+			message = a.reviewAutoImportMessage()
+		}
+		if message != "" && !r.settingsOpen && !r.importOpen && !r.alignmentOpen {
+			reviewMuted(c, message).MinWidth(0).SingleLine().IgnoreInput(true)
 		}
 	})
 }
 
-func reviewPager(c *ui.Context, page *int, total int, busy bool, key string) {
-	if total <= reviewPageSize {
-		return
-	}
-	ui.Row(c.Key("pager-" + key)).Gap(8).Children(func() {
-		if ui.Button(c.Key("prev-"+key), "Previous").Disabled(busy || *page == 0).Clicked() {
-			*page--
-		}
-		ui.Text(c, fmt.Sprintf("Page %d of %d", *page+1, (total+reviewPageSize-1)/reviewPageSize))
-		if ui.Button(c.Key("next-"+key), "Next").Disabled(busy || (*page+1)*reviewPageSize >= total).Clicked() {
-			*page++
-		}
+func reviewBarHeight(c *ui.Context) float32 {
+	return max(reviewTitleBarHeight, c.TitleBar().Height)
+}
+
+func reviewPaneDivider(c *ui.Context, inset float32) {
+	ui.Row(c).Height(sunbeam.SpaceHairline).AlignSelf(ui.Stretch).Shrink(0).
+		Margin(0, -inset, 0, -inset-reviewSplitterWidth).PassThrough().Children(func() {
+		sunbeam.Divider(c).PassThrough()
 	})
+}
+
+func (a *app) reviewPreview(c *ui.Context) {
+	_, windowHeight := c.Size()
+	available := windowHeight - reviewBarHeight(c) - reviewLowerMinHeight - 6*reviewTimelineSpace
+	height := min(reviewVideoHeight, max(reviewVideoMinHeight, available))
+	a.reviewVideoSurface(c, height)
+}
+
+func reviewMuted(c *ui.Context, label string) ui.Element {
+	style := sunbeam.TypeBodySM
+	return ui.Text(c, label).FontSize(style.Size).FontWeight(style.Weight).
+		LineHeight(style.LineHeight).TextColor(sunbeam.Colors(c).MutedForeground)
 }

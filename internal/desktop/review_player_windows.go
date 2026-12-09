@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"sync"
 	"time"
+
+	"golang.org/x/sys/windows"
 )
 
 type reviewPlayer struct {
@@ -24,6 +26,39 @@ var errReviewPlayback = errors.New("could not start review playback")
 type reviewPlaybackTarget struct {
 	id, root string
 	position time.Duration
+}
+
+func (a *app) openReviewInDefaultPlayer() {
+	r := &a.review
+	ctx, root, id := r.ctx, r.root, r.selected.ID
+	a.reviewWork(func() (func(), error) {
+		return nil, a.player.openAssociatedRecording(ctx, root, id)
+	})
+}
+
+func (p *reviewPlayer) openAssociatedRecording(ctx context.Context, root, id string) error {
+	p.operation.Lock()
+	defer p.operation.Unlock()
+	p.stopPrevious()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	recording, lease, err := lockReviewPreview(root, id)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = lease.Close() }()
+	if ctx.Err() != nil {
+		return ctx.Err()
+	}
+	path, err := windows.UTF16PtrFromString(recording.Path)
+	if err != nil {
+		return errReviewPlayback
+	}
+	if err := windows.ShellExecute(0, nil, path, nil, nil, windows.SW_SHOWNORMAL); err != nil {
+		return errReviewPlayback
+	}
+	return nil
 }
 
 func reviewPlayerArgs(target reviewPlaybackTarget) []string {

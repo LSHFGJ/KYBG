@@ -3,6 +3,7 @@ module github.com/LSHFGJ/KYBG
 go 1.27.4
 
 require (
+	github.com/AstraFoundry/design/packages/mygo v0.2.1-0.20261128180749-65ac772f1528
 	github.com/Microsoft/go-winio v0.6.4
 	github.com/egoist/mygo v0.11.1
 	golang.org/x/sys v0.50.0
