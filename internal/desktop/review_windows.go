@@ -16,7 +16,18 @@ import (
 
 type reviewState struct {
 	calibrationOpen                bool
-	open, busy, telemetryOpen      bool
+	alignmentOpen                  bool
+	importMenu, importOpen         bool
+	importLocal                    bool
+	busy, settingsOpen             bool
+	settingsTab                    int
+	accountMenu, accountDialog     bool
+	removeAccountOpen              bool
+	accountToRemove                string
+	accountDraft                   string
+	accountError                   string
+	accountMessage                 string
+	accountCheck                   *reviewAccountCheck
 	ctx                            context.Context
 	cancel                         context.CancelFunc
 	preview                        reviewPreview
@@ -25,6 +36,12 @@ type reviewState struct {
 	summarySources                 map[string]reviewSummarySource
 	historyWidth                   float32
 	service                        *matchreview.Service
+	catalogWake                    chan struct{}
+	catalogError                   string
+	catalogRecordings              []recordinglibrary.Recording
+	autoImportOwners               map[string]reviewMatchOwner
+	autoImports                    map[string]reviewAutoImport
+	autoImportRunningID            string
 	recordings                     []recordinglibrary.Recording
 	selected                       recordinglibrary.Recording
 	data                           matchreview.Review
@@ -38,7 +55,7 @@ type reviewState struct {
 
 func (a *app) openReview() {
 	ctx, cancel := context.WithCancel(a.ctx)
-	a.review = reviewState{open: true, ctx: ctx, cancel: cancel}
+	a.review = reviewState{ctx: ctx, cancel: cancel}
 	config, err := a.automaticConfig()
 	if err != nil {
 		a.review.message = locales.RecordingFolderError()
@@ -46,7 +63,8 @@ func (a *app) openReview() {
 	}
 	a.review.root = config.RecordingDir
 	a.review.service = matchreview.New(config.RecordingDir)
-	a.refreshReviewRecordings()
+	a.review.catalogWake = make(chan struct{}, 1)
+	go a.watchReviewCatalog(ctx, a.review.service, reviewCatalogSource{config.DemosDir, a.review.catalogWake})
 }
 
 func (a *app) closeReview() {
@@ -71,6 +89,7 @@ func (a *app) reviewWork(work func() (func(), error)) {
 			}
 			a.review.busy = false
 			a.review.message = ""
+			defer a.refreshReviewRecordings()
 			a.window.Invalidate()
 			if a.review.selected.ID != selectedID {
 				return
@@ -82,17 +101,6 @@ func (a *app) reviewWork(work func() (func(), error)) {
 			}
 		})
 	}()
-}
-
-func (a *app) refreshReviewRecordings() {
-	service := a.review.service
-	if service == nil {
-		return
-	}
-	a.reviewWork(func() (func(), error) {
-		recordings, err := service.Recordings()
-		return func() { a.applyReviewRecordings(matchRecordings(recordings)) }, err
-	})
 }
 
 func (a *app) applyReviewRecordings(recordings []recordinglibrary.Recording) {
@@ -111,13 +119,15 @@ func (a *app) applyReviewRecordings(recordings []recordinglibrary.Recording) {
 	r.preview.close()
 	a.player.stop()
 	r.selected, r.data, r.loaded = recordinglibrary.Recording{}, matchreview.Review{}, false
+	r.importMenu, r.importOpen, r.alignmentOpen = false, false, false
 }
 
 func (a *app) selectReviewRecording(recording recordinglibrary.Recording) {
 	r := &a.review
 	a.player.stop()
 	r.selected, r.data, r.loaded = recording, matchreview.Review{}, false
-	r.path, r.matchID, r.player = "", "", ""
+	r.importMenu, r.importOpen, r.alignmentOpen = false, false, false
+	r.path, r.matchID, r.player = "", "", a.reviewAccounts.defaultPlayer(recording)
 	r.anchorID, r.anchorPosition = [2]string{}, [2]string{}
 	r.eventPage, r.calibrationOpen = 0, false
 	a.loadReviewPreview()
@@ -129,6 +139,7 @@ func (a *app) selectReviewRecording(recording recordinglibrary.Recording) {
 		}
 		return func() { a.setReviewData(data) }, err
 	})
+	a.queueReviewAutoImport()
 }
 
 func (a *app) setReviewData(data matchreview.Review) {
@@ -146,15 +157,15 @@ func (a *app) setReviewData(data matchreview.Review) {
 	}
 }
 
-func (r *reviewState) useDetectedMatch() {
-	if r.selected.MatchID != "" {
-		r.matchID = r.selected.MatchID
-		r.path = ""
-	}
+func (a *app) canImportReview() bool {
+	return a.review.selected.ID != "" && matchreview.CanImportManually(a.review.selected)
 }
 
 func (a *app) importReview(local bool) {
 	r := &a.review
+	if r.busy || !a.canImportReview() {
+		return
+	}
 	source := matchreview.ImportSource{Player: r.player}
 	if local {
 		source.Path = r.path
@@ -167,9 +178,10 @@ func (a *app) importReview(local bool) {
 	}
 	service, id, ctx := r.service, r.selected.ID, r.ctx
 	a.reviewWork(func() (func(), error) {
-		data, err := service.Import(ctx, id, source)
+		data, err := service.ImportManual(ctx, id, source)
 		return func() {
 			a.setReviewData(data)
+			a.review.importOpen = false
 			if reviewAutomaticallyAligned(data) {
 				a.review.message = locales.TelemetryImportedAligned()
 			} else {

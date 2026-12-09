@@ -1,5 +1,5 @@
-// Package pubgapi provides an optional, unauthenticated Steam match telemetry
-// fetcher using the official PUBG Matches endpoint and telemetry CDN.
+// Package pubgapi fetches Steam match data and telemetry and looks up players
+// using the official PUBG API.
 package pubgapi
 
 import (
@@ -205,12 +205,19 @@ func (c *client) streamTelemetry(ctx context.Context, telemetryURL string, outpu
 }
 
 func (c *client) doGet(ctx context.Context, targetURL string) (*http.Response, error) {
+	return c.doGetWithBearer(ctx, targetURL, "")
+}
+
+func (c *client) doGetWithBearer(ctx context.Context, targetURL, apiKey string) (*http.Response, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
 		return nil, ErrRequestFailed
 	}
 	req.Header.Set("Accept", jsonAPIAcceptHeader)
 	req.Header.Set("User-Agent", userAgentHeader)
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {

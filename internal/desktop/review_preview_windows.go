@@ -103,18 +103,33 @@ func (a *app) startReviewPreview(path string, lease io.Closer) {
 	a.window.Invalidate()
 }
 
-func (a *app) reviewVideoSurface(c *ui.Context) {
+func (a *app) reviewVideoSurface(c *ui.Context, height float32) {
 	r := &a.review
 	p := &r.preview
 	if p.player != nil && p.player.Err() != nil {
 		p.close()
 		p.failed = true
 	}
+	var surface ui.Element
+	if p.player == nil {
+		surface = ui.Box(c)
+	} else {
+		surface = a.reviewVideoClickTarget(c, p.player)
+	}
+	surface.FillWidth().Height(height).Shrink(0).Center().Background(sunbeam.Substrate).Children(func() {
+		a.reviewVideoContent(c)
+	})
+}
+
+func (a *app) reviewVideoContent(c *ui.Context) {
+	r := &a.review
+	p := &r.preview
 	if p.player != nil {
 		if remaining := p.refreshUntil.Sub(c.Now()); remaining > 0 {
 			c.After(min(reviewFrameRefreshInterval, remaining))
 		}
-		ui.Video(c.Key(r.selected.ID), p.player).Absolute().Top(0).Right(0).Bottom(0).Left(0).Fit(ui.Contain)
+		ui.Video(c.Key(r.selected.ID), p.player).Absolute().Top(0).Right(0).Bottom(0).Left(0).
+			Fit(ui.Contain).IgnoreInput(true)
 	}
 	switch {
 	case r.selected.ID == "":
@@ -126,32 +141,31 @@ func (a *app) reviewVideoSurface(c *ui.Context) {
 	}
 }
 
-func (a *app) reviewPlaybackControls(c *ui.Context) {
-	r := &a.review
-	p := r.preview.player
-	if r.selected.ID == "" {
-		return
-	}
-	label := locales.Play()
-	playing := p != nil && p.Playing()
-	if playing {
-		label = locales.Pause()
-	}
-	if sunbeam.Button(c, label).Disabled(p == nil).Clicked() {
-		if playing {
-			p.Pause()
+func (a *app) reviewVideoClickTarget(c *ui.Context, player *ui.VideoPlayer) ui.Element {
+	target := ui.ButtonBase(c).Role(ui.RoleButton).Cursor(ui.CursorPointer)
+	if target.Clicked() {
+		if player.Playing() {
+			player.Pause()
 		} else {
 			a.player.stop()
-			p.Play()
+			player.Play()
 		}
 	}
-	if sunbeam.GhostButton(c, locales.OpenSeparatePlayer()).Disabled(r.busy).Clicked() {
-		var position time.Duration
+	label := locales.Play()
+	if player.Playing() {
+		label = locales.Pause()
+	}
+	return target.Label(label)
+}
+
+func (a *app) reviewOpenPlayerButton(c *ui.Context) {
+	r := &a.review
+	p := r.preview.player
+	if sunbeam.GhostButton(c, locales.OpenSeparatePlayer()).Disabled(r.selected.ID == "" || r.busy).Clicked() {
 		if p != nil {
-			position = p.Position()
 			p.Pause()
 		}
-		a.openSeparateReview(position)
+		a.openReviewInDefaultPlayer()
 	}
 }
 

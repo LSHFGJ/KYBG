@@ -12,60 +12,91 @@ import (
 	"github.com/egoist/mygo/ui"
 )
 
-const reviewPageSize = 8
+const (
+	reviewPageSize        = 8
+	reviewAlignmentHeight = 150 * sunbeam.SpaceUnit
+)
 
-func (a *app) reviewTelemetry(c *ui.Context) {
+// reviewAlignmentButton opens the alignment dialog from the title bar.
+func (a *app) reviewAlignmentButton(c *ui.Context) {
+	r := &a.review
+	button := sunbeam.GhostButton(c, locales.ReviewAlignment()).Disabled(r.busy || !r.loaded)
+	if button.Clicked() {
+		r.alignmentOpen = true
+	}
+	button.Expanded(r.alignmentOpen)
+}
+
+// reviewAlignmentDialog shows how the imported match is aligned, the manual
+// anchors and the jump targets that resolve against that alignment.
+func (a *app) reviewAlignmentDialog(c *ui.Context) {
 	r := &a.review
 	_, height := c.Size()
-	ui.Scroll(c).MaxHeight(max(0, height-28*sunbeam.SpaceUnit)).Gap(reviewGap).Children(func() {
+	sunbeam.Dialog(c, &r.alignmentOpen, locales.ReviewAlignment(), func() {
+		if !r.loaded {
+			reviewMuted(c, locales.NoTelemetry())
+			reviewAlignmentClose(c, &r.alignmentOpen)
+			return
+		}
+		reviewMuted(c, reviewAlignmentStatus(r.data))
 		if r.message != "" {
 			reviewMuted(c, r.message)
 		}
-		if !r.loaded && r.message == "" {
-			reviewMuted(c, locales.NoTelemetry())
-		}
-		a.reviewImportControls(c)
-		if r.loaded {
-			sunbeam.Divider(c)
-			a.reviewAlignmentControls(c)
-		}
-	})
+		a.reviewAutomaticAlignment(c)
+		a.reviewMatchStartJump(c)
+		ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Gap(reviewGap).Children(func() {
+			a.reviewAlignmentManuals(c)
+		})
+		reviewAlignmentClose(c, &r.alignmentOpen)
+	}).MaxHeight(min(reviewAlignmentHeight, height-2*reviewInset))
 }
 
-func (a *app) reviewImportControls(c *ui.Context) {
-	r := &a.review
-	reviewMuted(c, locales.TelemetryInstructions())
-	sunbeam.TextInput(c.Key("telemetry-path"), &r.path, locales.TelemetryPath()).Label(locales.TelemetryPath()).Disabled(r.busy)
-	sunbeam.TextInput(c.Key("match-id"), &r.matchID, locales.MatchID()).Label(locales.MatchID()).Disabled(r.busy)
-	if r.selected.MatchID != "" && sunbeam.GhostButton(c, locales.UseDetectedMatch()).Disabled(r.busy).Clicked() {
-		r.useDetectedMatch()
-	}
-	sunbeam.TextInput(c.Key("player"), &r.player, locales.PlayerName()).Label(locales.PlayerName()).Disabled(r.busy)
-	ui.Row(c).Gap(reviewGap).Children(func() {
-		if sunbeam.Button(c, locales.ImportLocalFile()).Disabled(r.busy).Clicked() {
-			a.importReview(true)
-		}
-		if sunbeam.Button(c, locales.FetchSteamMatch()).Disabled(r.busy).Clicked() {
-			a.importReview(false)
-		}
-	})
-}
-
-func (a *app) reviewAlignmentControls(c *ui.Context) {
-	r := &a.review
-	reviewMuted(c, reviewAlignmentStatus(r.data))
-	if reviewEventSeekable(r.data.Events, "start") &&
-		sunbeam.GhostButton(c, locales.PlayFromMatchStart()).Disabled(r.busy).Clicked() {
-		r.telemetryOpen = false
-		a.playReview("start")
-	}
-	if reviewAutomaticallyAligned(r.data) {
-		sunbeam.Accordion(c, &r.calibrationOpen, locales.ManualAlignment(), func() {
+// reviewAlignmentManuals keeps manual calibration behind the accordion while
+// the review is already aligned to the recording clock.
+func (a *app) reviewAlignmentManuals(c *ui.Context) {
+	if reviewAutomaticallyAligned(a.review.data) {
+		sunbeam.Accordion(c, &a.review.calibrationOpen, locales.ManualAlignment(), func() {
 			a.reviewCalibration(c)
 		})
 		return
 	}
 	a.reviewCalibration(c)
+}
+
+// reviewAutomaticAlignment returns a manually calibrated review to its saved
+// recording clock, which only exists when import found a trustworthy origin.
+func (a *app) reviewAutomaticAlignment(c *ui.Context) {
+	r := &a.review
+	if !r.data.AutomaticAvailable || len(r.data.Anchors) == 0 {
+		return
+	}
+	if sunbeam.Button(c, locales.UseAutomaticAlignment()).Disabled(r.busy).Clicked() {
+		a.useAutomaticReviewAlignment()
+	}
+}
+
+func (a *app) useAutomaticReviewAlignment() {
+	r := &a.review
+	service, id := r.service, r.selected.ID
+	a.reviewWork(func() (func(), error) {
+		data, err := service.UseAutomaticAlignment(id)
+		return func() {
+			a.setReviewData(data)
+			r.message = locales.SavedAlignment()
+			r.alignmentOpen = false
+		}, err
+	})
+}
+
+func (a *app) reviewMatchStartJump(c *ui.Context) {
+	r := &a.review
+	if !reviewEventSeekable(r.data.Events, "start") {
+		return
+	}
+	if sunbeam.Button(c, locales.PlayFromMatchStart()).Disabled(r.busy).Clicked() {
+		r.alignmentOpen = false
+		a.playReview("start")
+	}
 }
 
 func (a *app) reviewCalibration(c *ui.Context) {
@@ -76,7 +107,7 @@ func (a *app) reviewCalibration(c *ui.Context) {
 		sunbeam.TextInput(c.Key(fmt.Sprintf("anchor-position-%d", i)), &r.anchorPosition[i], locales.AnchorPosition()).
 			Label(locales.AnchorInput(i + 1)).Disabled(r.busy)
 	}
-	if sunbeam.Button(c, locales.Align()).Disabled(r.busy).Clicked() {
+	if sunbeam.PrimaryButton(c, locales.Align()).Disabled(r.busy).Clicked() {
 		a.alignReview()
 	}
 	start, end := reviewPageBounds(r.eventPage, len(r.data.Events))
@@ -84,6 +115,14 @@ func (a *app) reviewCalibration(c *ui.Context) {
 		a.reviewEventRow(c, event)
 	}
 	reviewEventPager(c, &r.eventPage, len(r.data.Events), r.busy)
+}
+
+func reviewAlignmentClose(c *ui.Context, open *bool) {
+	ui.Row(c).Shrink(0).Justify(ui.End).Children(func() {
+		if sunbeam.Button(c, locales.Close()).Clicked() {
+			*open = false
+		}
+	})
 }
 
 func reviewAutomaticallyAligned(data matchreview.Review) bool {
@@ -107,13 +146,13 @@ func (a *app) reviewEventRow(c *ui.Context, event matchreview.Event) {
 	reviewMuted(c.Key("event-label-"+event.ID), label)
 	ui.Row(c.Key("event-controls-" + event.ID)).Gap(reviewGap).Children(func() {
 		for i := range r.anchorID {
-			button := sunbeam.GhostButton(c.Key(fmt.Sprintf("anchor-%d-%s", i, event.ID)), locales.SetAnchor(i+1))
+			button := sunbeam.Button(c.Key(fmt.Sprintf("anchor-%d-%s", i, event.ID)), locales.SetAnchor(i+1))
 			if button.Disabled(r.busy).Clicked() {
 				r.anchorID[i] = event.ID
 			}
 		}
-		if event.Seekable && sunbeam.GhostButton(c.Key("jump-"+event.ID), locales.JumpToEvent()).Disabled(r.busy).Clicked() {
-			r.telemetryOpen = false
+		if event.Seekable && sunbeam.Button(c.Key("jump-"+event.ID), locales.JumpToEvent()).Disabled(r.busy).Clicked() {
+			r.alignmentOpen = false
 			a.playReview(event.ID)
 		}
 	})
@@ -124,11 +163,11 @@ func reviewEventPager(c *ui.Context, page *int, total int, busy bool) {
 		return
 	}
 	ui.Row(c).AlignItems(ui.Center).Gap(reviewGap).Children(func() {
-		if sunbeam.GhostButton(c, locales.PreviousPage()).Disabled(busy || *page == 0).Clicked() {
+		if sunbeam.Button(c, locales.PreviousPage()).Disabled(busy || *page == 0).Clicked() {
 			*page--
 		}
 		reviewMuted(c, locales.PageOf(*page+1, (total+reviewPageSize-1)/reviewPageSize))
-		if sunbeam.GhostButton(c, locales.NextPage()).Disabled(busy || (*page+1)*reviewPageSize >= total).Clicked() {
+		if sunbeam.Button(c, locales.NextPage()).Disabled(busy || (*page+1)*reviewPageSize >= total).Clicked() {
 			*page++
 		}
 	})

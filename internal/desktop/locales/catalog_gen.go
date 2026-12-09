@@ -32,6 +32,16 @@ type Messages struct{ locale string }
 // source language.
 func In(locale string) Messages { return Messages{locale} }
 
+// AddReviewAccount says "Add account"
+// in the language the app shows.
+func AddReviewAccount() string { return In(i18n.Locale()).AddReviewAccount() }
+
+// AddReviewAccount says "Add account"
+// in the language of msgs.
+func (msgs Messages) AddReviewAccount() string {
+	return Catalog.Format(msgs.locale, "addReviewAccount", nil)
+}
+
 // Align says "Save alignment"
 // in the language the app shows.
 func Align() string { return In(i18n.Locale()).Align() }
@@ -144,16 +154,6 @@ func (msgs Messages) AssistsColumn() string {
 	return Catalog.Format(msgs.locale, "assistsColumn", nil)
 }
 
-// BackToRecorder says "Back to Recorder"
-// in the language the app shows.
-func BackToRecorder() string { return In(i18n.Locale()).BackToRecorder() }
-
-// BackToRecorder says "Back to Recorder"
-// in the language of msgs.
-func (msgs Messages) BackToRecorder() string {
-	return Catalog.Format(msgs.locale, "backToRecorder", nil)
-}
-
 // CalibrateInstructions says "Find the same two events in the recording and enter their video positions."
 // in the language the app shows.
 func CalibrateInstructions() string { return In(i18n.Locale()).CalibrateInstructions() }
@@ -164,11 +164,21 @@ func (msgs Messages) CalibrateInstructions() string {
 	return Catalog.Format(msgs.locale, "calibrateInstructions", nil)
 }
 
-// CannotPreview says "Could not preview this recording. Open it in the separate player."
+// Cancel says "Cancel"
+// in the language the app shows.
+func Cancel() string { return In(i18n.Locale()).Cancel() }
+
+// Cancel says "Cancel"
+// in the language of msgs.
+func (msgs Messages) Cancel() string {
+	return Catalog.Format(msgs.locale, "cancel", nil)
+}
+
+// CannotPreview says "Could not preview this recording. Open it in your default video player."
 // in the language the app shows.
 func CannotPreview() string { return In(i18n.Locale()).CannotPreview() }
 
-// CannotPreview says "Could not preview this recording. Open it in the separate player."
+// CannotPreview says "Could not preview this recording. Open it in your default video player."
 // in the language of msgs.
 func (msgs Messages) CannotPreview() string {
 	return Catalog.Format(msgs.locale, "cannotPreview", nil)
@@ -184,6 +194,16 @@ func (msgs Messages) CasualQueue() string {
 	return Catalog.Format(msgs.locale, "casualQueue", nil)
 }
 
+// CheckingReviewAccount says "Checking PUBG account…"
+// in the language the app shows.
+func CheckingReviewAccount() string { return In(i18n.Locale()).CheckingReviewAccount() }
+
+// CheckingReviewAccount says "Checking PUBG account…"
+// in the language of msgs.
+func (msgs Messages) CheckingReviewAccount() string {
+	return Catalog.Format(msgs.locale, "checkingReviewAccount", nil)
+}
+
 // ChooseRecording says "Select a recording to review."
 // in the language the app shows.
 func ChooseRecording() string { return In(i18n.Locale()).ChooseRecording() }
@@ -192,6 +212,48 @@ func ChooseRecording() string { return In(i18n.Locale()).ChooseRecording() }
 // in the language of msgs.
 func (msgs Messages) ChooseRecording() string {
 	return Catalog.Format(msgs.locale, "chooseRecording", nil)
+}
+
+// ChooseRecordingForImport says "Select a recording without a detected match ID."
+// in the language the app shows.
+func ChooseRecordingForImport() string { return In(i18n.Locale()).ChooseRecordingForImport() }
+
+// ChooseRecordingForImport says "Select a recording without a detected match ID."
+// in the language of msgs.
+func (msgs Messages) ChooseRecordingForImport() string {
+	return Catalog.Format(msgs.locale, "chooseRecordingForImport", nil)
+}
+
+// Close says "Close"
+// in the language the app shows.
+func Close() string { return In(i18n.Locale()).Close() }
+
+// Close says "Close"
+// in the language of msgs.
+func (msgs Messages) Close() string {
+	return Catalog.Format(msgs.locale, "close", nil)
+}
+
+// ConfirmRemoveReviewAccount says "Remove {player} from the account list?"
+// in the language the app shows.
+func ConfirmRemoveReviewAccount(player string) string {
+	return In(i18n.Locale()).ConfirmRemoveReviewAccount(player)
+}
+
+// ConfirmRemoveReviewAccount says "Remove {player} from the account list?"
+// in the language of msgs.
+func (msgs Messages) ConfirmRemoveReviewAccount(player string) string {
+	return Catalog.Format(msgs.locale, "confirmRemoveReviewAccount", map[string]any{"player": player})
+}
+
+// ConfirmReviewAccountRemoval says "Remove"
+// in the language the app shows.
+func ConfirmReviewAccountRemoval() string { return In(i18n.Locale()).ConfirmReviewAccountRemoval() }
+
+// ConfirmReviewAccountRemoval says "Remove"
+// in the language of msgs.
+func (msgs Messages) ConfirmReviewAccountRemoval() string {
+	return Catalog.Format(msgs.locale, "confirmReviewAccountRemoval", nil)
 }
 
 // CustomQueue says "Custom"
@@ -254,16 +316,6 @@ func (msgs Messages) ErrorAnchorOrder() string {
 	return Catalog.Format(msgs.locale, "errorAnchorOrder", nil)
 }
 
-// ErrorAnchorSpacing says "Choose events at least five seconds apart."
-// in the language the app shows.
-func ErrorAnchorSpacing() string { return In(i18n.Locale()).ErrorAnchorSpacing() }
-
-// ErrorAnchorSpacing says "Choose events at least five seconds apart."
-// in the language of msgs.
-func (msgs Messages) ErrorAnchorSpacing() string {
-	return Catalog.Format(msgs.locale, "errorAnchorSpacing", nil)
-}
-
 // ErrorAnchors says "Use two different visible events and their exact video times."
 // in the language the app shows.
 func ErrorAnchors() string { return In(i18n.Locale()).ErrorAnchors() }
@@ -274,6 +326,16 @@ func (msgs Messages) ErrorAnchors() string {
 	return Catalog.Format(msgs.locale, "errorAnchors", nil)
 }
 
+// ErrorAnchorSpacing says "Choose events at least five seconds apart."
+// in the language the app shows.
+func ErrorAnchorSpacing() string { return In(i18n.Locale()).ErrorAnchorSpacing() }
+
+// ErrorAnchorSpacing says "Choose events at least five seconds apart."
+// in the language of msgs.
+func (msgs Messages) ErrorAnchorSpacing() string {
+	return Catalog.Format(msgs.locale, "errorAnchorSpacing", nil)
+}
+
 // ErrorChanged says "This review changed in another session. Reselect the recording to reload it, then try again."
 // in the language the app shows.
 func ErrorChanged() string { return In(i18n.Locale()).ErrorChanged() }
@@ -282,6 +344,16 @@ func ErrorChanged() string { return In(i18n.Locale()).ErrorChanged() }
 // in the language of msgs.
 func (msgs Messages) ErrorChanged() string {
 	return Catalog.Format(msgs.locale, "errorChanged", nil)
+}
+
+// ErrorDetectedMatch says "Telemetry for this recording is fetched automatically."
+// in the language the app shows.
+func ErrorDetectedMatch() string { return In(i18n.Locale()).ErrorDetectedMatch() }
+
+// ErrorDetectedMatch says "Telemetry for this recording is fetched automatically."
+// in the language of msgs.
+func (msgs Messages) ErrorDetectedMatch() string {
+	return Catalog.Format(msgs.locale, "errorDetectedMatch", nil)
 }
 
 // ErrorDuplicateAnchors says "Select two different timeline events."
@@ -344,11 +416,11 @@ func (msgs Messages) ErrorMedia() string {
 	return Catalog.Format(msgs.locale, "errorMedia", nil)
 }
 
-// ErrorNotOwned says "This recording is no longer available in the library. Refresh the recordings list."
+// ErrorNotOwned says "This recording is no longer available in the library."
 // in the language the app shows.
 func ErrorNotOwned() string { return In(i18n.Locale()).ErrorNotOwned() }
 
-// ErrorNotOwned says "This recording is no longer available in the library. Refresh the recordings list."
+// ErrorNotOwned says "This recording is no longer available in the library."
 // in the language of msgs.
 func (msgs Messages) ErrorNotOwned() string {
 	return Catalog.Format(msgs.locale, "errorNotOwned", nil)
@@ -484,14 +556,24 @@ func (msgs Messages) FPP() string {
 	return Catalog.Format(msgs.locale, "fPP", nil)
 }
 
-// FetchSteamMatch says "Fetch Steam Match"
+// FromTelemetryJSON says "From JSON"
 // in the language the app shows.
-func FetchSteamMatch() string { return In(i18n.Locale()).FetchSteamMatch() }
+func FromTelemetryJSON() string { return In(i18n.Locale()).FromTelemetryJSON() }
 
-// FetchSteamMatch says "Fetch Steam Match"
+// FromTelemetryJSON says "From JSON"
 // in the language of msgs.
-func (msgs Messages) FetchSteamMatch() string {
-	return Catalog.Format(msgs.locale, "fetchSteamMatch", nil)
+func (msgs Messages) FromTelemetryJSON() string {
+	return Catalog.Format(msgs.locale, "fromTelemetryJSON", nil)
+}
+
+// FromTelemetryMatchID says "From Match ID"
+// in the language the app shows.
+func FromTelemetryMatchID() string { return In(i18n.Locale()).FromTelemetryMatchID() }
+
+// FromTelemetryMatchID says "From Match ID"
+// in the language of msgs.
+func (msgs Messages) FromTelemetryMatchID() string {
+	return Catalog.Format(msgs.locale, "fromTelemetryMatchID", nil)
 }
 
 // GameTimeline says "Game timeline"
@@ -504,14 +586,14 @@ func (msgs Messages) GameTimeline() string {
 	return Catalog.Format(msgs.locale, "gameTimeline", nil)
 }
 
-// ImportLocalFile says "Import Local File"
+// ImportTelemetry says "Import"
 // in the language the app shows.
-func ImportLocalFile() string { return In(i18n.Locale()).ImportLocalFile() }
+func ImportTelemetry() string { return In(i18n.Locale()).ImportTelemetry() }
 
-// ImportLocalFile says "Import Local File"
+// ImportTelemetry says "Import"
 // in the language of msgs.
-func (msgs Messages) ImportLocalFile() string {
-	return Catalog.Format(msgs.locale, "importLocalFile", nil)
+func (msgs Messages) ImportTelemetry() string {
+	return Catalog.Format(msgs.locale, "importTelemetry", nil)
 }
 
 // JumpToEvent says "Jump to event"
@@ -728,16 +810,6 @@ func (msgs Messages) NoMatches() string {
 	return Catalog.Format(msgs.locale, "noMatches", nil)
 }
 
-// NoTelemetry says "Import telemetry to show match events."
-// in the language the app shows.
-func NoTelemetry() string { return In(i18n.Locale()).NoTelemetry() }
-
-// NoTelemetry says "Import telemetry to show match events."
-// in the language of msgs.
-func (msgs Messages) NoTelemetry() string {
-	return Catalog.Format(msgs.locale, "noTelemetry", nil)
-}
-
 // NormalQueue says "Normal"
 // in the language the app shows.
 func NormalQueue() string { return In(i18n.Locale()).NormalQueue() }
@@ -746,6 +818,16 @@ func NormalQueue() string { return In(i18n.Locale()).NormalQueue() }
 // in the language of msgs.
 func (msgs Messages) NormalQueue() string {
 	return Catalog.Format(msgs.locale, "normalQueue", nil)
+}
+
+// NoTelemetry says "Import telemetry to show match events."
+// in the language the app shows.
+func NoTelemetry() string { return In(i18n.Locale()).NoTelemetry() }
+
+// NoTelemetry says "Import telemetry to show match events."
+// in the language of msgs.
+func (msgs Messages) NoTelemetry() string {
+	return Catalog.Format(msgs.locale, "noTelemetry", nil)
 }
 
 // NotSelected says "Not selected"
@@ -818,16 +900,6 @@ func (msgs Messages) Play() string {
 	return Catalog.Format(msgs.locale, "play", nil)
 }
 
-// PlayFromMatchStart says "Jump to match start"
-// in the language the app shows.
-func PlayFromMatchStart() string { return In(i18n.Locale()).PlayFromMatchStart() }
-
-// PlayFromMatchStart says "Jump to match start"
-// in the language of msgs.
-func (msgs Messages) PlayFromMatchStart() string {
-	return Catalog.Format(msgs.locale, "playFromMatchStart", nil)
-}
-
 // PlaybackPosition says "Playback position"
 // in the language the app shows.
 func PlaybackPosition() string { return In(i18n.Locale()).PlaybackPosition() }
@@ -898,6 +970,16 @@ func (msgs Messages) PlayerName() string {
 	return Catalog.Format(msgs.locale, "playerName", nil)
 }
 
+// PlayFromMatchStart says "Jump to match start"
+// in the language the app shows.
+func PlayFromMatchStart() string { return In(i18n.Locale()).PlayFromMatchStart() }
+
+// PlayFromMatchStart says "Jump to match start"
+// in the language of msgs.
+func (msgs Messages) PlayFromMatchStart() string {
+	return Catalog.Format(msgs.locale, "playFromMatchStart", nil)
+}
+
 // PreviousPage says "Previous"
 // in the language the app shows.
 func PreviousPage() string { return In(i18n.Locale()).PreviousPage() }
@@ -928,6 +1010,126 @@ func (msgs Messages) RankedQueue() string {
 	return Catalog.Format(msgs.locale, "rankedQueue", nil)
 }
 
+// RecorderChecking says "Checking the recorder…"
+// in the language the app shows.
+func RecorderChecking() string { return In(i18n.Locale()).RecorderChecking() }
+
+// RecorderChecking says "Checking the recorder…"
+// in the language of msgs.
+func (msgs Messages) RecorderChecking() string {
+	return Catalog.Format(msgs.locale, "recorderChecking", nil)
+}
+
+// RecorderConnected says "Recorder connected"
+// in the language the app shows.
+func RecorderConnected() string { return In(i18n.Locale()).RecorderConnected() }
+
+// RecorderConnected says "Recorder connected"
+// in the language of msgs.
+func (msgs Messages) RecorderConnected() string {
+	return Catalog.Format(msgs.locale, "recorderConnected", nil)
+}
+
+// RecorderConnecting says "Connecting"
+// in the language the app shows.
+func RecorderConnecting() string { return In(i18n.Locale()).RecorderConnecting() }
+
+// RecorderConnecting says "Connecting"
+// in the language of msgs.
+func (msgs Messages) RecorderConnecting() string {
+	return Catalog.Format(msgs.locale, "recorderConnecting", nil)
+}
+
+// RecorderIdle says "Idle"
+// in the language the app shows.
+func RecorderIdle() string { return In(i18n.Locale()).RecorderIdle() }
+
+// RecorderIdle says "Idle"
+// in the language of msgs.
+func (msgs Messages) RecorderIdle() string {
+	return Catalog.Format(msgs.locale, "recorderIdle", nil)
+}
+
+// RecorderStatusAvailable says "Status available"
+// in the language the app shows.
+func RecorderStatusAvailable() string { return In(i18n.Locale()).RecorderStatusAvailable() }
+
+// RecorderStatusAvailable says "Status available"
+// in the language of msgs.
+func (msgs Messages) RecorderStatusAvailable() string {
+	return Catalog.Format(msgs.locale, "recorderStatusAvailable", nil)
+}
+
+// RecorderUnavailable says "Recorder unavailable"
+// in the language the app shows.
+func RecorderUnavailable() string { return In(i18n.Locale()).RecorderUnavailable() }
+
+// RecorderUnavailable says "Recorder unavailable"
+// in the language of msgs.
+func (msgs Messages) RecorderUnavailable() string {
+	return Catalog.Format(msgs.locale, "recorderUnavailable", nil)
+}
+
+// RecordingActive says "Recording"
+// in the language the app shows.
+func RecordingActive() string { return In(i18n.Locale()).RecordingActive() }
+
+// RecordingActive says "Recording"
+// in the language of msgs.
+func (msgs Messages) RecordingActive() string {
+	return Catalog.Format(msgs.locale, "recordingActive", nil)
+}
+
+// RecordingAuto says "Auto"
+// in the language the app shows.
+func RecordingAuto() string { return In(i18n.Locale()).RecordingAuto() }
+
+// RecordingAuto says "Auto"
+// in the language of msgs.
+func (msgs Messages) RecordingAuto() string {
+	return Catalog.Format(msgs.locale, "recordingAuto", nil)
+}
+
+// RecordingBitrate says "Bitrate"
+// in the language the app shows.
+func RecordingBitrate() string { return In(i18n.Locale()).RecordingBitrate() }
+
+// RecordingBitrate says "Bitrate"
+// in the language of msgs.
+func (msgs Messages) RecordingBitrate() string {
+	return Catalog.Format(msgs.locale, "recordingBitrate", nil)
+}
+
+// RecordingBitrateValue says "{value, number, ::group-off} Mbps"
+// in the language the app shows.
+func RecordingBitrateValue(value int) string { return In(i18n.Locale()).RecordingBitrateValue(value) }
+
+// RecordingBitrateValue says "{value, number, ::group-off} Mbps"
+// in the language of msgs.
+func (msgs Messages) RecordingBitrateValue(value int) string {
+	return Catalog.Format(msgs.locale, "recordingBitrateValue", map[string]any{"value": value})
+}
+
+// RecordingColor says "Color"
+// in the language the app shows.
+func RecordingColor() string { return In(i18n.Locale()).RecordingColor() }
+
+// RecordingColor says "Color"
+// in the language of msgs.
+func (msgs Messages) RecordingColor() string {
+	return Catalog.Format(msgs.locale, "recordingColor", nil)
+}
+
+// RecordingDefaults says "Default"
+// in the language the app shows.
+func RecordingDefaults() string { return In(i18n.Locale()).RecordingDefaults() }
+
+// RecordingDefaults says "Default"
+// in the language of msgs.
+func (msgs Messages) RecordingDefaults() string {
+	return Catalog.Format(msgs.locale, "recordingDefaults", nil)
+}
+
 // RecordingFolderError says "Could not locate the recordings folder."
 // in the language the app shows.
 func RecordingFolderError() string { return In(i18n.Locale()).RecordingFolderError() }
@@ -938,14 +1140,74 @@ func (msgs Messages) RecordingFolderError() string {
 	return Catalog.Format(msgs.locale, "recordingFolderError", nil)
 }
 
-// RefreshRecordings says "Refresh"
+// RecordingFrameRate says "Frame rate (fps)"
 // in the language the app shows.
-func RefreshRecordings() string { return In(i18n.Locale()).RefreshRecordings() }
+func RecordingFrameRate() string { return In(i18n.Locale()).RecordingFrameRate() }
 
-// RefreshRecordings says "Refresh"
+// RecordingFrameRate says "Frame rate (fps)"
 // in the language of msgs.
-func (msgs Messages) RefreshRecordings() string {
-	return Catalog.Format(msgs.locale, "refreshRecordings", nil)
+func (msgs Messages) RecordingFrameRate() string {
+	return Catalog.Format(msgs.locale, "recordingFrameRate", nil)
+}
+
+// RecordingHDR says "HDR"
+// in the language the app shows.
+func RecordingHDR() string { return In(i18n.Locale()).RecordingHDR() }
+
+// RecordingHDR says "HDR"
+// in the language of msgs.
+func (msgs Messages) RecordingHDR() string {
+	return Catalog.Format(msgs.locale, "recordingHDR", nil)
+}
+
+// RecordingResolution says "Resolution"
+// in the language the app shows.
+func RecordingResolution() string { return In(i18n.Locale()).RecordingResolution() }
+
+// RecordingResolution says "Resolution"
+// in the language of msgs.
+func (msgs Messages) RecordingResolution() string {
+	return Catalog.Format(msgs.locale, "recordingResolution", nil)
+}
+
+// RecordingReady says "Ready"
+// in the language the app shows.
+func RecordingReady() string { return In(i18n.Locale()).RecordingReady() }
+
+// RecordingReady says "Ready"
+// in the language of msgs.
+func (msgs Messages) RecordingReady() string {
+	return Catalog.Format(msgs.locale, "recordingReady", nil)
+}
+
+// RecordingSDR says "SDR"
+// in the language the app shows.
+func RecordingSDR() string { return In(i18n.Locale()).RecordingSDR() }
+
+// RecordingSDR says "SDR"
+// in the language of msgs.
+func (msgs Messages) RecordingSDR() string {
+	return Catalog.Format(msgs.locale, "recordingSDR", nil)
+}
+
+// RecordingSettings says "Recording"
+// in the language the app shows.
+func RecordingSettings() string { return In(i18n.Locale()).RecordingSettings() }
+
+// RecordingSettings says "Recording"
+// in the language of msgs.
+func (msgs Messages) RecordingSettings() string {
+	return Catalog.Format(msgs.locale, "recordingSettings", nil)
+}
+
+// RecordingUnavailable says "Unavailable"
+// in the language the app shows.
+func RecordingUnavailable() string { return In(i18n.Locale()).RecordingUnavailable() }
+
+// RecordingUnavailable says "Unavailable"
+// in the language of msgs.
+func (msgs Messages) RecordingUnavailable() string {
+	return Catalog.Format(msgs.locale, "recordingUnavailable", nil)
 }
 
 // RelativeTimeUnknown says "—"
@@ -958,6 +1220,16 @@ func (msgs Messages) RelativeTimeUnknown() string {
 	return Catalog.Format(msgs.locale, "relativeTimeUnknown", nil)
 }
 
+// RemoveReviewAccount says "Remove account"
+// in the language the app shows.
+func RemoveReviewAccount() string { return In(i18n.Locale()).RemoveReviewAccount() }
+
+// RemoveReviewAccount says "Remove account"
+// in the language of msgs.
+func (msgs Messages) RemoveReviewAccount() string {
+	return Catalog.Format(msgs.locale, "removeReviewAccount", nil)
+}
+
 // ResizeMatchHistory says "Resize match records"
 // in the language the app shows.
 func ResizeMatchHistory() string { return In(i18n.Locale()).ResizeMatchHistory() }
@@ -966,6 +1238,78 @@ func ResizeMatchHistory() string { return In(i18n.Locale()).ResizeMatchHistory()
 // in the language of msgs.
 func (msgs Messages) ResizeMatchHistory() string {
 	return Catalog.Format(msgs.locale, "resizeMatchHistory", nil)
+}
+
+// RetryTelemetry says "Retry Telemetry"
+// in the language the app shows.
+func RetryTelemetry() string { return In(i18n.Locale()).RetryTelemetry() }
+
+// RetryTelemetry says "Retry Telemetry"
+// in the language of msgs.
+func (msgs Messages) RetryTelemetry() string {
+	return Catalog.Format(msgs.locale, "retryTelemetry", nil)
+}
+
+// ReviewAccountAlreadyAdded says "This account is already in the list."
+// in the language the app shows.
+func ReviewAccountAlreadyAdded() string { return In(i18n.Locale()).ReviewAccountAlreadyAdded() }
+
+// ReviewAccountAlreadyAdded says "This account is already in the list."
+// in the language of msgs.
+func (msgs Messages) ReviewAccountAlreadyAdded() string {
+	return Catalog.Format(msgs.locale, "reviewAccountAlreadyAdded", nil)
+}
+
+// ReviewAccountAPIKeyRequired says "Set KYBG_PUBG_API_KEY for this app to check PUBG accounts."
+// in the language the app shows.
+func ReviewAccountAPIKeyRequired() string { return In(i18n.Locale()).ReviewAccountAPIKeyRequired() }
+
+// ReviewAccountAPIKeyRequired says "Set KYBG_PUBG_API_KEY for this app to check PUBG accounts."
+// in the language of msgs.
+func (msgs Messages) ReviewAccountAPIKeyRequired() string {
+	return Catalog.Format(msgs.locale, "reviewAccountAPIKeyRequired", nil)
+}
+
+// ReviewAccountAuthorizationFailed says "PUBG rejected the API key. Check KYBG_PUBG_API_KEY."
+// in the language the app shows.
+func ReviewAccountAuthorizationFailed() string {
+	return In(i18n.Locale()).ReviewAccountAuthorizationFailed()
+}
+
+// ReviewAccountAuthorizationFailed says "PUBG rejected the API key. Check KYBG_PUBG_API_KEY."
+// in the language of msgs.
+func (msgs Messages) ReviewAccountAuthorizationFailed() string {
+	return Catalog.Format(msgs.locale, "reviewAccountAuthorizationFailed", nil)
+}
+
+// ReviewAccountLookupFailed says "Could not check the PUBG account. Try again."
+// in the language the app shows.
+func ReviewAccountLookupFailed() string { return In(i18n.Locale()).ReviewAccountLookupFailed() }
+
+// ReviewAccountLookupFailed says "Could not check the PUBG account. Try again."
+// in the language of msgs.
+func (msgs Messages) ReviewAccountLookupFailed() string {
+	return Catalog.Format(msgs.locale, "reviewAccountLookupFailed", nil)
+}
+
+// ReviewAccountNotFound says "No PUBG Steam account was found with that name."
+// in the language the app shows.
+func ReviewAccountNotFound() string { return In(i18n.Locale()).ReviewAccountNotFound() }
+
+// ReviewAccountNotFound says "No PUBG Steam account was found with that name."
+// in the language of msgs.
+func (msgs Messages) ReviewAccountNotFound() string {
+	return Catalog.Format(msgs.locale, "reviewAccountNotFound", nil)
+}
+
+// ReviewAlignment says "Alignment"
+// in the language the app shows.
+func ReviewAlignment() string { return In(i18n.Locale()).ReviewAlignment() }
+
+// ReviewAlignment says "Alignment"
+// in the language of msgs.
+func (msgs Messages) ReviewAlignment() string {
+	return Catalog.Format(msgs.locale, "reviewAlignment", nil)
 }
 
 // ReviewPlaybackStopped says "Review playback stopped unexpectedly. Check the recording and try again."
@@ -978,6 +1322,16 @@ func (msgs Messages) ReviewPlaybackStopped() string {
 	return Catalog.Format(msgs.locale, "reviewPlaybackStopped", nil)
 }
 
+// Save says "Save"
+// in the language the app shows.
+func Save() string { return In(i18n.Locale()).Save() }
+
+// Save says "Save"
+// in the language of msgs.
+func (msgs Messages) Save() string {
+	return Catalog.Format(msgs.locale, "save", nil)
+}
+
 // SavedAlignment says "Alignment saved."
 // in the language the app shows.
 func SavedAlignment() string { return In(i18n.Locale()).SavedAlignment() }
@@ -986,6 +1340,16 @@ func SavedAlignment() string { return In(i18n.Locale()).SavedAlignment() }
 // in the language of msgs.
 func (msgs Messages) SavedAlignment() string {
 	return Catalog.Format(msgs.locale, "savedAlignment", nil)
+}
+
+// SaveReviewAccount says "Save"
+// in the language the app shows.
+func SaveReviewAccount() string { return In(i18n.Locale()).SaveReviewAccount() }
+
+// SaveReviewAccount says "Save"
+// in the language of msgs.
+func (msgs Messages) SaveReviewAccount() string {
+	return Catalog.Format(msgs.locale, "saveReviewAccount", nil)
 }
 
 // SeasonalQueue says "Seasonal"
@@ -1008,6 +1372,66 @@ func (msgs Messages) SetAnchor(index int) string {
 	return Catalog.Format(msgs.locale, "setAnchor", map[string]any{"index": index})
 }
 
+// Settings says "Settings"
+// in the language the app shows.
+func Settings() string { return In(i18n.Locale()).Settings() }
+
+// Settings says "Settings"
+// in the language of msgs.
+func (msgs Messages) Settings() string {
+	return Catalog.Format(msgs.locale, "settings", nil)
+}
+
+// SettingsAdvanced says "Advanced"
+// in the language the app shows.
+func SettingsAdvanced() string { return In(i18n.Locale()).SettingsAdvanced() }
+
+// SettingsAdvanced says "Advanced"
+// in the language of msgs.
+func (msgs Messages) SettingsAdvanced() string {
+	return Catalog.Format(msgs.locale, "settingsAdvanced", nil)
+}
+
+// SettingsEnglish says "English"
+// in the language the app shows.
+func SettingsEnglish() string { return In(i18n.Locale()).SettingsEnglish() }
+
+// SettingsEnglish says "English"
+// in the language of msgs.
+func (msgs Messages) SettingsEnglish() string {
+	return Catalog.Format(msgs.locale, "settingsEnglish", nil)
+}
+
+// SettingsGeneral says "General"
+// in the language the app shows.
+func SettingsGeneral() string { return In(i18n.Locale()).SettingsGeneral() }
+
+// SettingsGeneral says "General"
+// in the language of msgs.
+func (msgs Messages) SettingsGeneral() string {
+	return Catalog.Format(msgs.locale, "settingsGeneral", nil)
+}
+
+// SettingsLanguage says "Language"
+// in the language the app shows.
+func SettingsLanguage() string { return In(i18n.Locale()).SettingsLanguage() }
+
+// SettingsLanguage says "Language"
+// in the language of msgs.
+func (msgs Messages) SettingsLanguage() string {
+	return Catalog.Format(msgs.locale, "settingsLanguage", nil)
+}
+
+// SettingsPUBGAPIKey says "PUBG API key"
+// in the language the app shows.
+func SettingsPUBGAPIKey() string { return In(i18n.Locale()).SettingsPUBGAPIKey() }
+
+// SettingsPUBGAPIKey says "PUBG API key"
+// in the language of msgs.
+func (msgs Messages) SettingsPUBGAPIKey() string {
+	return Catalog.Format(msgs.locale, "settingsPUBGAPIKey", nil)
+}
+
 // SoloSquad says "1Squad"
 // in the language the app shows.
 func SoloSquad() string { return In(i18n.Locale()).SoloSquad() }
@@ -1028,6 +1452,16 @@ func (msgs Messages) StarMatch(match string) string {
 	return Catalog.Format(msgs.locale, "starMatch", map[string]any{"match": match})
 }
 
+// StarredColumn says "Starred"
+// in the language the app shows.
+func StarredColumn() string { return In(i18n.Locale()).StarredColumn() }
+
+// StarredColumn says "Starred"
+// in the language of msgs.
+func (msgs Messages) StarredColumn() string {
+	return Catalog.Format(msgs.locale, "starredColumn", nil)
+}
+
 // StarThisGame says "Star this game"
 // in the language the app shows.
 func StarThisGame() string { return In(i18n.Locale()).StarThisGame() }
@@ -1038,14 +1472,14 @@ func (msgs Messages) StarThisGame() string {
 	return Catalog.Format(msgs.locale, "starThisGame", nil)
 }
 
-// StarredColumn says "Starred"
+// SteamLinked says "Linked to Steam"
 // in the language the app shows.
-func StarredColumn() string { return In(i18n.Locale()).StarredColumn() }
+func SteamLinked() string { return In(i18n.Locale()).SteamLinked() }
 
-// StarredColumn says "Starred"
+// SteamLinked says "Linked to Steam"
 // in the language of msgs.
-func (msgs Messages) StarredColumn() string {
-	return Catalog.Format(msgs.locale, "starredColumn", nil)
+func (msgs Messages) SteamLinked() string {
+	return Catalog.Format(msgs.locale, "steamLinked", nil)
 }
 
 // SurvivalColumn says "Alive"
@@ -1058,16 +1492,6 @@ func (msgs Messages) SurvivalColumn() string {
 	return Catalog.Format(msgs.locale, "survivalColumn", nil)
 }
 
-// TPP says "TPP"
-// in the language the app shows.
-func TPP() string { return In(i18n.Locale()).TPP() }
-
-// TPP says "TPP"
-// in the language of msgs.
-func (msgs Messages) TPP() string {
-	return Catalog.Format(msgs.locale, "tPP", nil)
-}
-
 // TeamSize says "Team"
 // in the language the app shows.
 func TeamSize() string { return In(i18n.Locale()).TeamSize() }
@@ -1076,16 +1500,6 @@ func TeamSize() string { return In(i18n.Locale()).TeamSize() }
 // in the language of msgs.
 func (msgs Messages) TeamSize() string {
 	return Catalog.Format(msgs.locale, "teamSize", nil)
-}
-
-// Telemetry says "Telemetry"
-// in the language the app shows.
-func Telemetry() string { return In(i18n.Locale()).Telemetry() }
-
-// Telemetry says "Telemetry"
-// in the language of msgs.
-func (msgs Messages) Telemetry() string {
-	return Catalog.Format(msgs.locale, "telemetry", nil)
 }
 
 // TelemetryFetching says "Fetching official telemetry…"
@@ -1118,16 +1532,6 @@ func (msgs Messages) TelemetryImportedAligned() string {
 	return Catalog.Format(msgs.locale, "telemetryImportedAligned", nil)
 }
 
-// TelemetryInstructions says "Choose a local file or verify the Steam match UUID before fetching."
-// in the language the app shows.
-func TelemetryInstructions() string { return In(i18n.Locale()).TelemetryInstructions() }
-
-// TelemetryInstructions says "Choose a local file or verify the Steam match UUID before fetching."
-// in the language of msgs.
-func (msgs Messages) TelemetryInstructions() string {
-	return Catalog.Format(msgs.locale, "telemetryInstructions", nil)
-}
-
 // TelemetryPath says "Local telemetry file path"
 // in the language the app shows.
 func TelemetryPath() string { return In(i18n.Locale()).TelemetryPath() }
@@ -1136,6 +1540,26 @@ func TelemetryPath() string { return In(i18n.Locale()).TelemetryPath() }
 // in the language of msgs.
 func (msgs Messages) TelemetryPath() string {
 	return Catalog.Format(msgs.locale, "telemetryPath", nil)
+}
+
+// TelemetryQueued says "Waiting to fetch telemetry…"
+// in the language the app shows.
+func TelemetryQueued() string { return In(i18n.Locale()).TelemetryQueued() }
+
+// TelemetryQueued says "Waiting to fetch telemetry…"
+// in the language of msgs.
+func (msgs Messages) TelemetryQueued() string {
+	return Catalog.Format(msgs.locale, "telemetryQueued", nil)
+}
+
+// TelemetryWaitingForPlayer says "Waiting for the PUBG replay to identify the player."
+// in the language the app shows.
+func TelemetryWaitingForPlayer() string { return In(i18n.Locale()).TelemetryWaitingForPlayer() }
+
+// TelemetryWaitingForPlayer says "Waiting for the PUBG replay to identify the player."
+// in the language of msgs.
+func (msgs Messages) TelemetryWaitingForPlayer() string {
+	return Catalog.Format(msgs.locale, "telemetryWaitingForPlayer", nil)
 }
 
 // TimelineEvent says "{time} · {event}"
@@ -1148,6 +1572,16 @@ func TimelineEvent(time_ string, event string) string {
 // in the language of msgs.
 func (msgs Messages) TimelineEvent(time_ string, event string) string {
 	return Catalog.Format(msgs.locale, "timelineEvent", map[string]any{"time": time_, "event": event})
+}
+
+// TPP says "TPP"
+// in the language the app shows.
+func TPP() string { return In(i18n.Locale()).TPP() }
+
+// TPP says "TPP"
+// in the language of msgs.
+func (msgs Messages) TPP() string {
+	return Catalog.Format(msgs.locale, "tPP", nil)
 }
 
 // UnknownMap says "Unknown"
@@ -1170,14 +1604,24 @@ func (msgs Messages) UnknownMode() string {
 	return Catalog.Format(msgs.locale, "unknownMode", nil)
 }
 
-// UseDetectedMatch says "Use Detected Match UUID"
+// UnknownReviewAccount says "Unknown"
 // in the language the app shows.
-func UseDetectedMatch() string { return In(i18n.Locale()).UseDetectedMatch() }
+func UnknownReviewAccount() string { return In(i18n.Locale()).UnknownReviewAccount() }
 
-// UseDetectedMatch says "Use Detected Match UUID"
+// UnknownReviewAccount says "Unknown"
 // in the language of msgs.
-func (msgs Messages) UseDetectedMatch() string {
-	return Catalog.Format(msgs.locale, "useDetectedMatch", nil)
+func (msgs Messages) UnknownReviewAccount() string {
+	return Catalog.Format(msgs.locale, "unknownReviewAccount", nil)
+}
+
+// UseAutomaticAlignment says "Use Automatic Alignment"
+// in the language the app shows.
+func UseAutomaticAlignment() string { return In(i18n.Locale()).UseAutomaticAlignment() }
+
+// UseAutomaticAlignment says "Use Automatic Alignment"
+// in the language of msgs.
+func (msgs Messages) UseAutomaticAlignment() string {
+	return Catalog.Format(msgs.locale, "useAutomaticAlignment", nil)
 }
 
 // Working says "Working…"

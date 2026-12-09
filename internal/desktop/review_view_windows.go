@@ -16,10 +16,14 @@ const (
 	reviewVideoMinHeight = 60 * sunbeam.SpaceUnit
 	reviewTimelineSpace  = 4 * sunbeam.SpaceUnit
 	reviewLowerMinHeight = 20 * sunbeam.SpaceUnit
-	reviewControlsHeight = 10 * sunbeam.SpaceUnit
 	reviewInset          = sunbeam.SpaceCardInsetSM
 	reviewGap            = 2 * sunbeam.SpaceUnit
+	reviewSettingsSize   = 10 * sunbeam.SpaceUnit
+	reviewFooterIconSize = 4.5 * sunbeam.SpaceUnit
 )
+
+// Lucide Settings glyph, matching the rest of the Sunbeam icon set.
+var reviewSettingsIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>`))
 
 func (a *app) reviewView(c *ui.Context) {
 	r := &a.review
@@ -32,13 +36,42 @@ func (a *app) reviewView(c *ui.Context) {
 				Recordings: r.recordings, SelectedID: r.selected.ID, Select: a.selectReviewRecording,
 				Width: width, Stats: r.summaries, Starred: a.starredRecordings,
 				ToggleStar: a.toggleReviewStar, Busy: r.busy,
-			})
+			}).MinHeight(0).Clip()
+			a.reviewHistoryFooter(c, width)
 		})
 		a.reviewPane(c)
 	})
-	sunbeam.Dialog(c, &r.telemetryOpen, locales.Telemetry(), func() {
-		a.reviewTelemetry(c)
+	a.reviewSettingsDialog(c)
+	a.reviewImportDialog(c)
+	a.reviewAlignmentDialog(c)
+	sunbeam.Dialog(c, &r.accountDialog, locales.AddReviewAccount(), func() {
+		a.reviewAccountForm(c)
 	})
+	if !r.accountDialog {
+		r.cancelAccountCheck()
+	}
+	a.reviewRemoveAccountDialog(c)
+}
+
+func (a *app) reviewHistoryFooter(c *ui.Context, width float32) {
+	ui.Column(c).FillWidth().Height(reviewBarHeight(c)).Shrink(0).Children(func() {
+		sunbeam.Divider(c).Shrink(0).PassThrough()
+		ui.Row(c).FillWidth().Grow(1).AlignItems(ui.Center).PaddingX(sunbeam.SpaceUnit).Gap(sunbeam.SpaceUnit).Children(func() {
+			accountWidth := width - reviewRecorderTriggerWidth - 2*reviewSettingsSize - 6*sunbeam.SpaceUnit
+			a.reviewAccountSelector(c, accountWidth)
+			ui.Spacer(c).Grow(1)
+			a.reviewRecorderStatusControl(c)
+			a.reviewImportButton(c)
+			a.reviewSettingsButton(c)
+		})
+	})
+}
+
+// Footer actions use Sunbeam's ghost treatment on flat window chrome.
+func reviewFooterIconStyle(c *ui.Context, button ui.Element) {
+	if !button.Hovered() && !button.Pressed() {
+		button.Background(ui.Transparent).TextColor(sunbeam.Colors(c).MutedForeground)
+	}
 }
 
 func (r *reviewState) reviewSplitter(c *ui.Context, windowWidth float32) float32 {
@@ -84,53 +117,62 @@ func (a *app) toggleReviewStar(id string) {
 
 func (a *app) reviewPane(c *ui.Context) {
 	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-		a.reviewToolbar(c)
+		a.reviewTitleBar(c)
 		ui.Column(c).Grow(1).MinHeight(0).Padding(0, reviewInset, 0, reviewInset).Gap(reviewTimelineSpace).Children(func() {
 			a.reviewPreview(c)
 			reviewTimelineBar(c, a.reviewTimelineProps())
-			ui.Row(c).Height(sunbeam.SpaceHairline).AlignSelf(ui.Stretch).
-				Margin(0, -reviewInset, 0, -reviewInset-reviewSplitterWidth).PassThrough().Children(func() {
-				sunbeam.Divider(c).PassThrough()
-			})
+			reviewPaneDivider(c, reviewInset)
 		})
 	})
 }
 
-func (a *app) reviewToolbar(c *ui.Context) {
-	r := &a.review
+func (a *app) reviewTitleBar(c *ui.Context) {
 	bar := c.TitleBar()
-	ui.Row(c).FillWidth().Height(max(reviewTitleBarHeight, bar.Height)).Shrink(0).
-		PaddingLeft(reviewInset).PaddingRight(bar.Right).AlignItems(ui.Center).Gap(reviewGap).Children(func() {
-		if sunbeam.GhostButton(c, locales.BackToRecorder()).Clicked() {
-			a.closeReview()
-			return
+	ui.Column(c).FillWidth().Height(reviewBarHeight(c)).Shrink(0).Children(func() {
+		ui.Row(c).FillWidth().Grow(1).AlignItems(ui.Center).PaddingRight(bar.Right + reviewGap).Children(func() {
+			a.reviewTitleBarDragRegion(c)
+			if !a.reviewAutoImportRetry(c) {
+				a.reviewAlignmentButton(c)
+			}
+			a.reviewOpenPlayerButton(c)
+		})
+		reviewPaneDivider(c, 0)
+	})
+}
+
+func (a *app) reviewTitleBarDragRegion(c *ui.Context) {
+	r := &a.review
+	ui.Row(c).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).PaddingLeft(reviewInset).
+		DragWindow().Children(func() {
+		message := r.message
+		if message == "" {
+			message = r.catalogError
 		}
-		if sunbeam.GhostButton(c, locales.RefreshRecordings()).Disabled(r.service == nil || r.busy).Clicked() {
-			a.refreshReviewRecordings()
+		if message == "" {
+			message = a.reviewAutoImportMessage()
 		}
-		ui.Box(c).Grow(1).FillHeight().DragWindow()
-		if sunbeam.GhostButton(c, locales.Telemetry()).Disabled(r.selected.ID == "").Clicked() {
-			r.telemetryOpen = true
+		if message != "" && !r.settingsOpen && !r.importOpen && !r.alignmentOpen {
+			reviewMuted(c, message).MinWidth(0).SingleLine().IgnoreInput(true)
 		}
+	})
+}
+
+func reviewBarHeight(c *ui.Context) float32 {
+	return max(reviewTitleBarHeight, c.TitleBar().Height)
+}
+
+func reviewPaneDivider(c *ui.Context, inset float32) {
+	ui.Row(c).Height(sunbeam.SpaceHairline).AlignSelf(ui.Stretch).Shrink(0).
+		Margin(0, -inset, 0, -inset-reviewSplitterWidth).PassThrough().Children(func() {
+		sunbeam.Divider(c).PassThrough()
 	})
 }
 
 func (a *app) reviewPreview(c *ui.Context) {
-	r := &a.review
 	_, windowHeight := c.Size()
-	available := windowHeight - reviewTitleBarHeight - reviewControlsHeight - reviewLowerMinHeight - 6*reviewTimelineSpace
+	available := windowHeight - reviewBarHeight(c) - reviewLowerMinHeight - 6*reviewTimelineSpace
 	height := min(reviewVideoHeight, max(reviewVideoMinHeight, available))
-	ui.Column(c).FillWidth().Shrink(0).Children(func() {
-		ui.Box(c).FillWidth().Height(height).Shrink(0).Center().Background(sunbeam.Substrate).Children(func() {
-			a.reviewVideoSurface(c)
-		})
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(reviewGap).Children(func() {
-			a.reviewPlaybackControls(c)
-			if r.message != "" && !r.telemetryOpen {
-				reviewMuted(c, r.message).Grow(1).MinWidth(0).SingleLine()
-			}
-		})
-	})
+	a.reviewVideoSurface(c, height)
 }
 
 func reviewMuted(c *ui.Context, label string) ui.Element {

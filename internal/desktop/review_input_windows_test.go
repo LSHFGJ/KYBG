@@ -55,17 +55,26 @@ func TestReviewPlaybackArgumentsAndErrors(t *testing.T) {
 	}
 }
 
-func TestDetectedMatchAndErrorMessages(t *testing.T) {
-	r := reviewState{selected: recordinglibrary.Recording{MatchID: "detected-id"}, path: filepath.Join(t.TempDir(), "telemetry.json")}
-	r.useDetectedMatch()
-	if r.matchID != "detected-id" || r.path != "" {
-		t.Fatalf("detected match did not select a single source: %#v", r)
+func TestDetectedMatchImportPolicy(t *testing.T) {
+	const id = "02345678-1234-4567-8123-456789abcdef"
+	a := &app{review: reviewState{selected: recordinglibrary.Recording{ID: "recording", MatchID: id, Match: true}}}
+	if a.canImportReview() {
+		t.Fatal("manual import enabled for a detected match")
 	}
-	r.selected.MatchID, r.path = "", "local.json"
-	r.useDetectedMatch()
-	if r.path != "local.json" {
-		t.Fatal("missing match ID changed the source")
+	owners := map[string]reviewMatchOwner{id: {player: "Tester"}}
+	if player := reviewAutoImportPlayer(a.review.selected, owners); player != "Tester" {
+		t.Fatalf("auto import player = %q", player)
 	}
+	if player := reviewAutoImportPlayer(a.review.selected, nil); player != "" {
+		t.Fatalf("auto import inferred an unconfirmed player: %q", player)
+	}
+	a.review.selected.MatchID = ""
+	if !a.canImportReview() {
+		t.Fatal("manual import disabled for a recording without a detected match")
+	}
+}
+
+func TestReviewErrorMessages(t *testing.T) {
 	privatePath := filepath.Join(t.TempDir(), "test-private-recording.mp4")
 	if message := reviewErrorMessage(errors.New("open " + privatePath + ": failed")); strings.Contains(message, "test-private-recording") {
 		t.Fatalf("error exposed a private path: %s", message)

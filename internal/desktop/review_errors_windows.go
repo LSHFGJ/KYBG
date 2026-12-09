@@ -30,11 +30,13 @@ func reviewErrorMessage(err error) string {
 		{pubgapi.ErrRateLimited, locales.ErrorRateLimit},
 		{errReviewPlayback, locales.ErrorPlayback},
 		{matchreview.ErrSource, locales.ErrorSource},
+		{matchreview.ErrDetectedMatch, locales.ErrorDetectedMatch},
 		{matchreview.ErrTelemetry, locales.ErrorTelemetry},
 		{matchreview.ErrMatch, locales.ErrorMatch},
 		{matchreview.ErrPlayer, locales.ErrorPlayer},
 		{matchreview.ErrMedia, locales.ErrorMedia},
 		{matchreview.ErrAnchor, locales.ErrorAnchors},
+		{matchreview.ErrAutomatic, locales.AlignmentRequired},
 		{matchreview.ErrPosition, locales.ErrorPosition},
 		{matchreview.ErrLimit, locales.ErrorLimit},
 	} {
