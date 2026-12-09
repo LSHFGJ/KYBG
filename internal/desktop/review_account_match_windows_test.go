@@ -18,6 +18,25 @@ func recordingIDs(recordings []recordinglibrary.Recording) []string {
 	return ids
 }
 
+func TestAllReviewRecordingsRestoresUnassignedHistory(t *testing.T) {
+	const match = "11111111-1111-1111-1111-111111111111"
+	catalog := []recordinglibrary.Recording{
+		{ID: "owned", MatchID: match},
+		{ID: "legacy"},
+	}
+	accounts := reviewAccounts{
+		active: "Alice",
+		owners: []matchsignal.ReplayOwner{{MatchID: match, Player: "Alice"}},
+	}
+	if got := recordingIDs(accounts.history(catalog)); !slices.Equal(got, []string{"owned"}) {
+		t.Fatalf("expected only the account's recording, got %v", got)
+	}
+	accounts.showAll = true
+	if got := accounts.history(catalog); !slices.Equal(got, catalog) {
+		t.Fatalf("expected all managed recordings, got %v", recordingIDs(got))
+	}
+}
+
 func TestRecordingsForReviewPlayerEmpty(t *testing.T) {
 	const matchA = "11111111-1111-1111-1111-111111111111"
 	catalog := []recordinglibrary.Recording{

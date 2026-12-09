@@ -36,6 +36,10 @@ func (a *app) reviewAccountSelector(c *ui.Context, width float32) {
 	if label == "" {
 		label = locales.UnknownReviewAccount()
 	}
+	if accounts.showAll {
+		player = ""
+		label = locales.AllReviewRecordings()
+	}
 	trigger := sunbeam.Menu(c, &a.review.accountMenu, label, func(menu sunbeam.MenuBuilder) {
 		a.reviewAccountOptions(c, menu)
 	}).MaxWidth(width).Shrink(1).Justify(ui.Start).PaddingEnd(sunbeam.SpaceTileInset).Label(label)
@@ -61,13 +65,27 @@ func (a *app) reviewAccountOptions(c *ui.Context, menu sunbeam.MenuBuilder) {
 		a.reviewAccountOption(c.Key(player), menu, player)
 	}
 	a.reviewAddAccountMenuButton(c, menu, len(profiles) > 0)
+	if len(profiles) > 0 {
+		menu.Separator()
+		a.reviewAllRecordingsOption(menu)
+	}
+}
+
+func (a *app) reviewAllRecordingsOption(menu sunbeam.MenuBuilder) {
+	label := locales.AllReviewRecordings()
+	item := menu.Item(label).Role(ui.RoleMenuItemRadio).Label(label).
+		Checked(a.reviewAccounts.showAll).Disabled(a.review.busy)
+	if item.Clicked() {
+		a.reviewAccounts.showAll = true
+		a.refreshReviewRecordings()
+	}
 }
 
 func (a *app) reviewAccountOption(c *ui.Context, menu sunbeam.MenuBuilder, player string) {
 	accounts := &a.reviewAccounts
 	item := menu.Item(player).MarginEnd(reviewAccountMenuActionWidth).
 		PaddingStart(reviewAccountMenuItemInset + reviewAccountMenuAvatarSize + sunbeam.SpaceTileInset).
-		Role(ui.RoleMenuItemRadio).Label(player).Checked(strings.EqualFold(player, accounts.active)).Disabled(a.review.busy)
+		Role(ui.RoleMenuItemRadio).Label(player).Checked(!accounts.showAll && strings.EqualFold(player, accounts.active)).Disabled(a.review.busy)
 	removable := accounts.canRemove(player)
 	if removable {
 		item.PaddingEnd(reviewAccountMenuAvatarSize + sunbeam.SpaceTileInset)

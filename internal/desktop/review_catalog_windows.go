@@ -88,7 +88,7 @@ func (a *app) refreshReviewRecordings() {
 		return
 	}
 	accounts := &a.reviewAccounts
-	recordings := recordingsForReviewPlayer(r.catalogRecordings, accounts.owners, accounts.active)
+	recordings := accounts.history(r.catalogRecordings)
 	if !slices.Equal(r.recordings, recordings) {
 		a.applyReviewRecordings(recordings)
 		a.window.Invalidate()

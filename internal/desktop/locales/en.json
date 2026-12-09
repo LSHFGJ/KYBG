@@ -25,6 +25,7 @@
   "alignmentAutomatic": "Aligned to the recording clock.",
   "alignmentManual": "Aligned using two anchors.",
   "alignmentRequired": "Choose two events to align the recording.",
+  "allReviewRecordings": "All recordings",
   "anchor": "Anchor {index, number, integer} · {event}",
   "anchorInput": "Anchor {index, number, integer} video position",
   "anchorPosition": "hh:mm:ss.mmm or seconds",

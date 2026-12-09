@@ -82,6 +82,16 @@ func (msgs Messages) AlignmentRequired() string {
 	return Catalog.Format(msgs.locale, "alignmentRequired", nil)
 }
 
+// AllReviewRecordings says "All recordings"
+// in the language the app shows.
+func AllReviewRecordings() string { return In(i18n.Locale()).AllReviewRecordings() }
+
+// AllReviewRecordings says "All recordings"
+// in the language of msgs.
+func (msgs Messages) AllReviewRecordings() string {
+	return Catalog.Format(msgs.locale, "allReviewRecordings", nil)
+}
+
 // Anchor says "Anchor {index, number, integer} · {event}"
 // in the language the app shows.
 func Anchor(index int, event string) string { return In(i18n.Locale()).Anchor(index, event) }

@@ -12,10 +12,18 @@ import (
 )
 
 type reviewAccounts struct {
-	manual []string
-	owners []matchsignal.ReplayOwner
-	active string
-	steam  reviewSteamAvatar
+	manual  []string
+	owners  []matchsignal.ReplayOwner
+	active  string
+	steam   reviewSteamAvatar
+	showAll bool
+}
+
+func (a *reviewAccounts) history(recordings []recordinglibrary.Recording) []recordinglibrary.Recording {
+	if a.showAll {
+		return recordings
+	}
+	return recordingsForReviewPlayer(recordings, a.owners, a.active)
 }
 
 func (a *reviewAccounts) avatar(player string) *ui.Bitmap {
@@ -108,11 +116,16 @@ func (a *app) removeReviewAccount(player string) {
 		if next == "" && len(accounts.manual) > 0 {
 			next = accounts.manual[0]
 		}
-		a.selectReviewAccount(next)
+		a.setReviewAccount(next)
 	}
 }
 
 func (a *app) selectReviewAccount(player string) {
+	a.reviewAccounts.showAll = false
+	a.setReviewAccount(player)
+}
+
+func (a *app) setReviewAccount(player string) {
 	previous := a.reviewAccounts.defaultPlayer(a.review.selected)
 	a.reviewAccounts.active = player
 	a.updateReviewDefaultPlayer(previous)
