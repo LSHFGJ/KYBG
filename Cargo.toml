@@ -9,7 +9,7 @@ license = "GPL-3.0-only"
 publish = false
 
 [workspace.dependencies]
-serde_json = "1"
+serde_json = "1.0.157"
 
 [workspace.lints.clippy]
 cognitive_complexity = "warn"
