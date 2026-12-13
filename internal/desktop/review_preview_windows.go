@@ -104,6 +104,10 @@ func (a *app) startReviewPreview(path string, lease io.Closer) {
 }
 
 func (a *app) reviewVideoSurface(c *ui.Context, height float32) {
+	a.reviewVideoSurfaceBox(c, height).FillWidth()
+}
+
+func (a *app) reviewVideoSurfaceBox(c *ui.Context, height float32) ui.Element {
 	r := &a.review
 	p := &r.preview
 	if p.player != nil && p.player.Err() != nil {
@@ -116,7 +120,7 @@ func (a *app) reviewVideoSurface(c *ui.Context, height float32) {
 	} else {
 		surface = a.reviewVideoClickTarget(c, p.player)
 	}
-	surface.FillWidth().Height(height).Shrink(0).Center().Background(sunbeam.Substrate).Children(func() {
+	return surface.Height(height).Shrink(0).Center().Background(sunbeam.Substrate).Children(func() {
 		a.reviewVideoContent(c)
 	})
 }

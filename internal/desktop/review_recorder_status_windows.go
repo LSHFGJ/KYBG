@@ -62,8 +62,10 @@ func (a *app) reviewRecorderStatusControl(c *ui.Context) {
 	})
 	if panel.Dismissed() || a.review.settingsOpen || a.review.importOpen || a.review.alignmentOpen {
 		*state = reviewRecorderStatusState{hoverDismissed: hovered}
+		a.review.recorderStatusOpen = false
 		return
 	}
+	a.review.recorderStatusOpen = state.open
 	state.updateHover(c, hovered || panel.Hovered() || panel.FocusWithin())
 }
 
