@@ -32,30 +32,53 @@ function closure(start: string, nodes: Node[]): Set<string> {
   return seen;
 }
 
-async function checkCore(): Promise<void> {
-  const source = await readFile(join(root, "crates/recording-core/src/lib.rs"), "utf8");
+async function checkRustCore(
+  metadata: Metadata,
+  crateName: string,
+  entryPath: string,
+  forbiddenCrates: readonly string[],
+): Promise<void> {
+  const source = await readFile(join(root, entryPath), "utf8");
   if (!/^\s*#!\[forbid\(unsafe_code\)\]/.test(source)) {
-    throw new Error("recording-core must forbid unsafe_code at crate level");
+    throw new Error(`${crateName} must forbid unsafe_code at crate level`);
   }
-  const metadata: Metadata = JSON.parse(await command(["cargo", "metadata", "--format-version", "1", "--locked"]));
-  const core = metadata.packages.find((item) => item.name === "recording-core");
-  if (!core || !metadata.resolve) throw new Error("recording-core dependency graph is unavailable");
+  const core = metadata.packages.find((item) => item.name === crateName);
+  if (!core || !metadata.resolve) throw new Error(`${crateName} dependency graph is unavailable`);
   const ids = closure(core.id, metadata.resolve.nodes);
   const forbidden = metadata.packages.filter((item) => ids.has(item.id) &&
-    (/^(windows(?:[-_]|$)|winapi(?:[-_]|$))/.test(item.name) || item.name === "kybg-recorder"));
-  if (forbidden.length) throw new Error(`recording-core has forbidden dependencies: ${forbidden.map((item) => item.name).join(", ")}`);
+    (/^(windows(?:[-_]|$)|winapi(?:[-_]|$))/.test(item.name) || forbiddenCrates.includes(item.name)));
+  if (forbidden.length) throw new Error(`${crateName} has forbidden dependencies: ${forbidden.map((item) => item.name).join(", ")}`);
 }
 
-async function checkRecorderClient(): Promise<void> {
-  const output = await command(["go", "list", "-deps", "-f", "{{.ImportPath}}", "./internal/recorderclient"], { GOOS: "windows" });
-  if (output.split(/\r?\n/).some((path) => /\/internal\/desktop(?:\/|$)|\/cmd\/kybg(?:\/|$)/.test(path))) {
-    throw new Error("recorder client must not depend on desktop packages");
+async function checkCores(): Promise<void> {
+  const metadata: Metadata = JSON.parse(await command(["cargo", "metadata", "--format-version", "1", "--locked"]));
+  await checkRustCore(metadata, "recording-core", "crates/recording-core/src/lib.rs", ["kybg-recorder"]);
+  await checkRustCore(metadata, "map3d-core", "crates/map3d-core/src/lib.rs", [
+    "kybg-map3d",
+    "kybg-recorder",
+    "recording-core",
+  ]);
+}
+
+async function checkGoBoundary(pkg: string, forbidden: RegExp, message: string): Promise<void> {
+  const output = await command(["go", "list", "-deps", "-f", "{{.ImportPath}}", pkg], { GOOS: "windows" });
+  if (output.split(/\r?\n/).some((path) => forbidden.test(path))) {
+    throw new Error(message);
   }
 }
 
 try {
-  await checkCore();
-  await checkRecorderClient();
+  await checkCores();
+  await checkGoBoundary(
+    "./internal/recorderclient",
+    /\/internal\/desktop(?:\/|$)|\/cmd\/kybg(?:\/|$)/,
+    "recorder client must not depend on desktop packages",
+  );
+  await checkGoBoundary(
+    "./internal/map3d",
+    /\/internal\/desktop(?:\/|$)|\/internal\/recorderclient(?:\/|$)|\/cmd\/kybg(?:\/|$)/,
+    "map3d package must not depend on desktop or recorderclient packages",
+  );
   console.log("Source boundaries passed");
 } catch (error) {
   console.error(error instanceof Error ? error.message : String(error));

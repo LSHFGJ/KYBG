@@ -12,19 +12,25 @@ import (
 )
 
 type limits struct {
-	streamBytes   int64
-	eventBytes    int
-	arrayElements int
-	players       int
-	combatEvents  int
+	streamBytes     int64
+	eventBytes      int
+	arrayElements   int
+	players         int
+	combatEvents    int
+	positionSamples int
+	zoneSnapshots   int
+	replayEvents    int
 }
 
 var defaultLimits = limits{
-	streamBytes:   128 << 20,
-	eventBytes:    4 << 20,
-	arrayElements: 1_000_000,
-	players:       10_000,
-	combatEvents:  100_000,
+	streamBytes:     128 << 20,
+	eventBytes:      4 << 20,
+	arrayElements:   1_000_000,
+	players:         10_000,
+	combatEvents:    100_000,
+	positionSamples: 500_000,
+	zoneSnapshots:   10_000,
+	replayEvents:    200_000,
 }
 
 var (
@@ -112,6 +118,7 @@ func expectArrayEnd(dec *json.Decoder) error {
 }
 
 type parser struct {
+	replay      *replayBuilder
 	lim         limits
 	sawDef      bool
 	matchID     string
@@ -156,7 +163,13 @@ func (p *parser) handleRaw(raw []byte) error {
 	if strings.TrimSpace(env.Type) == "" {
 		return errors.New("telemetry event missing _T type")
 	}
-	return p.dispatch(env.Type, trimmed)
+	if err := p.dispatch(env.Type, trimmed); err != nil {
+		return err
+	}
+	if p.replay != nil {
+		return p.replay.collect(p, env.Type, trimmed)
+	}
+	return nil
 }
 
 func (p *parser) addRoster(entries []rawCharacterEntry) error {
@@ -194,6 +207,11 @@ func (p *parser) addPlayer(player Player) error {
 	}
 	if len(p.players) >= p.lim.players {
 		return errors.New("telemetry player count exceeds limit")
+	}
+	if p.replay != nil {
+		if err := p.indexReplayPlayer(player); err != nil {
+			return err
+		}
 	}
 	p.playerIndex[player.ID] = len(p.players)
 	p.players = append(p.players, player)

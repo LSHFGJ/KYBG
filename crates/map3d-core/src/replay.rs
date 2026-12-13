@@ -1,0 +1,162 @@
+use crate::{Cell, Error, Point, Result};
+use std::collections::BTreeMap;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SceneCacheKey {
+    pub eye: [u64; 3],
+    pub rotation: [u32; 12],
+    pub projection: [u32; 16],
+    pub generation: u64,
+    pub residents: Vec<(Cell, u64)>,
+    pub viewport: [u32; 2],
+    pub floor: i16,
+    pub roles: u16,
+    pub effects: u32,
+}
+
+const GAP_US: u64 = 15_000_000;
+const BREAK: u32 = 4;
+
+#[repr(C)]
+#[derive(Debug, Default, Clone, Copy, PartialEq)]
+pub struct TrackPoint {
+    pub anonymous_id: u64,
+    pub match_us: i64,
+    pub world: Point,
+    pub flags: u32,
+}
+
+impl TrackPoint {
+    fn connects(&self, previous: Self) -> bool {
+        self.flags & BREAK == 0 && self.match_us.abs_diff(previous.match_us) <= GAP_US
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Marker {
+    pub id: u64,
+    pub start: Point,
+    pub position: Point,
+}
+
+impl Marker {
+    fn at(samples: &[TrackPoint], time: i64) -> Option<Self> {
+        let n = samples.partition_point(|s| s.match_us <= time);
+        let a = *samples.get(n.checked_sub(1)?)?;
+        let mut position = a.world;
+        if a.match_us != time
+            && let Some(b) = samples.get(n)
+        {
+            if !b.connects(a) {
+                return None;
+            }
+            let ratio = (time - a.match_us) as f64 / (b.match_us - a.match_us) as f64;
+            position = std::array::from_fn(|i| {
+                (f64::from(a.world[i]) * (1. - ratio) + f64::from(b.world[i]) * ratio) as f32
+            });
+        } else if time.abs_diff(a.match_us) > GAP_US {
+            return None;
+        }
+        Some(Self {
+            id: a.anonymous_id,
+            start: a.world,
+            position,
+        })
+    }
+}
+
+pub struct Edge {
+    end: i64,
+    pub points: [Point; 2],
+}
+
+#[derive(Default)]
+pub struct TrackBuffer {
+    samples: BTreeMap<u64, Vec<TrackPoint>>,
+    history: Vec<Edge>,
+    visible: usize,
+    markers: Vec<Marker>,
+    time: i64,
+    revision: u64,
+}
+
+impl TrackBuffer {
+    fn validate(&self, samples: &[TrackPoint]) -> Result<()> {
+        let mut last = BTreeMap::new();
+        for sample in samples {
+            let id = sample.anonymous_id;
+            let prev = last
+                .insert(id, sample.match_us)
+                .or_else(|| self.samples.get(&id)?.last().map(|s| s.match_us));
+            if prev.is_some_and(|t| t >= sample.match_us)
+                || !sample.world.iter().all(|v| v.is_finite())
+                || sample.flags & !7 != 0
+            {
+                return Err(Error::Invalid);
+            }
+        }
+        Ok(())
+    }
+
+    // Each player's stream is chronological. Different players may arrive in any order.
+    pub fn append(&mut self, samples: &[TrackPoint]) -> Result<bool> {
+        self.validate(samples)?;
+        let old_len = self.history.len();
+        for &sample in samples {
+            let track = self.samples.entry(sample.anonymous_id).or_default();
+            if let Some(&prev) = track.last()
+                && sample.connects(prev)
+            {
+                self.history.push(Edge {
+                    end: sample.match_us,
+                    points: [prev.world, sample.world],
+                });
+            }
+            track.push(sample);
+        }
+        self.history[old_len..].sort_by_key(|e| e.end);
+        if old_len > 0
+            && self
+                .history
+                .get(old_len)
+                .is_some_and(|e| e.end < self.history[old_len - 1].end)
+        {
+            self.history.sort_by_key(|e| e.end);
+            self.revision += 1;
+        }
+        Ok(self.refresh())
+    }
+
+    pub fn seek(&mut self, time: i64) -> bool {
+        if self.time == time {
+            return false;
+        }
+        self.time = time;
+        self.refresh()
+    }
+
+    fn refresh(&mut self) -> bool {
+        let visible = self.history.partition_point(|e| e.end <= self.time);
+        let markers: Vec<_> = self
+            .samples
+            .values()
+            .filter_map(|track| Marker::at(track, self.time))
+            .collect();
+        let changed = visible != self.visible || self.markers != markers;
+        self.visible = visible;
+        self.markers = markers;
+        changed
+    }
+
+    pub fn edges(&self) -> &[Edge] {
+        &self.history[..self.visible]
+    }
+    pub fn markers(&self) -> &[Marker] {
+        &self.markers
+    }
+
+    // A matching revision lets the renderer reuse its uploaded history prefix.
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+}
