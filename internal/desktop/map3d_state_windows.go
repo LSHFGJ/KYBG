@@ -49,10 +49,11 @@ type map3dState struct {
 	world        *map3d.World
 	packProbe    map3dPackProbe
 
-	nbInFlight bool
-	nbHasCell  bool
-	nbLastCell map3d.Cell
-	nbWorldGen uint64
+	nbInFlight  bool
+	nbHasCell   bool
+	nbLastCell  map3d.Cell
+	nbLastWidth uint32
+	nbWorldGen  uint64
 
 	zonesEnabled bool
 	fullTrail    bool
@@ -95,6 +96,7 @@ func (m *map3dState) closeWorld() {
 	m.worldLoading = false
 	m.nbInFlight = false
 	m.nbHasCell = false
+	m.nbLastWidth = 0
 	m.losInFlight = false
 	m.losRay = map3dLOSRay{}
 	m.floorProbe = map3dFloorProbe{}

@@ -15,7 +15,7 @@ const (
 	map3dMinPitch        = 0.12
 	map3dMaxPitch        = 1.48
 	map3dMinDistance     = 12.0
-	map3dMaxDistance     = 4500.0
+	map3dMaxDistance     = 8500.0
 	map3dOrbitStep       = 0.006
 	map3dPanScale        = 0.0015
 	map3dZoomBase        = 0.88

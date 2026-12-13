@@ -1,10 +1,10 @@
 use super::*;
-use crate::state::{batch_visible, theme_id};
+use crate::state::{OverviewSpan, batch_visible, overview_runs, overview_spans, theme_id};
 use map3d_core::{Cell, Point, Tile, World};
-use std::collections::BTreeMap;
+use std::{collections::BTreeMap, ops::Range};
 
-pub fn draw_constants(camera: &KybgCamera, origin: Point) -> Uniform {
-    let mut data = [0.; 44];
+pub fn draw_constants(camera: &KybgCamera, origin: Point, sea: Option<f32>) -> Uniform {
+    let mut data = [0.; 48];
     data[..16].copy_from_slice(&camera.projection);
     data[16..28].copy_from_slice(&camera.rotation);
     for i in 0..3 {
@@ -13,10 +13,12 @@ pub fn draw_constants(camera: &KybgCamera, origin: Point) -> Uniform {
     data[31] = origin[1];
     let theme = theme_id(camera.effects);
     let biome = palette::biome(theme);
+    let sea_on = biome.has_sea > 0.5 && sea.is_some() && camera.visible_floor >= 0;
     data[36..39].copy_from_slice(&biome.low);
-    data[39] = biome.has_sea;
+    data[39] = if sea_on { 1.0 } else { 0.0 };
     data[40..43].copy_from_slice(&biome.high);
     data[43] = theme as f32;
+    data[44] = sea.unwrap_or(0.0);
     data
 }
 
@@ -71,6 +73,33 @@ fn stream<T>(
     view(gpu, &buffer, (format, data.len() as u32)).map(Some)
 }
 
+fn set_material(data: &mut Uniform, biome: &palette::Biome, role: u16) {
+    let rgb = if role == 0 {
+        biome.slope
+    } else {
+        biome.roles[role as usize]
+    };
+    data[32..35].copy_from_slice(&rgb);
+    data[35] = f32::from(role);
+}
+
+fn draw_indexed(gpu: &Device, range: &Range<usize>) {
+    if range.is_empty() {
+        return;
+    }
+    unsafe {
+        gpu.ctx
+            .DrawIndexed(range.len() as u32 * 3, range.start as u32 * 3, 0);
+    }
+}
+
+fn tile_bytes(tile: &Tile) -> u64 {
+    (size_of_val(tile.pages())
+        + size_of_val(tile.packed())
+        + size_of_val(tile.normals())
+        + size_of_val(tile.indices())) as u64
+}
+
 struct Mesh {
     indices: ID3D11Buffer,
     inputs: [Option<ID3D11ShaderResourceView>; 3],
@@ -88,32 +117,61 @@ impl Mesh {
         })
     }
 
-    fn draw(&self, gpu: &Device, scene: (&Tile, &KybgCamera)) {
-        let (tile, camera) = scene;
-        let mut data = draw_constants(camera, tile.origin());
-        let biome = palette::biome_for_effects(camera.effects);
+    fn bind(&self, gpu: &Device) {
         unsafe {
             gpu.ctx
                 .IASetIndexBuffer(&self.indices, DXGI_FORMAT_R32_UINT, 0);
             gpu.ctx.VSSetShaderResources(0, Some(&self.inputs));
         }
+    }
+
+    fn draw(&self, gpu: &Device, scene: (&Tile, &KybgCamera, Option<f32>)) {
+        let (tile, camera, sea) = scene;
+        let mut data = draw_constants(camera, tile.origin(), sea);
+        let biome = palette::biome_for_effects(camera.effects);
+        self.bind(gpu);
         for batch in tile.batches() {
             if !batch_visible(camera, batch.role, batch.floor) {
                 continue;
             }
-            let rgb = if batch.role == 0 {
-                biome.slope
-            } else {
-                biome.roles[batch.role as usize]
-            };
-            data[32..35].copy_from_slice(&rgb);
-            data[35] = f32::from(batch.role);
+            set_material(&mut data, biome, batch.role);
             gpu.uniform(&data);
-            let range = &batch.triangles;
-            unsafe {
-                gpu.ctx
-                    .DrawIndexed(range.len() as u32 * 3, range.start as u32 * 3, 0)
-            };
+            draw_indexed(gpu, &batch.triangles);
+        }
+    }
+}
+
+struct OverviewMesh {
+    mesh: Mesh,
+    spans: Vec<OverviewSpan>,
+}
+
+impl OverviewMesh {
+    fn new(gpu: &Device, tile: &Tile) -> Win<Self> {
+        Ok(Self {
+            mesh: Mesh::new(gpu, tile)?,
+            spans: overview_spans(tile),
+        })
+    }
+
+    fn draw(&self, gpu: &Device, scene: (&Tile, &KybgCamera, Option<f32>, &BTreeMap<Cell, u64>)) {
+        let (tile, camera, sea, active) = scene;
+        let mut data = draw_constants(camera, tile.origin(), sea);
+        let biome = palette::biome_for_effects(camera.effects);
+        self.mesh.bind(gpu);
+        for batch in tile.batches() {
+            if !batch_visible(camera, batch.role, batch.floor) {
+                continue;
+            }
+            let runs = overview_runs(&self.spans[batch.spans.clone()], active);
+            if runs.is_empty() {
+                continue;
+            }
+            set_material(&mut data, biome, batch.role);
+            gpu.uniform(&data);
+            for range in runs {
+                draw_indexed(gpu, &range);
+            }
         }
     }
 }
@@ -122,21 +180,17 @@ impl Mesh {
 pub struct Meshes {
     map: u64,
     tiles: BTreeMap<(Cell, u64), Mesh>,
+    overview: Option<OverviewMesh>,
 }
 
 impl Meshes {
     pub fn bytes(world: Option<&World>) -> u64 {
         let Some(world) = world else { return 0 };
-        world
+        let tiles: u64 = world
             .revisions()
-            .map(|(key, _)| {
-                let tile = world.mesh(key).unwrap().mesh();
-                (size_of_val(tile.pages())
-                    + size_of_val(tile.packed())
-                    + size_of_val(tile.normals())
-                    + size_of_val(tile.indices())) as u64
-            })
-            .sum()
+            .map(|(key, _)| tile_bytes(world.mesh(key).unwrap().mesh()))
+            .sum();
+        tiles + world.overview().map_or(0, tile_bytes)
     }
 
     pub fn draw(&mut self, gpu: &Device, frame: &Frame) -> Win<()> {
@@ -145,19 +199,28 @@ impl Meshes {
         };
         if self.map != frame.state.map_revision {
             self.tiles.clear();
+            self.overview = None;
             self.map = frame.state.map_revision;
         }
         let active: BTreeMap<_, _> = world.revisions().collect();
         self.tiles
             .retain(|(cell, rev), _| active.get(cell) == Some(rev));
         let camera = frame.state.camera.as_ref().unwrap();
-        for (cell, rev) in active {
+        let sea = world.sea_level();
+        for (&cell, &rev) in &active {
             let tile = world.mesh(cell).unwrap().mesh();
             let mesh = match self.tiles.entry((cell, rev)) {
                 std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
                 std::collections::btree_map::Entry::Vacant(e) => e.insert(Mesh::new(gpu, tile)?),
             };
-            mesh.draw(gpu, (tile, camera));
+            mesh.draw(gpu, (tile, camera, sea));
+        }
+        if let Some(tile) = world.overview() {
+            let mesh = match &self.overview {
+                Some(existing) => existing,
+                None => self.overview.insert(OverviewMesh::new(gpu, tile)?),
+            };
+            mesh.draw(gpu, (tile, camera, sea, &active));
         }
         Ok(())
     }

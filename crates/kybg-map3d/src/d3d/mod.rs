@@ -32,7 +32,7 @@ const ONE: DXGI_SAMPLE_DESC = DXGI_SAMPLE_DESC {
     Count: 1,
     Quality: 0,
 };
-type Uniform = [f32; 44];
+type Uniform = [f32; 48];
 
 fn required<T>(value: Option<T>) -> Win<T> {
     value.ok_or_else(|| E_FAIL.into())
@@ -105,7 +105,7 @@ impl Native {
         if frame.flags & SCENE != 0 {
             targets.geometry(gpu);
             self.meshes.draw(gpu, frame).map_err(error)?;
-            targets.shade(gpu, frame.state.camera.as_ref().unwrap())?;
+            targets.shade(gpu, frame)?;
         }
         targets.composite(gpu).map_err(error)?;
         self.overlay.draw(gpu, frame.state).map_err(error)?;

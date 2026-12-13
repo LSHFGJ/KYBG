@@ -101,7 +101,7 @@ func (a *app) startMap3DWorldWorker(packDir, slug string, focusTarget [3]float64
 			a.finishMap3DWorldError(ctx, gen, err)
 			return
 		}
-		focus := map3d.Focus{East: float32(focusTarget[0]), South: float32(focusTarget[2]), Width: 3}
+		focus := map3d.Focus{East: float32(focusTarget[0]), South: float32(focusTarget[2]), Width: 5}
 		_, _ = world.Neighborhood(&focus)
 		a.finishMap3DWorldSuccess(ctx, gen, atlas, world)
 	}()
@@ -140,6 +140,25 @@ func (a *app) finishMap3DWorldSuccess(ctx context.Context, gen uint64, atlas *ma
 	})
 }
 
+func map3dNeighborhoodWidth(distance float64, current uint32) uint32 {
+	if current == 7 {
+		if distance < 480 || distance > 1800 {
+			return 5
+		}
+		return 7
+	}
+	if distance > 620 && distance <= 1600 {
+		return 7
+	}
+	return 5
+}
+
+type map3dNeighborhoodResult struct {
+	cell  map3d.Cell
+	width uint32
+	err   error
+}
+
 func (a *app) maybeUpdateMap3DNeighborhood() {
 	m := &a.review.map3d
 	if m.world == nil || m.atlas == nil || m.nbInFlight {
@@ -150,30 +169,32 @@ func (a *app) maybeUpdateMap3DNeighborhood() {
 	if !ok {
 		return
 	}
-	if m.nbHasCell && m.nbLastCell == cell && m.nbWorldGen == m.worldGen {
+	width := map3dNeighborhoodWidth(m.camera.distance, m.nbLastWidth)
+	if m.nbHasCell && m.nbLastCell == cell && m.nbLastWidth == width && m.nbWorldGen == m.worldGen {
 		return
 	}
 	m.nbInFlight = true
 	gen, world, ctx := m.worldGen, m.world, a.review.ctx
-	focus := map3d.Focus{East: float32(east), South: float32(south), Width: 3}
+	focus := map3d.Focus{East: float32(east), South: float32(south), Width: width}
 	go func() {
 		_, err := world.Neighborhood(&focus)
 		mygo.RunOnMain(func() {
-			a.finishMap3DNeighborhood(ctx, gen, cell, err)
+			a.finishMap3DNeighborhood(ctx, gen, map3dNeighborhoodResult{cell: cell, width: width, err: err})
 		})
 	}()
 }
 
-func (a *app) finishMap3DNeighborhood(ctx context.Context, gen uint64, cell map3d.Cell, err error) {
+func (a *app) finishMap3DNeighborhood(ctx context.Context, gen uint64, res map3dNeighborhoodResult) {
 	state := &a.review.map3d
 	state.nbInFlight = false
 	if a.closed || ctx.Err() != nil || state.worldGen != gen {
 		return
 	}
-	state.nbLastCell = cell
+	state.nbLastCell = res.cell
+	state.nbLastWidth = res.width
 	state.nbHasCell = true
 	state.nbWorldGen = gen
-	if err == nil {
+	if res.err == nil {
 		state.floorProbe.hasResult = false
 		state.floorProbe.at = time.Time{}
 		state.losGen = 0

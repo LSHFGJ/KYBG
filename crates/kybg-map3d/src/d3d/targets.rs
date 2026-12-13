@@ -1,5 +1,6 @@
 use super::*;
 use crate::state::inverse;
+use map3d_core::World;
 
 struct Color {
     texture: ID3D11Texture2D,
@@ -90,6 +91,38 @@ fn depth_views(
     Ok((required(depth)?, required(input)?))
 }
 
+fn shade_constants(size: [u32; 2], frame: &Frame) -> Api<Uniform> {
+    let camera = frame.state.camera.as_ref().unwrap();
+    let biome = palette::biome_for_effects(camera.effects);
+    let sea = frame
+        .world
+        .map_or_else(|| (biome.has_sea > 0.5).then_some(0.0), World::sea_level);
+    let sea_on = biome.has_sea > 0.5 && sea.is_some() && camera.visible_floor >= 0;
+    let eye_above_sea = (camera.eye_world[1] - f64::from(sea.unwrap_or(0.0))) as f32;
+    let fog_start = (eye_above_sea.max(0.0) * 1.45).max(850.0);
+    let mut values = [0.; 48];
+    values[..16].copy_from_slice(&camera.projection);
+    values[16..32].copy_from_slice(&inverse(camera.projection)?);
+    values[32..34].copy_from_slice(&size.map(|n| n as f32));
+    values[34] = if camera.effects & KYBG_EFFECT_CREASE != 0 {
+        0.65
+    } else {
+        0.
+    };
+    values[35] = if camera.effects & KYBG_EFFECT_SSAO != 0 {
+        2.5
+    } else {
+        0.
+    };
+    values[36..39].copy_from_slice(&biome.sky_top);
+    values[39] = if sea_on { 1.0 } else { 0.0 };
+    values[40..43].copy_from_slice(&biome.sky_horizon);
+    values[43] = eye_above_sea;
+    values[44..47].copy_from_slice(&camera.rotation[4..7]);
+    values[47] = fog_start;
+    Ok(values)
+}
+
 impl Targets {
     pub fn bytes(size: [u32; 2]) -> u64 {
         let area = |[w, h]: [u32; 2]| u64::from(w) * u64::from(h);
@@ -126,25 +159,9 @@ impl Targets {
         }
     }
 
-    pub fn shade(&self, gpu: &Device, camera: &KybgCamera) -> Api<()> {
-        let biome = palette::biome_for_effects(camera.effects);
-        let mut values = [0.; 44];
-        values[..16].copy_from_slice(&camera.projection);
-        values[16..32].copy_from_slice(&inverse(camera.projection)?);
-        values[32..34].copy_from_slice(&self.size.map(|n| n as f32));
-        values[34] = if camera.effects & KYBG_EFFECT_CREASE != 0 {
-            0.65
-        } else {
-            0.
-        };
-        values[35] = if camera.effects & KYBG_EFFECT_SSAO != 0 {
-            2.5
-        } else {
-            0.
-        };
-        values[36..39].copy_from_slice(&biome.sky_top);
-        values[40..43].copy_from_slice(&biome.sky_horizon);
-        gpu.uniform(&values);
+    pub fn shade(&self, gpu: &Device, frame: &Frame) -> Api<()> {
+        let camera = frame.state.camera.as_ref().unwrap();
+        gpu.uniform(&shade_constants(self.size, frame)?);
         let ctx = &gpu.ctx;
         let inputs = [
             Some(self.depth_input.clone()),
@@ -154,7 +171,7 @@ impl Targets {
         unsafe {
             ctx.OMSetRenderTargets(None, None);
             ctx.PSSetShaderResources(0, Some(&inputs));
-            if camera.effects & 2 != 0 {
+            if camera.effects & KYBG_EFFECT_SSAO != 0 {
                 gpu.viewport(half(self.size));
                 gpu.vertex_pixel(&gpu.shaders.screen, &gpu.shaders.ao);
                 ctx.OMSetRenderTargets(Some(&[Some(self.ao.output.clone())]), None);

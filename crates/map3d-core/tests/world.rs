@@ -37,6 +37,22 @@ impl Fixture {
     fn open(&self, budget: usize) -> World {
         World::open(Source::new(&self.0, "island", "packed"), budget).unwrap()
     }
+
+    fn named(map: &str) -> Self {
+        let name = format!(
+            ".map-test-{map}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        );
+        let fixture = Self(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(name));
+        let folder = fixture.0.join(format!("packed/{map}"));
+        fs::create_dir_all(&folder).unwrap();
+        let origin = [0., 0., 0.];
+        fs::write(folder.join("0_0.ktile"), packet(&wall(origin, 1), 1)).unwrap();
+        let rows = json!({"tiles": [{"name": format!("{map}/0_0.ktile"), "origin": origin, "bounds": [2,0,0,2,4,4]}]});
+        fs::write(fixture.0.join("packing.json"), rows.to_string()).unwrap();
+        fixture
+    }
 }
 
 impl Drop for Fixture {
@@ -104,6 +120,46 @@ fn budget_pins_nearest_and_evicts_least_recent() {
         fixture.open(cost - 1).load_tile(Cell(1, 0))
     );
     assert_eq!(Err(Error::Invalid), world.neighborhood([0.; 2], 4));
+}
+
+#[test]
+fn neighborhood_supports_wider_streaming_windows() {
+    let fixture = Fixture::new();
+    let mut world = fixture.open(1 << 20);
+    assert_eq!(Err(Error::Invalid), world.neighborhood([0.; 2], 4));
+    assert_eq!(Err(Error::Invalid), world.neighborhood([0.; 2], 11));
+    assert_eq!(5, world.neighborhood([384., 1.], 7).unwrap().candidates);
+    assert_eq!(5, world.neighborhood([384., 1.], 9).unwrap().candidates);
+}
+
+#[test]
+fn optional_overview_and_sea_levels() {
+    let fixture = Fixture::new();
+    let without = fixture.open(1 << 20);
+    assert!(without.overview().is_none());
+
+    let origin = [0., 0., 0.];
+    fs::write(
+        fixture.0.join("packed/island/overview.ktile"),
+        packet(&wall(origin, 1), 1),
+    )
+    .unwrap();
+    let mut with_overview = fixture.open(1 << 20);
+    assert_eq!(Some(origin), with_overview.overview().map(|t| t.origin()));
+    assert_eq!(0, with_overview.stats().bytes);
+    with_overview.clear();
+    assert!(with_overview.overview().is_some());
+
+    for (slug, want) in [
+        ("erangel", Some(-2.2)),
+        ("miramar", Some(-15.0)),
+        ("paramo", None),
+        ("haven", Some(0.0)),
+    ] {
+        let map_fix = Fixture::named(slug);
+        let world = World::open(Source::new(&map_fix.0, slug, "packed"), 1 << 20).unwrap();
+        assert_eq!(want, world.sea_level(), "{slug}");
+    }
 }
 
 #[test]

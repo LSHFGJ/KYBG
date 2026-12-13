@@ -5,6 +5,7 @@ cbuffer Draw : register(b0) {
     float4 material;
     float4 biomeLow;
     float4 biomeHigh;
+    float4 seaParams;
 };
 
 Buffer<uint4> packedPosition : register(t0);
@@ -52,14 +53,15 @@ struct Surface {
 };
 
 float3 terrainColor(float worldY, float worldUp, float fw) {
-    float elev = smoothstep(2.0, 140.0, worldY);
+    bool hasSea = biomeLow.w > 0.5;
+    float relY = hasSea ? (worldY - seaParams.x) : worldY;
+    float elev = smoothstep(2.0, 140.0, relY);
     float3 color = lerp(biomeLow.rgb, biomeHigh.rgb, elev);
     float cliff = smoothstep(0.18, 0.52, 1.0 - saturate(worldUp));
     color = lerp(color, material.rgb, cliff);
-    bool hasSea = biomeLow.w > 0.5;
-    if (hasSea && worldY <= 0.15) {
-        float depth = saturate(-worldY * 0.08);
-        return lerp(float3(0.05, 0.19, 0.27), float3(0.02, 0.08, 0.15), depth);
+    if (hasSea && relY <= 0.0) {
+        float depth = saturate(-relY * 0.08);
+        return lerp(float3(0.052, 0.210, 0.285), float3(0.017, 0.072, 0.135), depth);
     }
     float d10 = abs(frac(worldY * 0.1 - 0.5) - 0.5) / (fw * 0.1);
     float d50 = abs(frac(worldY * 0.02 - 0.5) - 0.5) / (fw * 0.02);
@@ -67,8 +69,8 @@ float3 terrainColor(float worldY, float worldUp, float fw) {
     float c50 = (1.0 - smoothstep(0.0, 1.50, d50)) * saturate(1.0 - fw * 0.04);
     float contour = max(c10 * 0.14, c50 * 0.28);
     color = lerp(color, color * 0.52, contour);
-    if (hasSea && worldY < 1.8) {
-        float shore = 1.0 - smoothstep(0.15, 1.8, worldY);
+    if (hasSea && relY < 2.0) {
+        float shore = 1.0 - smoothstep(0.0, 2.0, relY);
         float3 sand = (biomeHigh.w > 2.5 && biomeHigh.w < 3.5)
             ? float3(0.32, 0.34, 0.36)
             : float3(0.36, 0.31, 0.21);

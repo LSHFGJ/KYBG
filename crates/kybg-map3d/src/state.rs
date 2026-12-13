@@ -4,10 +4,14 @@ use crate::{
 };
 use map3d_core::{SceneCacheKey, TrackBuffer, World};
 
+#[cfg(any(windows, test))]
+mod overview;
 #[cfg(test)]
 mod tests;
 mod validate;
 
+#[cfg(windows)]
+pub use overview::{OverviewSpan, overview_runs, overview_spans};
 #[cfg(any(windows, test))]
 pub use validate::{batch_visible, theme_id};
 use validate::{normalize_overlay, valid_effects};

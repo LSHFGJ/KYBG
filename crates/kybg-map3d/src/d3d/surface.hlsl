@@ -6,6 +6,7 @@ cbuffer Camera : register(b0) {
     float aoStrength;
     float4 skyTop;
     float4 skyHorizon;
+    float4 seaView;
 };
 
 Texture2D<float> depthTex : register(t0);
@@ -26,11 +27,15 @@ float3 normalAt(int2 p) {
     return normalize(normals[p].xyz * 2.0 - 1.0);
 }
 
-float3 reconstruct(int2 p) {
+float3 reconstructAt(int2 p, float depth) {
     float2 uv = (float2(p) + 0.5) / size;
     float2 ndc = uv * float2(2, -2) + float2(-1, 1);
-    float4 v = mul(inverseProjection, float4(ndc, depthTex[p], 1));
+    float4 v = mul(inverseProjection, float4(ndc, depth, 1));
     return v.xyz / v.w;
+}
+
+float3 reconstruct(int2 p) {
+    return reconstructAt(p, depthTex[p]);
 }
 
 float metresPerPixel(float3 v) {
@@ -123,15 +128,64 @@ float crease(int2 p, Guide g) {
     return edge;
 }
 
+float3 toSrgb(float3 rgb) {
+    return max(0.0, 1.055 * pow(max(saturate(rgb), 1e-6), 1.0 / 2.4) - 0.055);
+}
+
+float3 skyColor(float posY) {
+    float v = saturate(posY / max(1.0, size.y));
+    return lerp(skyTop.rgb, skyHorizon.rgb, pow(v, 0.75));
+}
+
+float3 shadeWater(float3 rayDir, float3 viewUp, float tWater, float depthM, float3 sky) {
+    float depth = saturate(depthM * 0.08);
+    float3 shallow = float3(0.052, 0.210, 0.285);
+    float3 deep = float3(0.017, 0.072, 0.135);
+    float3 base = lerp(shallow, deep, depth);
+    float foam = (1.0 - smoothstep(0.0, 0.65, depthM)) * 0.22;
+    base = lerp(base, float3(0.32, 0.42, 0.46), foam);
+    float3 light = normalize(float3(-0.38, 0.57, 0.73));
+    float direct = 0.44 * saturate(dot(viewUp, light));
+    float hemi = 0.5 + 0.5 * viewUp.y;
+    float3 ambient = lerp(float3(0.42, 0.44, 0.48), float3(0.58, 0.64, 0.74), hemi);
+    float3 sun = float3(1.04, 0.98, 0.89) * direct;
+    float3 rgb = base * (ambient + sun);
+    float ndv = saturate(-dot(rayDir, viewUp));
+    float fresnel = pow(1.0 - ndv, 4.0) * 0.42;
+    rgb = lerp(rgb, skyHorizon.rgb * 1.45, fresnel);
+    float fogStart = max(850.0, seaView.w);
+    float fog = smoothstep(fogStart, fogStart * 3.8, tWater) * 0.92;
+    return lerp(rgb, sky, fog);
+}
+
 float4 shadePS(float4 pos : SV_Position) : SV_Target {
     int2 p = int2(pos.xy);
+    float3 sky = skyColor(pos.y);
+    float upLen = length(seaView.xyz);
+    bool seaActive = skyTop.w > 0.5 && skyHorizon.w > 0.05 && upLen > 0.5 && abs(projection[3][3] - 1.0) > 1e-4;
+    float3 viewUp = upLen > 0.5 ? (seaView.xyz / upLen) : float3(0, 1, 0);
     if (depthTex[p] >= 1.0) {
-        float v = saturate(pos.y / max(1.0, size.y));
-        float3 sky = lerp(skyTop.rgb, skyHorizon.rgb, pow(v, 0.75));
-        return float4(max(0.0, 1.055 * pow(max(saturate(sky), 1e-6), 1.0 / 2.4) - 0.055), 1);
+        if (seaActive) {
+            float3 rayDir = normalize(reconstructAt(p, 0.5));
+            float down = -dot(rayDir, viewUp);
+            if (down > 1e-4) {
+                float tWater = skyHorizon.w / down;
+                float3 water = shadeWater(rayDir, viewUp, tWater, 40.0, sky);
+                sky = lerp(sky, water, smoothstep(0.0001, 0.018, down));
+            }
+        }
+        return float4(toSrgb(sky), 1);
     }
     Guide g;
     g.position = reconstruct(p);
+    float relY = skyHorizon.w + dot(g.position, viewUp);
+    if (seaActive && relY < 0.0) {
+        float dist = length(g.position);
+        float3 rayDir = dist > 1e-4 ? (g.position / dist) : normalize(reconstructAt(p, 0.5));
+        float down = max(1e-4, -dot(rayDir, viewUp));
+        float tWater = min(dist, skyHorizon.w / down);
+        return float4(toSrgb(shadeWater(rayDir, viewUp, tWater, -relY, sky)), 1);
+    }
     g.normal = normalAt(p);
     g.pixel = metresPerPixel(g.position);
     float ao = aoStrength > 0 ? bilateral(p, g) : 1;
@@ -143,7 +197,8 @@ float4 shadePS(float4 pos : SV_Position) : SV_Target {
     float3 sun = float3(1.04, 0.98, 0.89) * direct;
     float3 rgb = albedo[p].rgb * (ambient + sun);
     rgb = lerp(rgb, float3(0.035, 0.050, 0.068), edge);
-    float fog = smoothstep(750.0, 2600.0, length(g.position)) * 0.72;
+    float fogStart = max(850.0, seaView.w);
+    float fog = smoothstep(fogStart, fogStart * 3.8, length(g.position)) * 0.58;
     rgb = lerp(rgb, skyHorizon.rgb, fog);
-    return float4(max(0.0, 1.055 * pow(max(saturate(rgb), 1e-6), 1.0 / 2.4) - 0.055), 1);
+    return float4(toSrgb(rgb), 1);
 }

@@ -67,8 +67,7 @@ impl Source {
         Ok(())
     }
 
-    fn read(&self, path: &Path) -> Result<Vec<u8>> {
-        let canonical = self.root.join(path).canonicalize().map_err(|_| Error::Io)?;
+    fn read_canonical(&self, canonical: PathBuf) -> Result<Vec<u8>> {
         if !canonical.starts_with(&self.root) {
             return Err(Error::Invalid);
         }
@@ -79,6 +78,19 @@ impl Source {
             .map_err(|_| Error::Io)?;
         require(data.len() <= MAX_FILE)?;
         Ok(data)
+    }
+
+    fn read(&self, path: &Path) -> Result<Vec<u8>> {
+        let canonical = self.root.join(path).canonicalize().map_err(|_| Error::Io)?;
+        self.read_canonical(canonical)
+    }
+
+    fn read_optional(&self, path: &Path) -> Result<Option<Vec<u8>>> {
+        match self.root.join(path).canonicalize() {
+            Ok(canonical) => self.read_canonical(canonical).map(Some),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(_) => Err(Error::Io),
+        }
     }
 }
 
@@ -161,13 +173,34 @@ impl Atlas {
         Ok(tile)
     }
 
+    pub fn load_overview(&self) -> Result<Option<Tile>> {
+        let path = Path::new(&self.source.variant)
+            .join(&self.source.map)
+            .join("overview.ktile");
+        self.source
+            .read_optional(&path)?
+            .map(|data| Tile::decode(&data))
+            .transpose()
+    }
+
+    pub fn sea_level(&self) -> Option<f32> {
+        match self.source.map.as_str() {
+            "erangel" | "rondo" => Some(-2.2),
+            "deston" => Some(-1.06),
+            "taego" => Some(-1.0),
+            "miramar" => Some(-15.0),
+            "paramo" => None,
+            _ => Some(0.0),
+        }
+    }
+
     fn locate(&self, p: [f32; 2]) -> Cell {
         let grid = |i: usize| ((p[i] - self.base[i]) / SIDE).floor() as i32;
         Cell(grid(0), grid(1))
     }
 
     pub fn near(&self, p: [f32; 2], width: u32) -> Result<Vec<Cell>> {
-        if !matches!(width, 3 | 5) || !p.iter().all(|x| x.is_finite()) {
+        if !matches!(width, 3 | 5 | 7 | 9) || !p.iter().all(|x| x.is_finite()) {
             return Err(Error::Invalid);
         }
         let Cell(x, z) = self.locate(p);
