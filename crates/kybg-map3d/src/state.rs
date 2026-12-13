@@ -1,0 +1,208 @@
+use crate::{
+    abi::*,
+    boundary::{Api, status},
+};
+use map3d_core::{SceneCacheKey, TrackBuffer, World};
+
+#[cfg(test)]
+mod tests;
+
+pub const SCENE: u32 = 1;
+pub const TRACK: u32 = 2;
+const IN_FLIGHT: u32 = 4;
+
+pub struct Frame<'a> {
+    pub state: &'a State,
+    pub world: Option<&'a World>,
+    pub flags: u32,
+}
+
+pub trait Renderer {
+    fn ready(&self) -> Api<bool>;
+    fn draw(&mut self, frame: &Frame<'_>) -> Api<u64>;
+}
+
+pub struct State {
+    pub camera: Option<KybgCamera>,
+    pub tracks: TrackBuffer,
+    pub size: [u32; 2],
+    pub map_revision: u64,
+    cached: Option<SceneCacheKey>,
+    track_dirty: bool,
+    pending: bool,
+    completed: u64,
+    bytes: u64,
+}
+
+fn key(camera: &KybgCamera, size: [u32; 2], world: Option<&World>) -> SceneCacheKey {
+    SceneCacheKey {
+        eye: camera.eye_world.map(f64::to_bits),
+        rotation: camera.rotation.map(f32::to_bits),
+        projection: camera.projection.map(f32::to_bits),
+        generation: camera.generation,
+        residents: world.iter().flat_map(|w| w.revisions()).collect(),
+        viewport: size,
+        floor: camera.visible_floor,
+        roles: camera.visible_roles,
+        effects: camera.effects,
+    }
+}
+
+fn matches_camera(old: &SceneCacheKey, camera: &KybgCamera, size: [u32; 2]) -> bool {
+    old.generation == camera.generation
+        && old.viewport == size
+        && old.floor == camera.visible_floor
+        && old.roles == camera.visible_roles
+        && old.effects == camera.effects
+        && old.eye == camera.eye_world.map(f64::to_bits)
+        && old.rotation == camera.rotation.map(f32::to_bits)
+        && old.projection == camera.projection.map(f32::to_bits)
+}
+
+impl State {
+    pub fn new(size: [u32; 2]) -> Self {
+        Self {
+            camera: None,
+            tracks: TrackBuffer::default(),
+            size,
+            cached: None,
+            track_dirty: false,
+            pending: false,
+            completed: 0,
+            bytes: 0,
+            map_revision: 0,
+        }
+    }
+
+    pub fn rebind(&mut self) {
+        self.cached = None;
+        self.map_revision += 1;
+    }
+
+    pub fn set_camera(&mut self, camera: KybgCamera) -> Api<()> {
+        if camera.reserved != 0
+            || camera.effects & !3 != 0
+            || !camera.eye_world.iter().all(|x| (*x as f32).is_finite())
+            || !camera
+                .rotation
+                .iter()
+                .chain(camera.projection.iter())
+                .all(|x| x.is_finite())
+        {
+            return Err(KYBG_INVALID);
+        }
+        inverse(camera.projection)?;
+        self.camera = Some(camera);
+        Ok(())
+    }
+
+    pub fn append(&mut self, batch: &[KybgTrackPoint]) -> Api<()> {
+        self.track_dirty |= self.tracks.append(batch).map_err(status)?;
+        Ok(())
+    }
+
+    pub fn seek(&mut self, time: i64) {
+        self.track_dirty |= self.tracks.seek(time);
+    }
+
+    fn flags(&self, camera: &KybgCamera, world: Option<&World>) -> u32 {
+        let Some(old) = &self.cached else {
+            return SCENE | TRACK;
+        };
+        if !matches_camera(old, camera, self.size) {
+            return SCENE | TRACK;
+        }
+        let residents = world.iter().flat_map(|w| w.revisions());
+        if old.residents.iter().copied().ne(residents) {
+            return SCENE | TRACK;
+        }
+        if self.track_dirty { TRACK } else { 0 }
+    }
+
+    fn submit(&mut self, world: Option<&World>, gpu: &mut dyn Renderer) -> Api<(i32, u32)> {
+        if self.pending && gpu.ready()? {
+            self.pending = false;
+            self.completed += 1;
+        }
+        let Some(camera) = self.camera else {
+            return Ok((KYBG_PENDING, 0));
+        };
+        let frame = Frame {
+            state: self,
+            world,
+            flags: self.flags(&camera, world),
+        };
+        if self.pending {
+            return Ok((KYBG_PENDING, frame.flags | IN_FLIGHT));
+        }
+        if self.size.contains(&0) || frame.flags == 0 {
+            return Ok((KYBG_IDLE, frame.flags));
+        }
+        let bytes = match gpu.draw(&frame) {
+            Ok(bytes) => bytes,
+            Err(code) => {
+                self.cached = None;
+                return Err(code);
+            }
+        };
+        let flags = frame.flags;
+        if flags & SCENE != 0 {
+            self.cached = Some(key(&camera, frame.state.size, frame.world));
+        }
+        self.bytes = bytes;
+        self.track_dirty = false;
+        self.pending = true;
+        Ok((KYBG_OK, flags | IN_FLIGHT))
+    }
+
+    pub fn present(
+        &mut self,
+        world: Option<&World>,
+        gpu: &mut dyn Renderer,
+    ) -> Api<(i32, KybgFrameStatus)> {
+        let (code, flags) = self.submit(world, gpu)?;
+        let out = KybgFrameStatus {
+            bytes: size_of::<KybgFrameStatus>() as u32,
+            flags,
+            resident_bytes: self.bytes,
+            reserved_bytes: 0,
+            completed_submission: self.completed,
+            generation: self.camera.map_or(0, |c| c.generation),
+        };
+        Ok((code, out))
+    }
+}
+
+pub fn inverse(matrix: [f32; 16]) -> Api<[f32; 16]> {
+    let mut rows = [[0f64; 8]; 4];
+    for (r, row) in rows.iter_mut().enumerate() {
+        for col in 0..4 {
+            row[col] = f64::from(matrix[col * 4 + r]);
+        }
+        row[4 + r] = 1.;
+    }
+    for i in 0..4 {
+        let pivot = (i..4)
+            .max_by(|&a, &b| rows[a][i].abs().total_cmp(&rows[b][i].abs()))
+            .unwrap();
+        rows.swap(pivot, i);
+        let divisor = rows[i][i];
+        if divisor == 0. {
+            return Err(KYBG_INVALID);
+        }
+        let basis = rows[i].map(|x| x / divisor);
+        rows[i] = basis;
+        for (r, row) in rows.iter_mut().enumerate() {
+            if r != i {
+                let scale = row[i];
+                *row = std::array::from_fn(|j| row[j] - scale * basis[j]);
+            }
+        }
+    }
+    let result = std::array::from_fn(|i| rows[i % 4][4 + i / 4] as f32);
+    result
+        .iter()
+        .all(|x| x.is_finite())
+        .then_some(result)
+        .ok_or(KYBG_INVALID)
+}

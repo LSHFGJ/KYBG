@@ -131,6 +131,7 @@ func (a *app) reviewTitleBar(c *ui.Context) {
 	ui.Column(c).FillWidth().Height(reviewBarHeight(c)).Shrink(0).Children(func() {
 		ui.Row(c).FillWidth().Grow(1).AlignItems(ui.Center).PaddingRight(bar.Right + reviewGap).Children(func() {
 			a.reviewTitleBarDragRegion(c)
+			a.reviewModeSwitcher(c)
 			if !a.reviewAutoImportRetry(c) {
 				a.reviewAlignmentButton(c)
 			}
@@ -172,7 +173,12 @@ func (a *app) reviewPreview(c *ui.Context) {
 	_, windowHeight := c.Size()
 	available := windowHeight - reviewBarHeight(c) - reviewLowerMinHeight - 6*reviewTimelineSpace
 	height := min(reviewVideoHeight, max(reviewVideoMinHeight, available))
-	a.reviewVideoSurface(c, height)
+	if a.review.map3d.mode == map3dModeVideo {
+		a.review.map3d.host.hide()
+		a.reviewVideoSurface(c, height)
+		return
+	}
+	a.renderMap3DReviewArea(c, height)
 }
 
 func reviewMuted(c *ui.Context, label string) ui.Element {

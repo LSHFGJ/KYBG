@@ -37,6 +37,10 @@ type app struct {
 	starredRecordings map[string]bool
 	reviewFont        string
 	player            reviewPlayer
+	map3dCfg          map3dConfig
+	map3dPackDraft    string
+	map3dPackBrowsing bool
+	map3dPackStatus   string
 }
 
 type Options struct {
@@ -102,6 +106,9 @@ func (a *app) open() {
 	a.heading = locales.RecorderConnecting()
 	a.detail = locales.RecorderChecking()
 	a.auto = autorecord.Status{State: "waiting", Detail: "Preparing automatic recording..."}
+	if cfg, err := loadMap3DConfig(); err == nil {
+		a.map3dCfg = cfg
+	}
 	a.openReview()
 	go a.runAutomatic(a.ctx)
 	go a.runRecorderStatus(a.ctx)

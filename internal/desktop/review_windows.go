@@ -5,6 +5,7 @@ package desktop
 import (
 	"context"
 	"errors"
+	"path/filepath"
 	"time"
 
 	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
@@ -51,11 +52,13 @@ type reviewState struct {
 	anchorID                       [2]string
 	anchorPosition                 [2]string
 	eventPage                      int
+	recorderStatusOpen             bool
+	map3d                          map3dState
 }
 
 func (a *app) openReview() {
 	ctx, cancel := context.WithCancel(a.ctx)
-	a.review = reviewState{ctx: ctx, cancel: cancel}
+	a.review = reviewState{ctx: ctx, cancel: cancel, map3d: newMap3DState()}
 	config, err := a.automaticConfig()
 	if err != nil {
 		a.review.message = locales.RecordingFolderError()
@@ -72,6 +75,7 @@ func (a *app) closeReview() {
 	if r.cancel != nil {
 		r.cancel()
 	}
+	r.map3d.close()
 	r.preview.close()
 	a.player.stop()
 	*r = reviewState{}
@@ -118,6 +122,7 @@ func (a *app) applyReviewRecordings(recordings []recordinglibrary.Recording) {
 	}
 	r.preview.close()
 	a.player.stop()
+	r.map3d.onRecordingChanged()
 	r.selected, r.data, r.loaded = recordinglibrary.Recording{}, matchreview.Review{}, false
 	r.importMenu, r.importOpen, r.alignmentOpen = false, false, false
 }
@@ -130,6 +135,11 @@ func (a *app) selectReviewRecording(recording recordinglibrary.Recording) {
 	r.path, r.matchID, r.player = "", "", a.reviewAccounts.defaultPlayer(recording)
 	r.anchorID, r.anchorPosition = [2]string{}, [2]string{}
 	r.eventPage, r.calibrationOpen = 0, false
+	r.map3d.onRecordingChanged()
+	if r.map3d.mode != map3dModeVideo {
+		a.ensureMap3DReplay()
+		a.ensureMap3DWorld()
+	}
 	a.loadReviewPreview()
 	service := r.service
 	a.reviewWork(func() (func(), error) {
@@ -155,6 +165,10 @@ func (a *app) setReviewData(data matchreview.Review) {
 		r.anchorID[i] = anchor.EventID
 		r.anchorPosition[i] = formatReviewTime(anchor.Position)
 	}
+	if r.map3d.mode != map3dModeVideo {
+		a.ensureMap3DReplay()
+		a.ensureMap3DWorld()
+	}
 }
 
 func (a *app) canImportReview() bool {
@@ -177,9 +191,17 @@ func (a *app) importReview(local bool) {
 		return
 	}
 	service, id, ctx := r.service, r.selected.ID, r.ctx
+	localPath := ""
+	if local {
+		localPath = filepath.Clean(source.Path)
+	}
 	a.reviewWork(func() (func(), error) {
 		data, err := service.ImportManual(ctx, id, source)
 		return func() {
+			if local && a.map3dCfg.recordTelemetryPath(id, localPath) {
+				_ = saveMap3DConfig(a.map3dCfg)
+				a.invalidateMap3DReplay(id)
+			}
 			a.setReviewData(data)
 			a.review.importOpen = false
 			if reviewAutomaticallyAligned(data) {

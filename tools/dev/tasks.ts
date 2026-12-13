@@ -5,6 +5,7 @@ const windows = process.platform === "win32";
 const suffix = windows ? ".exe" : "";
 const output = resolve("dist");
 const recorder = join(output, "kybg-recorder" + suffix);
+const map3dLibrary = join(output, "kybg_map3d.dll");
 const desktop = join(output, "kybg" + suffix);
 const toolDirectory = resolve(".tools/bin");
 const pathKey = Object.keys(process.env).find((key) => key.toUpperCase() === "PATH") ?? "PATH";
@@ -28,6 +29,7 @@ function build() {
   mkdirSync(output, { recursive: true });
   copyFileSync(join(targetDirectory, "release", "kybg-recorder" + suffix), recorder);
   if (windows) {
+    copyFileSync(join(targetDirectory, "release", "kybg_map3d.dll"), map3dLibrary);
     run(["go", "build", "-trimpath", "-ldflags=-s -w -H=windowsgui", "-o", desktop, "./cmd/kybg"]);
   }
 }
