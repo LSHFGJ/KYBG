@@ -20,6 +20,7 @@ pub use world::{Stats, Window, World, WorldRay, WorldResult};
 pub type Point = [f32; 3];
 pub const SOLIDS: u16 = 0x01ff;
 pub const FLOOR_ANY: i16 = i16::MAX;
+pub const FLOOR_UNLEVELLED: i16 = i16::MIN;
 pub const MAX_FILE: usize = 129 << 20;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

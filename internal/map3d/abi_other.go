@@ -19,6 +19,7 @@ func (*World) Close() error                        { return ErrUnsupported }
 func CreateView(ViewDesc) (*View, error)  { return nil, ErrUnsupported }
 func (*View) BindWorld(*World) error      { return ErrUnsupported }
 func (*View) Resize(uint32, uint32) error { return ErrUnsupported }
+func (*View) SetOverlay(Overlay) error    { return ErrUnsupported }
 func (*View) SetCamera(Camera) error      { return ErrUnsupported }
 func (*View) Append([]TrackPoint) error   { return ErrUnsupported }
 func (*View) SeekMatchUs(int64) error     { return ErrUnsupported }

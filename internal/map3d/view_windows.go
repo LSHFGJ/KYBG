@@ -14,7 +14,7 @@ func CreateView(desc ViewDesc) (*View, error) {
 	if desc.ChildHWND == 0 {
 		return nil, ErrInvalid
 	}
-	err := resolve(viewCreate, viewBind, viewResize, viewCamera, viewAppend, viewSeek, viewPresent, viewDestroy)
+	err := resolve(viewCreate, viewBind, viewResize, viewCamera, viewAppend, viewSeek, viewPresent, viewDestroy, viewSetOverlay)
 	if err != nil {
 		return nil, err
 	}
@@ -105,4 +105,12 @@ func (v *View) Close() error {
 	}
 	v.h.close(func(ptr uintptr) { _, _, _ = viewDestroy.Call(ptr) })
 	return nil
+}
+
+func (v *View) SetOverlay(overlay Overlay) error {
+	overlay.Bytes = uint32(unsafe.Sizeof(overlay))
+	return v.use(func(ptr uintptr) error {
+		code, _, _ := viewSetOverlay.Call(ptr, uintptr(unsafe.Pointer(&overlay)))
+		return Status(code).err()
+	})
 }

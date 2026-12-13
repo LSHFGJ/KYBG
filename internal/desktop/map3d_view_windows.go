@@ -208,6 +208,8 @@ func (a *app) presentMap3DFrame(c *ui.Context, rect map3dPixelRect) {
 	}
 	a.maybeUpdateMap3DNeighborhood()
 	a.maybeUpdateMap3DLOS(gameTime)
+	a.maybeUpdateMap3DAutoFloor(gameTime)
+	_ = m.view.SetOverlay(buildMap3DOverlay(m, gameTime))
 	if !m.hasSeek || m.lastSeekUs != gameTime.Microseconds() {
 		if err := m.view.SeekMatchUs(gameTime.Microseconds()); err == nil {
 			m.hasSeek = true

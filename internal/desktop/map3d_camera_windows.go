@@ -28,7 +28,7 @@ const (
 	map3dRoofRoleBit     = 3
 )
 
-var map3dFloorOptions = []string{"All", "B2", "B1", "1F", "2F", "3F", "4F"}
+var map3dFloorOptions = []string{"All", "Auto", "B2", "B1", "1F", "2F", "3F", "4F"}
 
 var map3dFloorByLabel = map[string]int16{
 	"All": map3d.FloorAny,
@@ -54,6 +54,8 @@ type map3dCameraState struct {
 	creases    bool
 	ssao       bool
 	floorLabel string
+	theme      uint32
+	autoFloor  int16
 	generation uint64
 }
 
@@ -66,6 +68,7 @@ func newMap3DCameraState() map3dCameraState {
 		creases:    true,
 		ssao:       true,
 		floorLabel: map3dFloorOptions[0],
+		autoFloor:  map3d.FloorAny,
 		generation: 1,
 	}
 }
@@ -143,8 +146,8 @@ func (c *map3dCameraState) buildCamera(widthPx, heightPx uint32) map3d.Camera {
 		},
 		Projection:   map3dProjectionMatrix(widthPx, heightPx, c.distance),
 		VisibleRoles: map3dVisibleRoles(c.hideRoofs),
-		VisibleFloor: map3dFloorValue(c.floorLabel),
-		Effects:      map3dEffectsMask(c.creases, c.ssao),
+		VisibleFloor: c.visibleFloor(),
+		Effects:      map3dEffectsMask(c.creases, c.ssao, c.theme),
 	}
 }
 
@@ -189,8 +192,8 @@ func map3dFloorValue(label string) int16 {
 	return map3d.FloorAny
 }
 
-func map3dEffectsMask(creases, ssao bool) uint32 {
-	var mask uint32
+func map3dEffectsMask(creases, ssao bool, theme uint32) uint32 {
+	mask := (theme << map3d.ThemeShift) & map3d.ThemeMask
 	if creases {
 		mask |= map3d.EffectCrease
 	}

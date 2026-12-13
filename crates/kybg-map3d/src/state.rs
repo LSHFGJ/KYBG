@@ -6,6 +6,11 @@ use map3d_core::{SceneCacheKey, TrackBuffer, World};
 
 #[cfg(test)]
 mod tests;
+mod validate;
+
+#[cfg(any(windows, test))]
+pub use validate::{batch_visible, theme_id};
+use validate::{normalize_overlay, valid_effects};
 
 pub const SCENE: u32 = 1;
 pub const TRACK: u32 = 2;
@@ -24,11 +29,13 @@ pub trait Renderer {
 
 pub struct State {
     pub camera: Option<KybgCamera>,
+    pub overlay: KybgOverlay,
     pub tracks: TrackBuffer,
     pub size: [u32; 2],
     pub map_revision: u64,
     cached: Option<SceneCacheKey>,
     track_dirty: bool,
+    overlay_dirty: bool,
     pending: bool,
     completed: u64,
     bytes: u64,
@@ -63,10 +70,15 @@ impl State {
     pub fn new(size: [u32; 2]) -> Self {
         Self {
             camera: None,
+            overlay: KybgOverlay {
+                bytes: size_of::<KybgOverlay>() as u32,
+                ..Default::default()
+            },
             tracks: TrackBuffer::default(),
             size,
             cached: None,
             track_dirty: false,
+            overlay_dirty: false,
             pending: false,
             completed: 0,
             bytes: 0,
@@ -81,7 +93,7 @@ impl State {
 
     pub fn set_camera(&mut self, camera: KybgCamera) -> Api<()> {
         if camera.reserved != 0
-            || camera.effects & !3 != 0
+            || !valid_effects(camera.effects)
             || !camera.eye_world.iter().all(|x| (*x as f32).is_finite())
             || !camera
                 .rotation
@@ -96,13 +108,22 @@ impl State {
         Ok(())
     }
 
+    pub fn set_overlay(&mut self, overlay: KybgOverlay) -> Api<()> {
+        let normalized = normalize_overlay(overlay)?;
+        if self.overlay != normalized {
+            self.overlay = normalized;
+            self.overlay_dirty = true;
+        }
+        Ok(())
+    }
+
     pub fn append(&mut self, batch: &[KybgTrackPoint]) -> Api<()> {
         self.track_dirty |= self.tracks.append(batch).map_err(status)?;
         Ok(())
     }
 
     pub fn seek(&mut self, time: i64) {
-        self.track_dirty |= self.tracks.seek(time);
+        self.track_dirty |= self.tracks.seek_window(time, self.overlay.trail_window_us);
     }
 
     fn flags(&self, camera: &KybgCamera, world: Option<&World>) -> u32 {
@@ -116,7 +137,11 @@ impl State {
         if old.residents.iter().copied().ne(residents) {
             return SCENE | TRACK;
         }
-        if self.track_dirty { TRACK } else { 0 }
+        if self.track_dirty || self.overlay_dirty {
+            TRACK
+        } else {
+            0
+        }
     }
 
     fn submit(&mut self, world: Option<&World>, gpu: &mut dyn Renderer) -> Api<(i32, u32)> {
@@ -151,6 +176,7 @@ impl State {
         }
         self.bytes = bytes;
         self.track_dirty = false;
+        self.overlay_dirty = false;
         self.pending = true;
         Ok((KYBG_OK, flags | IN_FLIGHT))
     }

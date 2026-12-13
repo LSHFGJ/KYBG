@@ -4,8 +4,6 @@ package desktop
 
 import (
 	"context"
-	"fmt"
-	"math"
 	"time"
 
 	"github.com/LSHFGJ/KYBG/internal/map3d"
@@ -43,6 +41,10 @@ func (a *app) ensureMap3DWorld() {
 	if !ok {
 		m.worldErr = map3dUnsupportedMapText
 		return
+	}
+	if m.camera.theme != mInfo.Theme {
+		m.camera.theme = mInfo.Theme
+		m.camera.bump()
 	}
 	probe := probeMap3DPack(a.map3dCfg.PackDir)
 	m.packProbe = probe
@@ -172,6 +174,9 @@ func (a *app) finishMap3DNeighborhood(ctx context.Context, gen uint64, cell map3
 	state.nbHasCell = true
 	state.nbWorldGen = gen
 	if err == nil {
+		state.floorProbe.hasResult = false
+		state.floorProbe.at = time.Time{}
+		state.losGen = 0
 		a.window.Invalidate()
 	}
 }
@@ -182,16 +187,19 @@ func (a *app) maybeUpdateMap3DLOS(gameTime time.Duration) {
 		return
 	}
 	if m.loaded.playerID == "" {
+		m.losRay.valid = false
 		m.losText = map3dLOSNoSampleText
 		return
 	}
 	self, ok := m.loaded.sampler.Sample(m.loaded.playerID, gameTime)
 	if !ok {
+		m.losRay.valid = false
 		m.losText = map3dLOSNoSampleText
 		return
 	}
 	otherID, other, found := nearestOtherSample(m.loaded, gameTime, self.World)
 	if !found {
+		m.losRay.valid = false
 		m.losText = map3dLOSNoTargetText
 		return
 	}
@@ -240,6 +248,7 @@ func (a *app) dispatchMap3DLOS(q map3dLOSQuery) {
 			if a.closed || ctx.Err() != nil || state.worldGen != q.worldGen {
 				return
 			}
+			state.losRay = computeMap3DLOSRay(q, jobs[0].Ray, err)
 			state.losText = text
 			state.losGen = q.worldGen
 			state.losLastTime = q.gameTime
@@ -251,42 +260,9 @@ func (a *app) dispatchMap3DLOS(q map3dLOSQuery) {
 	}()
 }
 
-func nearestOtherSample(loaded *map3dLoadedReplay, gameTime time.Duration, self [3]float32) (string, map3d.Sample, bool) {
-	bestDistSq := math.Inf(1)
-	var bestID string
-	var bestSample map3d.Sample
-	for _, p := range loaded.replay.Match.Players {
-		if p.ID == "" || p.ID == loaded.playerID {
-			continue
-		}
-		sample, ok := loaded.sampler.Sample(p.ID, gameTime)
-		if !ok {
-			continue
-		}
-		d2 := distSq3D(self, sample.World)
-		if d2 < bestDistSq {
-			bestDistSq = d2
-			bestID = p.ID
-			bestSample = sample
-		}
-	}
-	return bestID, bestSample, bestID != ""
-}
-
 func distSq3D(a, b [3]float32) float64 {
 	dx := float64(a[0]) - float64(b[0])
 	dy := float64(a[1]) - float64(b[1])
 	dz := float64(a[2]) - float64(b[2])
 	return dx*dx + dy*dy + dz*dz
-}
-
-func formatMap3DLOSResult(ray map3d.Job, start, finish [3]float32, err error) string {
-	if err != nil || ray.State < 0 {
-		return map3dLOSLoadingText
-	}
-	if ray.State == 1 {
-		return fmt.Sprintf("%s%.1f m (%s)", map3dLOSBlockedPrefix, ray.Metres, map3dRoleName(ray.HitRole))
-	}
-	dist := math.Sqrt(distSq3D(start, finish))
-	return fmt.Sprintf("%s%.1f m", map3dLOSClearPrefix, dist)
 }

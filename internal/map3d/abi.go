@@ -21,6 +21,21 @@ const (
 	FloorAny        int16  = 32767
 	FloorUnlevelled int16  = -32768
 
+	OverlayBlueZone   uint32 = 1
+	OverlaySafeZone   uint32 = 2
+	OverlayLOSClear   uint32 = 4
+	OverlayLOSBlocked uint32 = 8
+	TrackTeamEnemy    uint32 = 0
+	TrackTeamSelf     uint32 = 1 << 3
+	TrackTeamMate     uint32 = 2 << 3
+	ThemeShift               = 8
+	ThemeMask         uint32 = 0x0F00
+	ThemeTemperate    uint32 = 0
+	ThemeDesert       uint32 = 1
+	ThemeJungle       uint32 = 2
+	ThemeSnow         uint32 = 3
+	ThemeVolcanic     uint32 = 4
+	ThemeUrban        uint32 = 5
 	TrackSample       uint32 = 1
 	TrackInterpolated uint32 = 2
 	TrackBreak        uint32 = 4
@@ -123,4 +138,12 @@ type FrameStatus struct {
 	Bytes, Flags                    uint32
 	ResidentBytes, ReservedBytes    uint64
 	CompletedSubmission, Generation uint64
+}
+
+// Overlay is the native overlay layout in world metres.
+type Overlay struct {
+	Bytes, Flags       uint32
+	TrailWindowUs      int64
+	BlueZone, SafeZone [4]float32
+	LOSStart, LOSEnd   [3]float32
 }

@@ -162,7 +162,7 @@ func buildMap3DLoadedReplay(id string, replay pubgtelemetry.Replay, preferredPla
 		recordingID: id,
 		replay:      &replay,
 		sampler:     sampler,
-		trackPoints: sampler.TrackPoints(),
+		trackPoints: sampler.TrackPointsFor(playerID),
 		playerID:    playerID,
 		duration:    duration,
 		mapName:     replay.Match.Map,

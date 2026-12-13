@@ -159,6 +159,21 @@ pub unsafe extern "C" fn kybg_view_v1_seek(view: *mut KybgView, match_us: i64) -
 }
 
 /// # Safety
+/// Exclusively borrow the view on its UI thread and supply a readable overlay.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kybg_view_v1_set_overlay(
+    view: *mut KybgView,
+    overlay: *const KybgOverlay,
+) -> i32 {
+    unsafe {
+        with_view(view, |v| {
+            v.state.set_overlay(descriptor(overlay)?)?;
+            Ok(KYBG_OK)
+        })
+    }
+}
+
+/// # Safety
 /// Exclusively borrow the view on its UI thread with disjoint writable status storage.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kybg_view_v1_present_if_dirty(

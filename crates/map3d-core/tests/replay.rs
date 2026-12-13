@@ -50,3 +50,76 @@ fn rejects_bad_batches_without_partial_append() {
     assert!(track.append(&[point(1, 0, 1.), point(1, 2, 3.)]).unwrap());
     assert_eq!(2, track.edges().len());
 }
+
+#[test]
+fn team_flags_validation_and_kind_extraction() {
+    let mut track = TrackBuffer::default();
+    let mut bad_team = point(1, 1, 0.);
+    bad_team.flags = 1 | (3 << 3);
+    assert_eq!(Err(Error::Invalid), track.append(&[bad_team]));
+    let mut bad_high = point(1, 1, 0.);
+    bad_high.flags = 1 | 0x20;
+    assert_eq!(Err(Error::Invalid), track.append(&[bad_high]));
+
+    let enemy = point(1, 10, 1.);
+    let self_a = TrackPoint {
+        flags: 1 | (1 << 3),
+        ..point(2, 10, 2.)
+    };
+    let self_b = TrackPoint {
+        flags: 1 | (1 << 3),
+        ..point(2, 20, 3.)
+    };
+    let mate_a = TrackPoint {
+        flags: 1 | (2 << 3),
+        ..point(3, 20, 4.)
+    };
+    let mate_b = TrackPoint {
+        flags: 1 | (2 << 3),
+        ..point(3, 30, 5.)
+    };
+    track
+        .append(&[enemy, self_a, self_b, mate_a, mate_b])
+        .unwrap();
+    assert!(track.seek(25));
+    assert_eq!(1, track.edges()[0].kind);
+    assert_eq!(0, track.markers()[0].kind);
+    assert_eq!(1, track.markers()[1].kind);
+    assert_eq!(2, track.markers()[2].kind);
+}
+
+#[test]
+fn sliding_window_tracks_edge_cutoffs() {
+    let mut track = TrackBuffer::default();
+    let self_a = TrackPoint {
+        flags: 1 | (1 << 3),
+        ..point(2, 10, 2.)
+    };
+    let self_b = TrackPoint {
+        flags: 1 | (1 << 3),
+        ..point(2, 20, 3.)
+    };
+    let mate_a = TrackPoint {
+        flags: 1 | (2 << 3),
+        ..point(3, 20, 4.)
+    };
+    let mate_b = TrackPoint {
+        flags: 1 | (2 << 3),
+        ..point(3, 30, 5.)
+    };
+    track.append(&[self_a, self_b, mate_a, mate_b]).unwrap();
+    assert!(track.seek(30));
+    assert_eq!(
+        (0, 2),
+        (track.edges_window(0).0, track.edges_window(0).1.len())
+    );
+    assert!(track.seek_window(40, 15));
+    let (start, win) = track.edges_window(15);
+    assert_eq!((1, 1, 2), (start, win.len(), win[0].kind));
+    assert!(track.seek_window(46, 15));
+    assert_eq!(
+        (2, 0),
+        (track.edges_window(15).0, track.edges_window(15).1.len())
+    );
+    assert!(!track.seek_window(47, 15));
+}

@@ -15,7 +15,14 @@ pub struct SceneCacheKey {
 }
 
 const GAP_US: u64 = 15_000_000;
+const SAMPLE: u32 = 1;
+const INTERPOLATED: u32 = 2;
 const BREAK: u32 = 4;
+const LOW_FLAG_MASK: u32 = SAMPLE | INTERPOLATED | BREAK;
+const TEAM_SHIFT: u32 = 3;
+const TEAM_BITS: u32 = 3;
+const TEAM_MAX: u32 = 2;
+const FLAG_MASK: u32 = LOW_FLAG_MASK | (TEAM_BITS << TEAM_SHIFT);
 
 #[repr(C)]
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
@@ -30,6 +37,10 @@ impl TrackPoint {
     fn connects(&self, previous: Self) -> bool {
         self.flags & BREAK == 0 && self.match_us.abs_diff(previous.match_us) <= GAP_US
     }
+
+    fn kind(self) -> u8 {
+        ((self.flags >> TEAM_SHIFT) & TEAM_BITS) as u8
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -37,6 +48,7 @@ pub struct Marker {
     pub id: u64,
     pub start: Point,
     pub position: Point,
+    pub kind: u8,
 }
 
 impl Marker {
@@ -61,6 +73,7 @@ impl Marker {
             id: a.anonymous_id,
             start: a.world,
             position,
+            kind: a.kind(),
         })
     }
 }
@@ -68,6 +81,7 @@ impl Marker {
 pub struct Edge {
     end: i64,
     pub points: [Point; 2],
+    pub kind: u8,
 }
 
 #[derive(Default)]
@@ -90,7 +104,8 @@ impl TrackBuffer {
                 .or_else(|| self.samples.get(&id)?.last().map(|s| s.match_us));
             if prev.is_some_and(|t| t >= sample.match_us)
                 || !sample.world.iter().all(|v| v.is_finite())
-                || sample.flags & !7 != 0
+                || sample.flags & !FLAG_MASK != 0
+                || u32::from(sample.kind()) > TEAM_MAX
             {
                 return Err(Error::Invalid);
             }
@@ -110,6 +125,7 @@ impl TrackBuffer {
                 self.history.push(Edge {
                     end: sample.match_us,
                     points: [prev.world, sample.world],
+                    kind: sample.kind(),
                 });
             }
             track.push(sample);
@@ -135,6 +151,18 @@ impl TrackBuffer {
         self.refresh()
     }
 
+    pub fn seek_window(&mut self, time: i64, window_us: i64) -> bool {
+        let before = self.window_bounds(window_us);
+        let changed = self.seek(time);
+        let after = self.window_bounds(window_us);
+        changed || before != after
+    }
+
+    fn window_bounds(&self, window_us: i64) -> (usize, usize) {
+        let (start, slice) = self.edges_window(window_us);
+        (start, slice.len())
+    }
+
     fn refresh(&mut self) -> bool {
         let visible = self.history.partition_point(|e| e.end <= self.time);
         let markers: Vec<_> = self
@@ -151,6 +179,16 @@ impl TrackBuffer {
     pub fn edges(&self) -> &[Edge] {
         &self.history[..self.visible]
     }
+
+    pub fn edges_window(&self, window_us: i64) -> (usize, &[Edge]) {
+        if window_us <= 0 {
+            return (0, self.edges());
+        }
+        let cutoff = self.time.saturating_sub(window_us);
+        let start = self.history[..self.visible].partition_point(|e| e.end < cutoff);
+        (start, &self.history[start..self.visible])
+    }
+
     pub fn markers(&self) -> &[Marker] {
         &self.markers
     }

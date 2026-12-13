@@ -33,6 +33,8 @@ const (
 	map3dMatchClockBadge       = "Match clock (not aligned)"
 	map3dMatchClockAlignedText = "Match clock"
 
+	map3dZonesLabel       = "Zones"
+	map3dFullTrailLabel   = "Full Trail"
 	map3dFollowLabel      = "Follow"
 	map3dFloorLabel       = "Floor"
 	map3dHideRoofsLabel   = "Hide Roofs"

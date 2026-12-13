@@ -1,0 +1,85 @@
+//go:build windows
+
+package desktop
+
+import (
+	"math"
+	"testing"
+	"time"
+
+	"github.com/LSHFGJ/KYBG/internal/map3d"
+	"github.com/LSHFGJ/KYBG/internal/pubgtelemetry"
+)
+
+func TestMap3DOverlayZonesAndLOS(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	zones := []pubgtelemetry.ZoneSnapshot{{At: now, SafetyZone: &pubgtelemetry.Circle{Center: pubgtelemetry.Location{X: 100, Y: 200}, Radius: 100}, PoisonGasWarning: &pubgtelemetry.Circle{Radius: 300}}, {At: now.Add(time.Second), SafetyZone: &pubgtelemetry.Circle{Center: pubgtelemetry.Location{X: 300, Y: 400}, Radius: 300}}}
+	preBlue, preSafe := sampleMap3DZones(zones, now.Add(-time.Second))
+	if preBlue != nil || preSafe != nil {
+		t.Fatalf("expected nil zones before first snapshot, got %v %v", preBlue, preSafe)
+	}
+	blue, safe := sampleMap3DZones(zones, now.Add(time.Second/2))
+	if blue.Center.X != 200 || blue.Radius != 200 || safe.Radius != 300 {
+		t.Fatal(blue, safe)
+	}
+	q := map3dLOSQuery{start: [3]float32{0, 0, 0}, finish: [3]float32{3, 4, 0}}
+	ray := computeMap3DLOSRay(q, map3d.Job{State: 1, Metres: 2.5}, nil)
+	if !ray.valid || !ray.blocked || ray.end != [3]float32{1.5, 2, 0} {
+		t.Fatal(ray)
+	}
+	q.finish = q.start
+	if got := computeMap3DLOSRay(q, map3d.Job{State: 1}, nil); got.end != q.start {
+		t.Fatal(got)
+	}
+}
+
+func TestNearestOtherSampleTeamPriority(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	selfPos := [3]float32{0, 0, 0}
+	mkTrack := func(x float64) []pubgtelemetry.Position {
+		return []pubgtelemetry.Position{{At: now, Alive: true, Location: pubgtelemetry.Location{X: x * 100}}}
+	}
+	r := pubgtelemetry.Replay{
+		Match:  pubgtelemetry.Match{Start: now, End: now.Add(time.Minute), Players: []pubgtelemetry.Player{{ID: "self"}, {ID: "mate"}, {ID: "enemy"}}},
+		Teams:  map[string]int{"self": 5, "mate": 5, "enemy": 9},
+		Tracks: map[string][]pubgtelemetry.Position{"self": mkTrack(0), "mate": mkTrack(10), "enemy": mkTrack(50)},
+	}
+	loaded := &map3dLoadedReplay{replay: &r, sampler: map3d.NewSampler(r), playerID: "self"}
+	if gotID, _, ok := nearestOtherSample(loaded, 0, selfPos); !ok || gotID != "enemy" {
+		t.Fatalf("expected enemy over teammate, got %q ok=%v", gotID, ok)
+	}
+	rOnlyMate := pubgtelemetry.Replay{
+		Match:  pubgtelemetry.Match{Start: now, End: now.Add(time.Minute), Players: []pubgtelemetry.Player{{ID: "self"}, {ID: "mate"}}},
+		Teams:  map[string]int{"self": 5, "mate": 5},
+		Tracks: map[string][]pubgtelemetry.Position{"self": mkTrack(0), "mate": mkTrack(10)},
+	}
+	loadedMate := &map3dLoadedReplay{replay: &rOnlyMate, sampler: map3d.NewSampler(rOnlyMate), playerID: "self"}
+	if gotID, _, ok := nearestOtherSample(loadedMate, 0, selfPos); !ok || gotID != "mate" {
+		t.Fatalf("expected fallback to teammate when no enemy, got %q ok=%v", gotID, ok)
+	}
+}
+
+func TestBuildMap3DOverlayGuardsInvalidCircles(t *testing.T) {
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	m := newMap3DState()
+	m.zonesEnabled = true
+	m.losEnabled = true
+	m.losRay = map3dLOSRay{valid: true, blocked: false, start: [3]float32{1, 2, 3}, end: [3]float32{4, 5, 6}}
+	m.loaded = &map3dLoadedReplay{
+		replay: &pubgtelemetry.Replay{
+			Match: pubgtelemetry.Match{Start: now},
+			Zones: []pubgtelemetry.ZoneSnapshot{{
+				At:               now,
+				SafetyZone:       &pubgtelemetry.Circle{Radius: 0},
+				PoisonGasWarning: &pubgtelemetry.Circle{Radius: math.NaN()},
+			}},
+		},
+	}
+	got := buildMap3DOverlay(&m, 0)
+	if got.Flags&map3d.OverlayBlueZone != 0 || got.Flags&map3d.OverlaySafeZone != 0 {
+		t.Fatalf("expected invalid circles omitted, got flags=0x%x", got.Flags)
+	}
+	if got.Flags&map3d.OverlayLOSClear == 0 {
+		t.Fatalf("expected LOS ray preserved when zone circles invalid, got flags=0x%x", got.Flags)
+	}
+}

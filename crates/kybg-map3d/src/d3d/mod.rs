@@ -1,6 +1,7 @@
 mod device;
 mod mesh;
 mod overlay;
+mod palette;
 mod shader;
 mod targets;
 
@@ -31,7 +32,7 @@ const ONE: DXGI_SAMPLE_DESC = DXGI_SAMPLE_DESC {
     Count: 1,
     Quality: 0,
 };
-type Uniform = [f32; 36];
+type Uniform = [f32; 44];
 
 fn required<T>(value: Option<T>) -> Win<T> {
     value.ok_or_else(|| E_FAIL.into())
@@ -136,7 +137,7 @@ impl Renderer for Native {
     fn draw(&mut self, frame: &Frame) -> Api<u64> {
         let bytes = Targets::bytes(frame.state.size)
             + Meshes::bytes(frame.world)
-            + Overlay::bytes(&frame.state.tracks)?
+            + Overlay::bytes(&frame.state.tracks, &frame.state.overlay)?
             + size_of::<Uniform>() as u64;
         if bytes > self.gpu.cap {
             return Err(KYBG_BUDGET);

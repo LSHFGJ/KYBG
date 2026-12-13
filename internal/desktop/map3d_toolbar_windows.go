@@ -16,6 +16,7 @@ func (a *app) map3dToolbar(c *ui.Context) {
 	ui.Row(c).FillWidth().Wrap().AlignItems(ui.Center).Gap(reviewGap).Children(func() {
 		a.map3dAlignedPlaybackButton(c, m)
 		a.map3dCameraToggles(c, m)
+		a.map3dOverlayToggles(c, m)
 		a.map3dFloorControl(c, m)
 		a.map3dResetControl(c, m)
 		a.map3dLOSControls(c, m)
@@ -86,6 +87,8 @@ func (a *app) map3dFloorControl(c *ui.Context, m *map3dState) {
 	sunbeam.Select(c, &m.floorSelect, &m.camera.floorLabel, map3dFloorOptions).
 		Width(map3dFloorSelectWidth).Label(map3dFloorLabel)
 	if m.camera.floorLabel != prev {
+		m.floorProbe.hasResult = false
+		m.floorProbe.at = time.Time{}
 		m.camera.bump()
 		a.window.Invalidate()
 	}
@@ -105,6 +108,7 @@ func (a *app) map3dLOSControls(c *ui.Context, m *map3dState) {
 		m.losGen = 0
 		if !los {
 			m.losText = ""
+			m.losRay = map3dLOSRay{}
 		}
 		a.window.Invalidate()
 	}
@@ -130,7 +134,7 @@ func (a *app) map3dStatusBadgeText() string {
 	case m.worldLoading:
 		return prefix + "Loading tiles"
 	case m.world != nil:
-		return prefix + "3D ready"
+		return prefix + map3dReadyText(m.camera)
 	case m.worldErr != "":
 		return prefix + "Pack unavailable"
 	default:

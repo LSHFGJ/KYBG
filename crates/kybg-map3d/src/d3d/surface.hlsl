@@ -4,6 +4,8 @@ cbuffer Camera : register(b0) {
     float2 size;
     float creaseStrength;
     float aoStrength;
+    float4 skyTop;
+    float4 skyHorizon;
 };
 
 Texture2D<float> depthTex : register(t0);
@@ -123,7 +125,11 @@ float crease(int2 p, Guide g) {
 
 float4 shadePS(float4 pos : SV_Position) : SV_Target {
     int2 p = int2(pos.xy);
-    if (depthTex[p] >= 1.0) return float4(0.13, 0.16, 0.19, 1);
+    if (depthTex[p] >= 1.0) {
+        float v = saturate(pos.y / max(1.0, size.y));
+        float3 sky = lerp(skyTop.rgb, skyHorizon.rgb, pow(v, 0.75));
+        return float4(max(0.0, 1.055 * pow(max(saturate(sky), 1e-6), 1.0 / 2.4) - 0.055), 1);
+    }
     Guide g;
     g.position = reconstruct(p);
     g.normal = normalAt(p);
@@ -131,8 +137,13 @@ float4 shadePS(float4 pos : SV_Position) : SV_Target {
     float ao = aoStrength > 0 ? bilateral(p, g) : 1;
     float edge = creaseStrength > 0 ? crease(p, g) * creaseStrength : 0;
     float3 light = normalize(float3(-0.38, 0.57, 0.73));
-    float direct = 0.38 * saturate(dot(g.normal, light));
-    float3 rgb = albedo[p].rgb * (0.62 * ao + direct);
-    rgb = lerp(rgb, float3(0.055, 0.085, 0.11), edge);
-    return float4(1.055 * pow(saturate(rgb), 1.0 / 2.4) - 0.055, 1);
+    float direct = 0.44 * saturate(dot(g.normal, light));
+    float hemi = 0.5 + 0.5 * g.normal.y;
+    float3 ambient = lerp(float3(0.42, 0.44, 0.48), float3(0.58, 0.64, 0.74), hemi) * ao;
+    float3 sun = float3(1.04, 0.98, 0.89) * direct;
+    float3 rgb = albedo[p].rgb * (ambient + sun);
+    rgb = lerp(rgb, float3(0.035, 0.050, 0.068), edge);
+    float fog = smoothstep(750.0, 2600.0, length(g.position)) * 0.72;
+    rgb = lerp(rgb, skyHorizon.rgb, fog);
+    return float4(max(0.0, 1.055 * pow(max(saturate(rgb), 1e-6), 1.0 / 2.4) - 0.055), 1);
 }

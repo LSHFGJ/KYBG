@@ -127,12 +127,23 @@ impl Targets {
     }
 
     pub fn shade(&self, gpu: &Device, camera: &KybgCamera) -> Api<()> {
-        let mut values = [0.; 36];
+        let biome = palette::biome_for_effects(camera.effects);
+        let mut values = [0.; 44];
         values[..16].copy_from_slice(&camera.projection);
         values[16..32].copy_from_slice(&inverse(camera.projection)?);
         values[32..34].copy_from_slice(&self.size.map(|n| n as f32));
-        values[34] = if camera.effects & 1 != 0 { 0.65 } else { 0. };
-        values[35] = if camera.effects & 2 != 0 { 2.5 } else { 0. };
+        values[34] = if camera.effects & KYBG_EFFECT_CREASE != 0 {
+            0.65
+        } else {
+            0.
+        };
+        values[35] = if camera.effects & KYBG_EFFECT_SSAO != 0 {
+            2.5
+        } else {
+            0.
+        };
+        values[36..39].copy_from_slice(&biome.sky_top);
+        values[40..43].copy_from_slice(&biome.sky_horizon);
         gpu.uniform(&values);
         let ctx = &gpu.ctx;
         let inputs = [

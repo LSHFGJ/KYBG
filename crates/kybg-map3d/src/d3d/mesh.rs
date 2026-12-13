@@ -1,29 +1,22 @@
 use super::*;
+use crate::state::{batch_visible, theme_id};
 use map3d_core::{Cell, Point, Tile, World};
 use std::collections::BTreeMap;
 
-const PALETTE: [[f32; 4]; 12] = [
-    [0.54, 0.58, 0.53, 0.],
-    [0.85, 0.84, 0.80, 1.],
-    [0.78, 0.78, 0.76, 1.],
-    [0.65, 0.67, 0.70, 1.],
-    [0.73, 0.69, 0.61, 1.],
-    [0.80, 0.76, 0.66, 1.],
-    [0.62, 0.64, 0.55, 0.],
-    [0.46, 0.47, 0.46, 0.],
-    [0.69, 0.63, 0.54, 1.],
-    [0.52, 0.58, 0.59, 0.],
-    [0.53, 0.61, 0.52, 0.],
-    [0.56, 0.62, 0.54, 0.],
-];
-
 pub fn draw_constants(camera: &KybgCamera, origin: Point) -> Uniform {
-    let mut data = [0.; 36];
+    let mut data = [0.; 44];
     data[..16].copy_from_slice(&camera.projection);
     data[16..28].copy_from_slice(&camera.rotation);
     for i in 0..3 {
         data[28 + i] = (f64::from(origin[i]) - camera.eye_world[i]) as f32;
     }
+    data[31] = origin[1];
+    let theme = theme_id(camera.effects);
+    let biome = palette::biome(theme);
+    data[36..39].copy_from_slice(&biome.low);
+    data[39] = biome.has_sea;
+    data[40..43].copy_from_slice(&biome.high);
+    data[43] = theme as f32;
     data
 }
 
@@ -98,18 +91,23 @@ impl Mesh {
     fn draw(&self, gpu: &Device, scene: (&Tile, &KybgCamera)) {
         let (tile, camera) = scene;
         let mut data = draw_constants(camera, tile.origin());
+        let biome = palette::biome_for_effects(camera.effects);
         unsafe {
             gpu.ctx
                 .IASetIndexBuffer(&self.indices, DXGI_FORMAT_R32_UINT, 0);
             gpu.ctx.VSSetShaderResources(0, Some(&self.inputs));
         }
         for batch in tile.batches() {
-            if camera.visible_roles & (1 << batch.role) == 0
-                || (camera.visible_floor != KYBG_FLOOR_ANY && batch.floor != camera.visible_floor)
-            {
+            if !batch_visible(camera, batch.role, batch.floor) {
                 continue;
             }
-            data[32..].copy_from_slice(&PALETTE[batch.role as usize]);
+            let rgb = if batch.role == 0 {
+                biome.slope
+            } else {
+                biome.roles[batch.role as usize]
+            };
+            data[32..35].copy_from_slice(&rgb);
+            data[35] = f32::from(batch.role);
             gpu.uniform(&data);
             let range = &batch.triangles;
             unsafe {
