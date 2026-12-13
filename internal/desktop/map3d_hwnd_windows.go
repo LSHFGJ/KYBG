@@ -20,11 +20,12 @@ const (
 	winWSChild        = 0x40000000
 	winWSClipSiblings = 0x04000000
 
-	winSWHide   = 0
-	winSWShowNA = 8
+	winSWHide = 0
 
-	winSWPNoZOrder   = 0x0004
+	winSWPNoSize     = 0x0001
+	winSWPNoMove     = 0x0002
 	winSWPNoActivate = 0x0010
+	winSWPShowWindow = 0x0040
 
 	winIDCArrow = 32512
 
@@ -175,7 +176,7 @@ func (h *map3dHWNDHost) setBounds(rect map3dPixelRect) bool {
 	_, _, _ = procMap3DSetWindowPos.Call(
 		h.hwnd, 0,
 		uintptr(rect.x), uintptr(rect.y), uintptr(rect.w), uintptr(rect.h),
-		winSWPNoZOrder|winSWPNoActivate,
+		winSWPNoActivate,
 	)
 	return sizeChanged
 }
@@ -184,7 +185,10 @@ func (h *map3dHWNDHost) show() {
 	if h.hwnd == 0 || h.visible {
 		return
 	}
-	_, _, _ = procMap3DShowWindow.Call(h.hwnd, winSWShowNA)
+	_, _, _ = procMap3DSetWindowPos.Call(
+		h.hwnd, 0, 0, 0, 0, 0,
+		winSWPNoMove|winSWPNoSize|winSWPNoActivate|winSWPShowWindow,
+	)
 	h.visible = true
 }
 
