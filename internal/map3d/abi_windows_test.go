@@ -55,3 +55,13 @@ func TestNativeSignedResult(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestNativeProcNames(t *testing.T) {
+	procs := []*windows.LazyProc{tileOpen, tileCast, tileName, tileClose, worldOpen, worldLoad, worldEvict, worldNeighborhood, worldStats, worldQuery, worldClear, worldClose, viewCreate, viewBind, viewResize, viewCamera, viewAppend, viewSeek, viewPresent, viewDestroy, viewSetOverlay}
+	names := []string{"kybg_map3d_v1_open", "kybg_map3d_v1_cast", "kybg_map3d_v1_name", "kybg_map3d_v1_close", "kybg_map3d_v1_world_open", "kybg_map3d_v1_load_tile", "kybg_map3d_v1_evict", "kybg_map3d_v1_neighborhood", "kybg_map3d_v1_world_stats", "kybg_map3d_v1_query_ray_world", "kybg_map3d_v1_world_clear", "kybg_map3d_v1_world_close", "kybg_view_v1_create", "kybg_view_v1_bind_world", "kybg_view_v1_resize", "kybg_view_v1_camera", "kybg_view_v1_append", "kybg_view_v1_seek", "kybg_view_v1_present_if_dirty", "kybg_view_v1_destroy", "kybg_view_v1_set_overlay"}
+	for i, proc := range procs {
+		if proc == nil || proc.Name != names[i] {
+			t.Fatalf("proc %d: %v", i, proc)
+		}
+	}
+}

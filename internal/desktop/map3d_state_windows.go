@@ -49,23 +49,28 @@ type map3dState struct {
 	world        *map3d.World
 	packProbe    map3dPackProbe
 
-	nbInFlight bool
-	nbHasCell  bool
-	nbLastCell map3d.Cell
-	nbWorldGen uint64
+	nbInFlight  bool
+	nbHasCell   bool
+	nbLastCell  map3d.Cell
+	nbLastWidth uint32
+	nbWorldGen  uint64
 
-	losEnabled  bool
-	losInFlight bool
-	losText     string
-	losGen      uint64
-	losLastTime time.Duration
-	losTargetID string
-	losRoles    uint16
-	losFloor    int16
+	zonesEnabled bool
+	fullTrail    bool
+	losRay       map3dLOSRay
+	floorProbe   map3dFloorProbe
+	losEnabled   bool
+	losInFlight  bool
+	losText      string
+	losGen       uint64
+	losLastTime  time.Duration
+	losTargetID  string
+	losRoles     uint16
+	losFloor     int16
 }
 
 func newMap3DState() map3dState {
-	return map3dState{camera: newMap3DCameraState()}
+	return map3dState{camera: newMap3DCameraState(), zonesEnabled: true}
 }
 
 func (m *map3dState) cancelReplay() {
@@ -91,7 +96,11 @@ func (m *map3dState) closeWorld() {
 	m.worldLoading = false
 	m.nbInFlight = false
 	m.nbHasCell = false
+	m.nbLastWidth = 0
 	m.losInFlight = false
+	m.losRay = map3dLOSRay{}
+	m.floorProbe = map3dFloorProbe{}
+	m.camera.autoFloor = map3d.FloorAny
 }
 
 func (m *map3dState) resetViewForReload() {

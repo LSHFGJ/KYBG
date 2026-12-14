@@ -94,3 +94,20 @@ fn view_abi() {
         generation = 32
     );
 }
+
+#[test]
+fn overlay_abi() {
+    layout!(
+        KybgOverlay,
+        72,
+        bytes = 0,
+        flags = 4,
+        trail_window_us = 8,
+        blue_zone = 16,
+        safe_zone = 32,
+        los_start = 48,
+        los_end = 60
+    );
+    assert_eq!(i16::MIN, KYBG_FLOOR_UNLEVELLED);
+    assert_eq!(0x0F00, KYBG_THEME_MASK);
+}

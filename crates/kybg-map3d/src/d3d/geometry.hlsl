@@ -3,12 +3,18 @@ cbuffer Draw : register(b0) {
     float4 rotation[3];
     float4 translation;
     float4 material;
+    float4 biomeLow;
+    float4 biomeHigh;
+    float4 seaParams;
+    float4 basemapUV;
 };
 
 Buffer<uint4> packedPosition : register(t0);
 Buffer<float4> pages : register(t1);
 Buffer<uint> packedNormal : register(t2);
 Buffer<float4> trail : register(t3);
+Texture2D<float4> basemapTex : register(t4);
+SamplerState basemapSamp : register(s0);
 
 float3 rotate(float3 p) {
     return rotation[0].xyz * p.x + rotation[1].xyz * p.y + rotation[2].xyz * p.z;
@@ -24,20 +30,49 @@ float3 oct16(uint code) {
     return normalize(float3(xy, z));
 }
 
+float hash12(float2 p) {
+    float3 p3 = frac(float3(p.xyx) * 0.1031);
+    p3 += dot(p3, p3.yzx + 33.33);
+    return frac((p3.x + p3.y) * p3.z);
+}
+
+float vnoise(float2 p) {
+    float2 i = floor(p);
+    float2 f = frac(p);
+    float2 u = f * f * (3.0 - 2.0 * f);
+    return lerp(
+        lerp(hash12(i), hash12(i + float2(1, 0)), u.x),
+        lerp(hash12(i + float2(0, 1)), hash12(i + float2(1, 1)), u.x),
+        u.y
+    );
+}
+
+float detailGrain(float2 worldXZ, float pixM, float scaleM) {
+    float n0 = vnoise(worldXZ * scaleM) - 0.5;
+    float n1 = vnoise(worldXZ * (scaleM * 3.1) + 17.3) - 0.5;
+    float fade = saturate(1.0 - pixM * scaleM * 1.4);
+    return (n0 * 0.65 + n1 * 0.35) * fade;
+}
+
 struct Vertex {
     float4 clip : SV_Position;
     float3 view : TEXCOORD0;
     float3 normal : TEXCOORD1;
+    float4 worldPos : TEXCOORD2;
+    float2 uv : TEXCOORD3;
 };
 
 Vertex meshVS(uint id : SV_VertexID) {
     uint4 q = packedPosition[id];
     // XYZ is millimetres within a 64 m page. Pinned vertices have zero offsets.
     float3 p = pages[q.w].xyz + float3(q.xyz) / 1000.0;
+    float3 worldN = oct16(packedNormal[id]);
     Vertex v;
     v.view = rotate(p + translation.xyz);
     v.clip = mul(projection, float4(v.view, 1));
-    v.normal = rotate(oct16(packedNormal[id]));
+    v.normal = rotate(worldN);
+    v.worldPos = float4(p.x + seaParams.y, p.y + translation.w, p.z + seaParams.z, worldN.y);
+    v.uv = p.xz * basemapUV.zw + basemapUV.xy;
     return v;
 }
 
@@ -46,43 +81,130 @@ struct Surface {
     float4 albedo : SV_Target1;
 };
 
+float3 terrainColor(float4 worldPos, float2 uv, float fw, float pixM) {
+    float worldY = worldPos.y;
+    bool hasSea = biomeLow.w > 0.5;
+    float relY = hasSea ? (worldY - seaParams.x) : worldY;
+    if (hasSea && relY <= 0.0) {
+        float depth = saturate(-relY * 0.08);
+        return lerp(float3(0.052, 0.210, 0.285), float3(0.017, 0.072, 0.135), depth);
+    }
+    float cliff = smoothstep(0.22, 0.55, 1.0 - saturate(worldPos.w));
+    float strata = 0.88 + 0.24 * vnoise(float2((worldPos.x + worldPos.z) * 0.08, worldY * 0.55));
+    float grain = detailGrain(worldPos.xz, pixM, 0.75) * 0.18 + detailGrain(worldPos.xz, pixM, 2.4) * 0.10;
+    float d50 = abs(frac(worldY * 0.02 - 0.5) - 0.5) / (fw * 0.02);
+    float c50 = (1.0 - smoothstep(0.0, 1.50, d50)) * saturate(1.0 - fw * 0.04);
+
+    if (seaParams.w > 0.5) {
+        float3 sat = basemapTex.Sample(basemapSamp, uv).rgb;
+        float3 color = pow(max(sat, 1e-5), 0.78) * 1.28;
+        color = lerp(color, material.rgb * strata, cliff * 0.65);
+        color *= 1.0 + grain * (1.0 - 0.45 * cliff);
+        color = lerp(color, color * 0.58, c50 * 0.14);
+        return color;
+    }
+
+    float elev = smoothstep(2.0, 140.0, relY);
+    float patchVar = (vnoise(worldPos.xz * 0.035) - 0.5) * 0.14;
+    float3 color = lerp(biomeLow.rgb, biomeHigh.rgb, elev) * (1.0 + patchVar);
+    color = lerp(color, material.rgb * strata, cliff);
+    float d10 = abs(frac(worldY * 0.1 - 0.5) - 0.5) / (fw * 0.1);
+    float c10 = (1.0 - smoothstep(0.0, 1.35, d10)) * saturate(1.0 - fw * 0.18);
+    float contour = max(c10 * 0.14, c50 * 0.28);
+    color = lerp(color, color * 0.52, contour);
+    if (hasSea && relY < 2.0) {
+        float shore = 1.0 - smoothstep(0.0, 2.0, relY);
+        float3 sand = (biomeHigh.w > 2.5 && biomeHigh.w < 3.5)
+            ? float3(0.32, 0.34, 0.36)
+            : float3(0.36, 0.31, 0.21);
+        color = lerp(color, sand, shore * 0.85);
+    }
+    return color * (1.0 + grain);
+}
+
 Surface meshPS(Vertex v) {
     float3 face = cross(ddx(v.view), ddy(v.view));
-    float3 n = material.w > 0.5 ? face : v.normal;
+    float fw = max(fwidth(v.worldPos.y), 1e-4);
+    float pixM = max(length(fwidth(v.worldPos.xz)), 1e-4);
+    uint role = (uint)(material.w + 0.5);
+    bool materialFlat = (role != 0 && role != 7 && role != 9);
+    float3 n = materialFlat ? face : v.normal;
     n *= rsqrt(max(1e-20, dot(n, n)));
     float3 eye = projection[3][3] == 1.0 ? float3(0, 0, 1) : -v.view;
     if (dot(n, eye) < 0.0) n = -n;
+    float3 color = material.rgb;
+    if (role == 0) {
+        color = terrainColor(v.worldPos, v.uv, fw, pixM);
+    } else if (role <= 10) {
+        float sg = detailGrain(v.worldPos.xz + v.worldPos.y * 0.73, pixM, 1.6);
+        color *= 1.0 + sg * 0.08;
+    }
     Surface s;
     s.normal = float4(0.5 + 0.5 * n, 1);
-    s.albedo = float4(material.rgb, 1);
+    s.albedo = float4(color, 1);
     return s;
 }
 
-float4 lineVS(uint id : SV_VertexID) : SV_Position {
-    float3 pos = rotate(trail[id].xyz + translation.xyz);
-    return mul(projection, float4(pos, 1));
+struct LineVertex {
+    float4 clip : SV_Position;
+    float kind : TEXCOORD0;
+};
+
+LineVertex lineVS(uint id : SV_VertexID) {
+    float4 pt = trail[id];
+    float3 pos = rotate(pt.xyz + translation.xyz);
+    LineVertex v;
+    v.clip = mul(projection, float4(pos, 1));
+    v.kind = pt.w;
+    return v;
 }
 
 struct Dot {
     float4 clip : SV_Position;
     float2 uv : TEXCOORD0;
+    float kind : TEXCOORD1;
 };
 
 Dot markerVS(uint id : SV_VertexID) {
+    float4 pt = trail[(id / 3) * 2 + 1];
+    float3 pos = rotate(pt.xyz + translation.xyz);
     Dot d;
-    d.clip = lineVS((id / 3) * 2 + 1);
+    d.clip = mul(projection, float4(pos, 1));
+    d.kind = pt.w;
     uint k = id % 3;
     d.uv = float2(k == 1 ? 3 : -1, k == 2 ? 3 : -1);
-    d.clip.xy += d.uv * material.xy * d.clip.w;
+    float scale = (abs(d.kind - 1.0) < 0.25) ? 1.35 : 1.0;
+    d.clip.xy += d.uv * (material.xy * scale) * d.clip.w;
     return d;
 }
 
 float4 markerPS(Dot d) : SV_Target {
     float r = dot(d.uv, d.uv);
-    clip(1 - r);
-    return r > 0.55 ? float4(0.08, 0.12, 0.15, 1) : float4(1, 0.78, 0.18, 1);
+    clip(1.0 - r);
+    uint kind = (uint)(d.kind + 0.5);
+    if (kind == 1) {
+        if (r > 0.84) return float4(0.04, 0.10, 0.14, 1);
+        return r > 0.48 ? float4(0.10, 0.86, 1.00, 1) : float4(0.96, 0.99, 1.00, 1);
+    }
+    if (kind == 2) {
+        return r > 0.58 ? float4(0.05, 0.12, 0.09, 1) : float4(0.18, 0.86, 0.54, 1);
+    }
+    if (kind == 5) {
+        return r > 0.55 ? float4(0.04, 0.12, 0.08, 1) : float4(0.16, 0.92, 0.48, 1);
+    }
+    if (kind == 6) {
+        return r > 0.55 ? float4(0.14, 0.04, 0.05, 1) : float4(0.95, 0.18, 0.22, 1);
+    }
+    return r > 0.58 ? float4(0.14, 0.06, 0.06, 1) : float4(0.96, 0.34, 0.28, 1);
 }
 
-float4 linePS() : SV_Target {
-    return float4(1, 0.57, 0.08, 1);
+float4 linePS(LineVertex v) : SV_Target {
+    uint kind = (uint)(v.kind + 0.5);
+    if (kind == 1) return float4(0.15, 0.88, 1.00, 1);
+    if (kind == 2) return float4(0.18, 0.84, 0.54, 1);
+    if (kind == 3) return float4(0.14, 0.54, 1.00, 1);
+    if (kind == 4) return float4(0.95, 0.97, 1.00, 1);
+    if (kind == 5) return float4(0.16, 0.92, 0.48, 1);
+    if (kind == 6) return float4(0.95, 0.18, 0.22, 1);
+    return float4(0.76, 0.34, 0.30, 1);
 }

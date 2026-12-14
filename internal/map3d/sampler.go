@@ -38,6 +38,7 @@ type keyframe struct {
 // Sampler is an immutable match-relative index at the view's microsecond resolution.
 type Sampler struct {
 	tracks map[string][]keyframe
+	teams  map[string]int
 }
 
 type transition struct {
@@ -68,7 +69,7 @@ func transitions(r pubgtelemetry.Replay) map[string][]transition {
 // NewSampler consumes the ordered tracks from ParseReplay. Only observations
 // within the match window are eligible. IDs are local to this replay.
 func NewSampler(r pubgtelemetry.Replay) *Sampler {
-	s := &Sampler{tracks: make(map[string][]keyframe, len(r.Tracks))}
+	s := &Sampler{tracks: make(map[string][]keyframe, len(r.Tracks)), teams: maps.Clone(r.Teams)}
 	changes := transitions(r)
 	for i, id := range slices.Sorted(maps.Keys(r.Tracks)) {
 		b := trackBuilder{id: uint64(i + 1), changes: changes[id], split: true}
@@ -205,14 +206,26 @@ func movement(a, b [3]float32) [2]float32 {
 // TrackPoints returns a chronological copy suitable for View.Append. A break
 // marks the first point of every segment, including each player's first point.
 func (s *Sampler) TrackPoints() []TrackPoint {
+	return s.TrackPointsFor("")
+}
+
+func (s *Sampler) TrackPointsFor(selfID string) []TrackPoint {
 	n := 0
 	for _, track := range s.tracks {
 		n += len(track)
 	}
 	points := make([]TrackPoint, 0, n)
-	for _, track := range s.tracks {
+	for id, track := range s.tracks {
+		flags := uint32(TrackTeamEnemy)
+		if selfID != "" && id == selfID {
+			flags = TrackTeamSelf
+		} else if s.teams[selfID] > 0 && s.teams[id] == s.teams[selfID] {
+			flags = TrackTeamMate
+		}
 		for _, frame := range track {
-			points = append(points, frame.TrackPoint)
+			point := frame.TrackPoint
+			point.Flags |= flags
+			points = append(points, point)
 		}
 	}
 	slices.SortFunc(points, func(a, b TrackPoint) int {

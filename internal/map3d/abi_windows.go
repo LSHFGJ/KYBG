@@ -25,14 +25,15 @@ var (
 	worldClear        = dll.NewProc("kybg_map3d_v1_world_clear")
 	worldClose        = dll.NewProc("kybg_map3d_v1_world_close")
 
-	viewCreate  = dll.NewProc("kybg_view_v1_create")
-	viewBind    = dll.NewProc("kybg_view_v1_bind_world")
-	viewResize  = dll.NewProc("kybg_view_v1_resize")
-	viewCamera  = dll.NewProc("kybg_view_v1_camera")
-	viewAppend  = dll.NewProc("kybg_view_v1_append")
-	viewSeek    = dll.NewProc("kybg_view_v1_seek")
-	viewPresent = dll.NewProc("kybg_view_v1_present_if_dirty")
-	viewDestroy = dll.NewProc("kybg_view_v1_destroy")
+	viewCreate     = dll.NewProc("kybg_view_v1_create")
+	viewBind       = dll.NewProc("kybg_view_v1_bind_world")
+	viewResize     = dll.NewProc("kybg_view_v1_resize")
+	viewCamera     = dll.NewProc("kybg_view_v1_camera")
+	viewAppend     = dll.NewProc("kybg_view_v1_append")
+	viewSeek       = dll.NewProc("kybg_view_v1_seek")
+	viewPresent    = dll.NewProc("kybg_view_v1_present_if_dirty")
+	viewSetOverlay = dll.NewProc("kybg_view_v1_set_overlay")
+	viewDestroy    = dll.NewProc("kybg_view_v1_destroy")
 )
 
 const maxJobs = 65536

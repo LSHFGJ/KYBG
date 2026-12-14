@@ -63,6 +63,10 @@ fn invalid_arguments_and_corrupt_packets() {
             kybg_map3d_v1_world_open(ptr::null(), ptr::null_mut())
         );
         assert_eq!(KYBG_INVALID, kybg_view_v1_resize(ptr::null_mut(), 1, 1));
+        assert_eq!(
+            KYBG_INVALID,
+            kybg_view_v1_set_overlay(ptr::null_mut(), ptr::null())
+        );
         kybg_map3d_v1_close(tile);
         kybg_map3d_v1_world_close(ptr::null_mut());
         kybg_view_v1_destroy(ptr::null_mut());

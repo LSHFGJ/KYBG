@@ -154,3 +154,44 @@ func TestMap3DWorldRetryGuard(t *testing.T) {
 		t.Fatal("closeWorld must clear worldSlug/worldDir so saving config re-probes")
 	}
 }
+
+func TestMap3DNeighborhoodWidthHysteresisAndMaxDistance(t *testing.T) {
+	if map3dMaxDistance != 8500 {
+		t.Fatalf("max distance: want 8500, got %v", map3dMaxDistance)
+	}
+	cases := []struct {
+		distance float64
+		current  uint32
+		want     uint32
+	}{
+		{220, 0, 5},
+		{600, 5, 5},
+		{650, 5, 7},
+		{520, 7, 7},
+		{450, 7, 5},
+		{1500, 7, 7},
+		{1700, 7, 7},
+		{1900, 7, 5},
+		{1700, 5, 5},
+		{3500, 5, 5},
+	}
+	for _, tc := range cases {
+		if got := map3dNeighborhoodWidth(tc.distance, tc.current); got != tc.want {
+			t.Errorf("width(dist=%v, cur=%d): want %d, got %d", tc.distance, tc.current, tc.want, got)
+		}
+	}
+}
+
+func TestMap3DBasemapEffectsMask(t *testing.T) {
+	state := newMap3DCameraState()
+	if !state.basemap {
+		t.Fatal("basemap should default to enabled")
+	}
+	if state.effectsMask()&map3d.EffectBasemap == 0 {
+		t.Fatal("default effectsMask must include EffectBasemap")
+	}
+	state.basemap = false
+	if state.effectsMask()&map3d.EffectBasemap != 0 {
+		t.Fatal("disabling basemap must clear EffectBasemap")
+	}
+}

@@ -37,6 +37,22 @@ impl Fixture {
     fn open(&self, budget: usize) -> World {
         World::open(Source::new(&self.0, "island", "packed"), budget).unwrap()
     }
+
+    fn named(map: &str) -> Self {
+        let name = format!(
+            ".map-test-{map}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        );
+        let fixture = Self(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(name));
+        let folder = fixture.0.join(format!("packed/{map}"));
+        fs::create_dir_all(&folder).unwrap();
+        let origin = [0., 0., 0.];
+        fs::write(folder.join("0_0.ktile"), packet(&wall(origin, 1), 1)).unwrap();
+        let rows = json!({"tiles": [{"name": format!("{map}/0_0.ktile"), "origin": origin, "bounds": [2,0,0,2,4,4]}]});
+        fs::write(fixture.0.join("packing.json"), rows.to_string()).unwrap();
+        fixture
+    }
 }
 
 impl Drop for Fixture {
@@ -107,6 +123,46 @@ fn budget_pins_nearest_and_evicts_least_recent() {
 }
 
 #[test]
+fn neighborhood_supports_wider_streaming_windows() {
+    let fixture = Fixture::new();
+    let mut world = fixture.open(1 << 20);
+    assert_eq!(Err(Error::Invalid), world.neighborhood([0.; 2], 4));
+    assert_eq!(Err(Error::Invalid), world.neighborhood([0.; 2], 11));
+    assert_eq!(5, world.neighborhood([384., 1.], 7).unwrap().candidates);
+    assert_eq!(5, world.neighborhood([384., 1.], 9).unwrap().candidates);
+}
+
+#[test]
+fn optional_overview_and_sea_levels() {
+    let fixture = Fixture::new();
+    let without = fixture.open(1 << 20);
+    assert!(without.overview().is_none());
+
+    let origin = [0., 0., 0.];
+    fs::write(
+        fixture.0.join("packed/island/overview.ktile"),
+        packet(&wall(origin, 1), 1),
+    )
+    .unwrap();
+    let mut with_overview = fixture.open(1 << 20);
+    assert_eq!(Some(origin), with_overview.overview().map(|t| t.origin()));
+    assert_eq!(0, with_overview.stats().bytes);
+    with_overview.clear();
+    assert!(with_overview.overview().is_some());
+
+    for (slug, want) in [
+        ("erangel", Some(-2.2)),
+        ("miramar", Some(-15.0)),
+        ("paramo", None),
+        ("haven", Some(0.0)),
+    ] {
+        let map_fix = Fixture::named(slug);
+        let world = World::open(Source::new(&map_fix.0, slug, "packed"), 1 << 20).unwrap();
+        assert_eq!(want, world.sea_level(), "{slug}");
+    }
+}
+
+#[test]
 fn paths_cannot_escape_the_map() {
     let fixture = Fixture::new();
     for (name, variant) in [("../island", "packed"), ("island", ".."), ("a\\b", "exact")] {
@@ -117,4 +173,41 @@ fn paths_cannot_escape_the_map() {
     fs::write(fixture.0.join("packing.json"), rows.to_string()).unwrap();
     let source = Source::new(&fixture.0, "island", "packed");
     assert_eq!(Some(Error::Format), World::open(source, 0).err());
+}
+
+#[test]
+fn optional_basemap_loads_without_touching_budget() {
+    use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+
+    let fixture = Fixture::new();
+    assert!(fixture.open(1 << 20).basemap().is_none());
+
+    let raw = vec![0x3Cu8; 32 + 8 + 8 + 8];
+    let zstd = compress_to_vec(raw.as_slice(), CompressionLevel::Fastest);
+    let mut kbm = b"KBM1\x01\x00\x01\x00".to_vec();
+    for w in [8u32, 8] {
+        kbm.extend(w.to_le_bytes());
+    }
+    for s in [4u16, 2] {
+        kbm.extend(s.to_le_bytes());
+    }
+    for w in [raw.len() as u32, zstd.len() as u32, crc32fast::hash(&raw)] {
+        kbm.extend(w.to_le_bytes());
+    }
+    for f in [0f32, 0., 8160., 8160.] {
+        kbm.extend(f.to_le_bytes());
+    }
+    kbm.extend(0u32.to_le_bytes());
+    kbm.extend(zstd);
+
+    fs::create_dir_all(fixture.0.join("basemaps")).unwrap();
+    fs::write(fixture.0.join("basemaps/island.kbm"), kbm).unwrap();
+
+    let mut world = fixture.open(1 << 20);
+    let bm = world.basemap().expect("basemap loaded");
+    assert_eq!((8, 8, 4), (bm.width(), bm.height(), bm.mip_levels()));
+    assert_eq!([0., 0., 8160., 8160.], bm.bounds());
+    assert_eq!(0, world.stats().bytes);
+    world.clear();
+    assert!(world.basemap().is_some());
 }

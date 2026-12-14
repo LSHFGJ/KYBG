@@ -18,22 +18,23 @@ const (
 // can overhang the grid or extend past the last clipped cell.
 type Map struct {
 	Slug                     string
+	Theme                    uint32
 	West, North, East, South float64
 }
 
 type Cell struct{ X, Z int32 }
 
 var telemetryMaps = map[string]Map{
-	"baltic_main":     {"erangel", 0, 0, 8160, 8160},
-	"desert_main":     {"miramar", 0, 0, 8160, 8160},
-	"tiger_main":      {"taego", 0, 0, 8160, 8160},
-	"dihorotok_main":  {"vikendi", 0, 0, 8160, 8160},
-	"savage_main":     {"sanhok", 0, 0, 4080, 4080},
-	"chimera_main":    {"paramo", 0, 0, 3060, 3060},
-	"summerland_main": {"karakin", 0, 0, 2040, 2040},
-	"heaven_main":     {"haven", -55, -55, 1075, 1075},
-	"kiki_main":       {"deston", 0, 0, 8160, 8160},
-	"neon_main":       {"rondo", 0, 0, 8160, 8160},
+	"baltic_main":     {"erangel", ThemeTemperate, 0, 0, 8160, 8160},
+	"desert_main":     {"miramar", ThemeDesert, 0, 0, 8160, 8160},
+	"tiger_main":      {"taego", ThemeTemperate, 0, 0, 8160, 8160},
+	"dihorotok_main":  {"vikendi", ThemeSnow, 0, 0, 8160, 8160},
+	"savage_main":     {"sanhok", ThemeJungle, 0, 0, 4080, 4080},
+	"chimera_main":    {"paramo", ThemeVolcanic, 0, 0, 3060, 3060},
+	"summerland_main": {"karakin", ThemeDesert, 0, 0, 2040, 2040},
+	"heaven_main":     {"haven", ThemeUrban, -55, -55, 1075, 1075},
+	"kiki_main":       {"deston", ThemeUrban, 0, 0, 8160, 8160},
+	"neon_main":       {"rondo", ThemeUrban, 0, 0, 8160, 8160},
 }
 
 // LookupMap accepts official telemetry names and the ten baked slugs.

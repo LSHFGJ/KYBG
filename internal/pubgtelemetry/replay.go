@@ -16,6 +16,7 @@ import (
 // use the same account IDs. All timelines are in stable UTC order.
 type Replay struct {
 	Match   Match
+	Teams   map[string]int
 	Players map[string]Player
 	Tracks  map[string][]Position
 	Events  []ReplayEvent
@@ -106,7 +107,7 @@ func parseReplayWithLimits(r io.Reader, lim limits) (Replay, error) {
 	if r == nil {
 		return Replay{}, errors.New("telemetry reader must not be nil")
 	}
-	b := &replayBuilder{Replay: Replay{Players: make(map[string]Player), Tracks: make(map[string][]Position)}}
+	b := &replayBuilder{Replay: Replay{Teams: make(map[string]int), Players: make(map[string]Player), Tracks: make(map[string][]Position)}}
 	p := parser{lim: lim, playerIndex: make(map[string]int), replay: b}
 	if err := p.consumeReplay(r); err != nil {
 		return Replay{}, err

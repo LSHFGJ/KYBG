@@ -23,6 +23,7 @@ func (loc *rawLocation) decode() (*Location, error) {
 // Keep replay-only fields out of rawCharacter so Parse still ignores them.
 type observedCharacter struct {
 	rawCharacter
+	TeamID      int `json:"teamId"`
 	Location    *rawLocation
 	Health      *float64
 	IsAlive     *bool
@@ -56,6 +57,9 @@ var observationKinds = map[string]Kind{
 }
 
 func (b *replayBuilder) collect(p *parser, name string, raw []byte) error {
+	if isRosterEvent(name) {
+		return b.collectRosterTeams(raw)
+	}
 	if name == "LogGameStatePeriodic" || name == "LogPhaseChange" {
 		return b.collectZone(p.lim, name, raw)
 	}
@@ -124,6 +128,7 @@ func (r recorder) periodic(o observation) error {
 	if err := r.p.indexReplayPlayer(who); err != nil {
 		return err
 	}
+	r.p.replay.saveTeam(who.ID, o.Character.TeamID)
 	sample, err := o.Character.position(r.at)
 	if err != nil {
 		return err
@@ -149,6 +154,7 @@ func (r recorder) observe(ch *observedCharacter, victim bool) (Player, *Location
 	if err := r.p.indexReplayPlayer(player); err != nil {
 		return Player{}, nil, err
 	}
+	r.p.replay.saveTeam(player.ID, ch.TeamID)
 	point, err := ch.position(r.at)
 	if err != nil || point.Missing {
 		return player, nil, err
