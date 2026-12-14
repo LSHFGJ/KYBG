@@ -93,6 +93,26 @@ func TestBelowGradeAndUnsupported(t *testing.T) {
 	}
 }
 
+func TestLowRoofAndDistantSlabRemainSeparate(t *testing.T) {
+	w := &fakeWorld{query: func(j []map3d.WorldJob) {
+		j[0].Ray = map3d.Job{State: 1, HitRole: 2, HitFloor: 1, Metres: 5.05}
+		j[1].Ray = map3d.Job{State: 1, HitRole: 3, HitFloor: 1, Metres: 0.15}
+	}}
+	m, err := measure(w, sample{kind: kindPosition, point: [3]float32{10, 9.88, 20}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := summarize([]measurement{m}, defaultTolerance, nil)
+	if r.Flagged != 1 {
+		t.Fatal(r)
+	}
+	e := r.Areas[0].Points[0]
+	if e.Surface == nil || e.Surface.Role != 2 || e.Overhead == nil || e.Overhead.Role != 3 ||
+		e.Overhead.Floor != 1 || e.Overhead.Clearance != 0.15 {
+		t.Fatalf("missing vertical context: %+v", e)
+	}
+}
+
 func TestScanExcludesOutOfBoundsAndPreservesInputOrder(t *testing.T) {
 	area, _ := map3d.LookupMap("haven")
 	rows := []sample{

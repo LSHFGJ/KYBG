@@ -26,6 +26,7 @@ type report struct {
 	Observed      *float32       `json:"ground_median_m"`
 	Reference     float32        `json:"player_reference_m"`
 	Calibrated    bool           `json:"using_ground_median"`
+	Fixed         bool           `json:"fixed_reference"`
 	Tolerance     float32        `json:"player_tolerance_m"`
 	DoorTolerance float32        `json:"door_base_tolerance_m"`
 	AreaSize      int            `json:"area_size_m"`
@@ -50,6 +51,13 @@ type evidence struct {
 	World     [3]float32 `json:"east_up_south_m"`
 	Gap       string     `json:"coverage,omitempty"`
 	Surface   *surface   `json:"surface,omitempty"`
+	Overhead  *overhead  `json:"overhead,omitempty"`
+}
+
+type overhead struct {
+	Role      uint16  `json:"role"`
+	Floor     int16   `json:"floor"`
+	Clearance float32 `json:"clearance_m"`
 }
 
 type surface struct {
@@ -84,6 +92,7 @@ func (r *report) calibrate(rows []measurement) {
 
 func (r *report) classify(m measurement) (string, evidence) {
 	e := evidence{Source: m.kind, ActorType: m.actorType, AtMS: m.at.Milliseconds(), World: m.point}
+	e.Overhead = m.overhead
 	if m.status != "" {
 		return m.status, e
 	}
@@ -117,10 +126,13 @@ func bin(v float32) int {
 	return int(math.Floor(float64(v)/areaMetres)) * areaMetres
 }
 
-func summarize(rows []measurement, tolerance float32) report {
+func summarize(rows []measurement, tolerance float32, reference *float32) report {
 	r := report{Counts: map[string]int{}, Tolerance: tolerance, DoorTolerance: doorTolerance,
 		AreaSize: areaMetres, Areas: []area{}, Gaps: []evidence{}}
 	r.calibrate(rows)
+	if reference != nil {
+		r.Reference, r.Fixed, r.Calibrated = *reference, true, false
+	}
 	groups := map[areaKey]*group{}
 	for _, m := range rows {
 		reason, e := r.classify(m)

@@ -110,6 +110,7 @@ footer {margin:14px 4px}
 <footer>
   <p id="method"></p>
   <p>Residual = observed height − surface height − reference. Positive values mean higher than expected.
+  Overhead gap measures from the observation to the first structure above it.
   Interactions use player positions. Door destruction uses the door base.</p>
 </footer>
 </main>
@@ -144,7 +145,7 @@ function setup() {
   $("covered").textContent = number(points.length);
   $("flagged").textContent = number(audit.flagged_observations);
   $("missing").textContent = number(audit.uncovered_observations);
-  const ref = audit.using_ground_median ? "ground median" : "default";
+  const ref = audit.fixed_reference ? "fixed" : audit.using_ground_median ? "ground median" : "default";
   $("method").textContent = "Areas group observations by reason in "+size+" m squares. Player reference "+metres(audit.player_reference_m)+" m ("+ref+
     "), tolerance ±"+audit.player_tolerance_m+" m. Door reference 0 m, tolerance ±"+audit.door_base_tolerance_m+" m.";
   $("legend").append(label("covered"));
@@ -247,13 +248,15 @@ function time(ms) {
   const seconds = Math.abs(ms)/1000;
   return (ms<0?"−":"")+String(Math.floor(seconds/60)).padStart(2,"0")+":"+(seconds%60).toFixed(3).padStart(6,"0");
 }
+const roles = ["Ground","Wall","Slab","Roof","Stair","Balcony","Yard","Rock","Deck"];
 function cells(p) {
   const [e,u,s] = p.east_up_south_m;
   const row = [time(p.match_ms),words(p.source)+(p.actor_type==="user_ai"?" · AI":p.actor_type==="user"?" · User":""),metres(e),metres(s),metres(u)];
   if (showGaps) return row.concat(words(p.coverage));
-  if (!p.surface) return row.concat("—","—");
+  const above = p.overhead ? roles[p.overhead.role]+" · "+metres(p.overhead.clearance_m) : "—";
+  if (!p.surface) return row.concat("—","—",above);
   const delta = p.surface.residual_m;
-  return row.concat(metres(p.surface.height_m),(delta>0?"+":"")+metres(delta));
+  return row.concat(roles[p.surface.role]+" · "+metres(p.surface.height_m),(delta>0?"+":"")+metres(delta),above);
 }
 function tableRow(values,tag) {
   const row = document.createElement("tr");
@@ -272,7 +275,7 @@ function details(missing,index=0) {
   heading(missing,selected);
   const rows = missing ? gaps : selected?.observations || [];
   const columns = ["Match time","Source","East (m)","South (m)","Height (m)"];
-  $("columns").replaceChildren(tableRow(columns.concat(missing?["Reason"]:["Surface (m)","Residual (m)"]),"th"));
+  $("columns").replaceChildren(tableRow(columns.concat(missing?["Reason"]:["Surface (m)","Residual (m)","Overhead gap (m)"]),"th"));
   const start = page*pageSize, end = Math.min(start+pageSize,rows.length);
   $("rows").replaceChildren(...rows.slice(start,end).map(p=>tableRow(cells(p),"td")));
   $("empty").textContent = rows.length ? "" : missing ? "No coverage gaps." : "No area selected.";

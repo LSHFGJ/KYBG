@@ -29,9 +29,10 @@ type queryWorld interface {
 
 type measurement struct {
 	sample
-	status string
-	offset float32 // observed height minus surface height, in metres
-	hit    map3d.Job
+	status   string
+	offset   float32 // observed height minus surface height, in metres
+	hit      map3d.Job
+	overhead *overhead
 }
 
 // A neighbour can own geometry overhanging the nominal cell. Retry until all
@@ -79,8 +80,14 @@ func measure(w queryWorld, s sample) (measurement, error) {
 	} else if err != nil {
 		return m, err
 	}
-	down, up := jobs[0].Ray, jobs[1].Ray
-	lift := start[1] - s.point[1]
+	m.record(jobs[0].Ray, jobs[1].Ray, start[1]-s.point[1])
+	return m, nil
+}
+
+func (m *measurement) record(down, up map3d.Job, lift float32) {
+	if m.kind != kindDoor && up.State == hitState && up.HitRole != groundRole {
+		m.overhead = &overhead{Role: up.HitRole, Floor: up.HitFloor, Clearance: up.Metres}
+	}
 	switch {
 	case down.State == hitState:
 		m.hit, m.offset = down, down.Metres-lift
@@ -89,7 +96,6 @@ func measure(w queryWorld, s sample) (measurement, error) {
 	default:
 		m.status = noSupport
 	}
-	return m, nil
 }
 
 func scan(w queryWorld, area map3d.Map, samples []sample) ([]measurement, error) {

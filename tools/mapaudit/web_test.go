@@ -13,7 +13,7 @@ func TestWebReportOmitsPrivateFieldsAndCoverageGaps(t *testing.T) {
 		observation(11, "account.secret", 3),
 		{sample: sample{kind: kindPosition, point: [3]float32{2000, 0, 2}}, status: outside},
 	}
-	r := summarize(rows, 1)
+	r := summarize(rows, 1, nil)
 	r.Map = "</script><script>alert(1)</script>"
 	area, _ := map3d.LookupMap("haven")
 	var out bytes.Buffer

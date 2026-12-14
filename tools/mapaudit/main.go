@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"strconv"
 
 	"github.com/LSHFGJ/KYBG/internal/map3d"
 )
@@ -22,6 +23,17 @@ type options struct {
 	html                     bool
 	root, telemetry, variant string
 	tolerance                float64
+	reference                *float32
+}
+
+func (o *options) setReference(s string) error {
+	v, err := strconv.ParseFloat(s, 32)
+	if err != nil || !(v >= 0 && v <= math.MaxFloat32) {
+		return errors.New("reference must be finite and non-negative")
+	}
+	reference := float32(v)
+	o.reference = &reference
+	return nil
 }
 
 func main() {
@@ -31,6 +43,7 @@ func main() {
 	flag.StringVar(&o.telemetry, "telemetry", "", "raw match telemetry JSON array")
 	flag.StringVar(&o.variant, "variant", "", "tile variant (default: viewer preference)")
 	flag.Float64Var(&o.tolerance, "tolerance", defaultTolerance, "player height residual threshold in metres")
+	flag.Func("reference", "fixed player offset in metres (default: estimate from ground samples)", o.setReference)
 	flag.Usage = func() {
 		fmt.Fprintln(os.Stderr, "Usage: mapaudit -pack DIR -telemetry FILE [flags] > report.json")
 		fmt.Fprintln(os.Stderr, "Windows amd64 with kybg_map3d.dll. Review candidates are not confirmed geometry defects.")
@@ -78,7 +91,7 @@ func run(o options) error {
 	if err != nil {
 		return err
 	}
-	r := summarize(rows, float32(o.tolerance))
+	r := summarize(rows, float32(o.tolerance), o.reference)
 	r.Map, r.Variant, r.Periodic = atlas.Map.Slug, atlas.Variant, data.periodic
 	if o.html {
 		return writeHTML(os.Stdout, webData(r, atlas.Map, rows))

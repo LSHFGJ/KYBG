@@ -91,7 +91,7 @@ func readSamples(r io.Reader) (observations, error) {
 	for i, id := range slices.Sorted(maps.Keys(replay.Players)) {
 		aliases[id] = fmt.Sprintf("#%d", i+1)
 	}
-	b := sampleBuilder{replay: replay, aliases: aliases, types: extra.types, timelines: buildTimelines(replay, extra.swims), samples: extra.doors}
+	b := sampleBuilder{replay: replay, aliases: aliases, types: extra.types, timelines: buildTimelines(replay, extra.swims), samples: extra.doorSamples(aliases)}
 	for _, id := range slices.Sorted(maps.Keys(replay.Tracks)) {
 		b.addPlayerPositions(id)
 	}

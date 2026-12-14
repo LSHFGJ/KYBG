@@ -20,7 +20,7 @@ func TestAuditRanksRepeatedLocationsAndOmitsIdentities(t *testing.T) {
 		observation(42, "charlie", 0.9),
 	}
 	rows[2].at = time.Second
-	report := summarize(rows, 1)
+	report := summarize(rows, 1, nil)
 	if len(report.Areas) != 2 || report.Areas[0].Players != 2 || report.Areas[1].Players != 1 {
 		t.Fatalf("unexpected ranking: %+v", report.Areas)
 	}
@@ -43,7 +43,7 @@ func TestCalibrationSeparatesMissingCoverageAndDoorOrigins(t *testing.T) {
 	door.kind = kindDoor
 	missing := measurement{sample: sample{kind: kindPosition}, status: missingTile}
 	unsupported := measurement{sample: sample{kind: kindPosition}, status: noSupport}
-	report := summarize(append(rows, door, missing, unsupported), 0.2)
+	report := summarize(append(rows, door, missing, unsupported), 0.2, nil)
 	if report.Reference != 0.8 || report.Flagged != 2 || report.Uncovered != 1 || report.Counts[kindDoor] != 1 {
 		t.Fatalf("bad counts or reference: %+v", report)
 	}
@@ -57,8 +57,38 @@ func TestUnusualDatumDoesNotHideSystematicErrors(t *testing.T) {
 	for i := range rows {
 		rows[i] = observation(100, "x", 3.2)
 	}
-	report := summarize(rows, 1)
+	report := summarize(rows, 1, nil)
 	if report.Flagged != len(rows) || report.Observed == nil || *report.Observed != 3.2 {
 		t.Fatal(report)
+	}
+}
+
+func TestFixedReferenceExposesUniformShift(t *testing.T) {
+	rows := make([]measurement, minGroundSamples)
+	for i := range rows {
+		rows[i] = observation(100, "x", 0.6)
+	}
+	if r := summarize(rows, 0.2, nil); r.Flagged != 0 {
+		t.Fatal(r)
+	}
+	var o options
+	if err := o.setReference("0.90"); err != nil {
+		t.Fatal(err)
+	}
+	r := summarize(rows, 0.2, o.reference)
+	if !r.Fixed || r.Calibrated || r.Reference != 0.9 || r.Observed == nil || *r.Observed != 0.6 || r.Flagged != len(rows) {
+		t.Fatal(r)
+	}
+}
+
+func TestReferenceRejectsInvalidMetres(t *testing.T) {
+	var o options
+	for _, v := range []string{"-1", "+Inf", "NaN", "1e40", ""} {
+		if o.setReference(v) == nil {
+			t.Errorf("accepted %q", v)
+		}
+	}
+	if err := o.setReference("0"); err != nil || o.reference == nil || *o.reference != 0 {
+		t.Fatalf("zero reference: %v, %v", o.reference, err)
 	}
 }

@@ -16,7 +16,25 @@ type extraEvents struct {
 	types map[string]string
 	match pubgtelemetry.Match
 	swims map[string][]lifeEvent
-	doors []sample
+	doors []observedDoor
+}
+
+type observedDoor struct {
+	actor string
+	at    time.Duration
+	point [3]float32
+}
+
+func (c *extraEvents) doorSamples(aliases map[string]string) []sample {
+	out := make([]sample, 0, len(c.doors))
+	for _, door := range c.doors {
+		id := door.actor
+		if id != "" && aliases[id] == "" {
+			aliases[id] = fmt.Sprintf("#%d", len(aliases)+1)
+		}
+		out = append(out, sample{kind: kindDoor, player: aliases[id], actorType: c.types[id], at: door.at, point: door.point})
+	}
+	return out
 }
 
 type rawExtraEvent struct {
@@ -110,7 +128,12 @@ func (c *extraEvents) addDoor(at time.Time, ev rawExtraEvent) error {
 	}
 	loc := pubgtelemetry.Location{X: *ev.ObjectLocation.X, Y: *ev.ObjectLocation.Y, Z: *ev.ObjectLocation.Z}
 	if world, ok := toWorldPoint(loc); ok {
-		c.doors = append(c.doors, sample{kind: kindDoor, at: at.Sub(c.match.Start), point: world})
+		door := observedDoor{at: at.Sub(c.match.Start), point: world}
+		if ev.Character != nil && strings.TrimSpace(ev.Character.AccountID) != "" {
+			door.actor = ev.Character.AccountID
+			c.recordType(ev)
+		}
+		c.doors = append(c.doors, door)
 	}
 	return nil
 }

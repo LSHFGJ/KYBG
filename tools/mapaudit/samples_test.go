@@ -146,8 +146,22 @@ func TestReadSamplesInteractionAndDoorDestroy(t *testing.T) {
 	}
 	assertSampleMatch(t, got.samples[0], sample{kind: kindInteraction, at: 5 * time.Second, point: [3]float32{5, 1, 6}})
 	assertSampleMatch(t, got.samples[1], sample{kind: kindDoor, at: 8 * time.Second, point: [3]float32{12, 2, 13}})
-	if got.samples[0].player == "" || got.samples[1].player != "" {
+	if got.samples[0].player == "" || got.samples[1].player != got.samples[0].player {
 		t.Fatalf("unexpected player keys: interaction=%q door=%q", got.samples[0].player, got.samples[1].player)
+	}
+}
+
+func TestReadDoorWithAndWithoutActor(t *testing.T) {
+	input := wrapTelemetry(
+		`{"_T":"LogObjectDestroy","_D":"2026-01-01T00:00:08Z","character":`+testPlayerA+`,"type":"user"},"objectType":"Door","objectLocation":{"x":100,"y":200,"z":300}}`,
+		`{"_T":"LogObjectDestroy","_D":"2026-01-01T00:00:09Z","objectType":"Door","objectLocation":{"x":100,"y":200,"z":300}}`,
+	)
+	got := readTestSamples(t, input)
+	if len(got.samples) != 2 || got.samples[0].actorType != "user" || got.samples[1].player != "" {
+		t.Fatalf("unexpected actor attribution: %+v", got.samples)
+	}
+	if !strings.HasPrefix(got.samples[0].player, "#") {
+		t.Fatal("door actor was not anonymized")
 	}
 }
 
