@@ -260,7 +260,7 @@ func (a *app) dispatchMap3DLOS(q map3dLOSQuery) {
 	m.losInFlight = true
 	ctx := a.review.ctx
 	go func() {
-		jobs := []map3d.WorldJob{{Ray: map3d.Job{Start: q.start, Finish: q.finish, Roles: q.roles, Floor: q.floor}}}
+		jobs := []map3d.WorldJob{{Ray: q.job()}}
 		err := q.world.QueryRayWorld(jobs)
 		text := formatMap3DLOSResult(jobs[0].Ray, q.start, q.finish, err)
 		mygo.RunOnMain(func() {
@@ -286,4 +286,10 @@ func distSq3D(a, b [3]float32) float64 {
 	dy := float64(a[1]) - float64(b[1])
 	dz := float64(a[2]) - float64(b[2])
 	return dx*dx + dy*dy + dz*dz
+}
+
+func (q map3dLOSQuery) job() map3d.Job {
+	ray := map3d.SegmentJob(q.start, q.finish)
+	ray.Roles, ray.Floor = q.roles, q.floor
+	return ray
 }
