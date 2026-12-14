@@ -254,7 +254,11 @@ impl Overlay {
         let tracks = &state.tracks;
         self.update_tracks(gpu, tracks)?;
         let (tactical_count, los_pair) = self.update_tactical(gpu, &state.overlay)?;
-        let mut constants = mesh::draw_constants(state.camera.as_ref().unwrap(), [0.; 3], None);
+        let mut constants = mesh::draw_constants(
+            state.camera.as_ref().unwrap(),
+            [0.; 3],
+            mesh::DrawEnv::default(),
+        );
         constants[32..34].copy_from_slice(&state.size.map(|s| MARKER_RADIUS_PX / s as f32));
         gpu.uniform(&constants);
         gpu.vertex_pixel(&gpu.shaders.trail, &gpu.shaders.line);

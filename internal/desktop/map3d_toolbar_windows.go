@@ -52,31 +52,21 @@ func (a *app) map3dAlignedPlaybackButton(c *ui.Context, m *map3dState) {
 	}
 }
 
+func (a *app) map3dCameraToggle(c *ui.Context, field *bool, label string) {
+	val := *field
+	if sunbeam.Checkbox(c, &val, label).Changed() {
+		*field = val
+		a.review.map3d.camera.bump()
+		a.window.Invalidate()
+	}
+}
+
 func (a *app) map3dCameraToggles(c *ui.Context, m *map3dState) {
-	follow := m.camera.follow
-	if sunbeam.Checkbox(c, &follow, map3dFollowLabel).Changed() {
-		m.camera.follow = follow
-		m.camera.bump()
-		a.window.Invalidate()
-	}
-	hideRoofs := m.camera.hideRoofs
-	if sunbeam.Checkbox(c, &hideRoofs, map3dHideRoofsLabel).Changed() {
-		m.camera.hideRoofs = hideRoofs
-		m.camera.bump()
-		a.window.Invalidate()
-	}
-	creases := m.camera.creases
-	if sunbeam.Checkbox(c, &creases, map3dCreasesLabel).Changed() {
-		m.camera.creases = creases
-		m.camera.bump()
-		a.window.Invalidate()
-	}
-	ssao := m.camera.ssao
-	if sunbeam.Checkbox(c, &ssao, map3dSSAOlabel).Changed() {
-		m.camera.ssao = ssao
-		m.camera.bump()
-		a.window.Invalidate()
-	}
+	a.map3dCameraToggle(c, &m.camera.follow, map3dFollowLabel)
+	a.map3dCameraToggle(c, &m.camera.hideRoofs, map3dHideRoofsLabel)
+	a.map3dCameraToggle(c, &m.camera.creases, map3dCreasesLabel)
+	a.map3dCameraToggle(c, &m.camera.ssao, map3dSSAOlabel)
+	a.map3dCameraToggle(c, &m.camera.basemap, map3dBasemapLabel)
 }
 
 func (a *app) map3dFloorControl(c *ui.Context, m *map3dState) {
@@ -85,7 +75,7 @@ func (a *app) map3dFloorControl(c *ui.Context, m *map3dState) {
 		m.camera.floorLabel = map3dFloorOptions[0]
 	}
 	sunbeam.Select(c, &m.floorSelect, &m.camera.floorLabel, map3dFloorOptions).
-		Width(map3dFloorSelectWidth).Label(map3dFloorLabel)
+		MinWidth(0).Width(map3dFloorSelectWidth).Label(map3dFloorLabel)
 	if m.camera.floorLabel != prev {
 		m.floorProbe.hasResult = false
 		m.floorProbe.at = time.Time{}

@@ -1,4 +1,6 @@
-use crate::{Bvh, Cell, Error, Hit, Point, Query, Result, Segment, Source, Tile, atlas::Atlas};
+use crate::{
+    Basemap, Bvh, Cell, Error, Hit, Point, Query, Result, Segment, Source, Tile, atlas::Atlas,
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +48,7 @@ struct Resident {
 pub struct World {
     atlas: Atlas,
     overview: Option<Tile>,
+    basemap: Option<Basemap>,
     tiles: BTreeMap<Cell, Resident>,
     stats: Stats,
     clock: u64,
@@ -55,9 +58,11 @@ impl World {
     pub fn open(source: Source, budget: usize) -> Result<Self> {
         let atlas = Atlas::open(source)?;
         let overview = atlas.load_overview()?;
+        let basemap = atlas.load_basemap()?;
         Ok(Self {
             atlas,
             overview,
+            basemap,
             tiles: BTreeMap::new(),
             stats: Stats {
                 budget,
@@ -69,6 +74,10 @@ impl World {
 
     pub fn overview(&self) -> Option<&Tile> {
         self.overview.as_ref()
+    }
+
+    pub fn basemap(&self) -> Option<&Basemap> {
+        self.basemap.as_ref()
     }
 
     pub fn sea_level(&self) -> Option<f32> {

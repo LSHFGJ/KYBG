@@ -100,7 +100,7 @@ fn shade_constants(size: [u32; 2], frame: &Frame) -> Api<Uniform> {
     let sea_on = biome.has_sea > 0.5 && sea.is_some() && camera.visible_floor >= 0;
     let eye_above_sea = (camera.eye_world[1] - f64::from(sea.unwrap_or(0.0))) as f32;
     let fog_start = (eye_above_sea.max(0.0) * 1.45).max(850.0);
-    let mut values = [0.; 48];
+    let mut values = [0.; 52];
     values[..16].copy_from_slice(&camera.projection);
     values[16..32].copy_from_slice(&inverse(camera.projection)?);
     values[32..34].copy_from_slice(&size.map(|n| n as f32));

@@ -65,20 +65,27 @@ fn zstd(src: &[u8], dst: &mut [u8]) -> Result<()> {
     Ok(())
 }
 
-pub fn inflate(data: &[u8]) -> Result<Vec<u8>> {
-    let mut header = Input(data);
-    require(data.len() <= MAX_FILE && header.take(4)? == b"KTL1" && header.short()? == 1)?;
-    let decode = match header.short()? {
+pub(crate) fn decompress(codec: u16, src: &[u8], len: usize) -> Result<Vec<u8>> {
+    let decode = match codec {
         1 => zlib,
         2 => zstd,
         _ => return Err(Format),
     };
+    let mut raw = vec![0; len];
+    decode(src, &mut raw)?;
+    Ok(raw)
+}
+
+pub fn inflate(data: &[u8]) -> Result<Vec<u8>> {
+    let mut header = Input(data);
+    require(data.len() <= MAX_FILE && header.take(4)? == b"KTL1" && header.short()? == 1)?;
+    let codec = header.short()?;
+    require(codec == 1 || codec == 2)?;
     let len = header.count()?;
     let compressed = header.count()?;
     let crc = header.word()?;
     require(header.word()? == 0 && compressed == header.0.len() && (32..=MAX_RAW).contains(&len))?;
-    let mut raw = vec![0; len];
-    decode(header.0, &mut raw)?;
+    let raw = decompress(codec, header.0, len)?;
     require(crc32fast::hash(&raw) == crc)?;
     Ok(raw)
 }

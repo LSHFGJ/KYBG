@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 
 mod atlas;
+mod basemap;
 mod bvh;
 mod envelope;
 mod exact;
@@ -10,6 +11,7 @@ mod tile;
 mod world;
 
 pub use atlas::{Cell, Source};
+pub use basemap::Basemap;
 pub use bvh::Bvh;
 pub use exact::LineList;
 pub use ray::{Hit, Query, Segment};

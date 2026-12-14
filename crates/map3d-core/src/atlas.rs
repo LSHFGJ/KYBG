@@ -1,4 +1,4 @@
-use crate::{Error, MAX_FILE, Point, Result, Segment, Tile, require};
+use crate::{Basemap, Error, MAX_FILE, Point, Result, Segment, Tile, require};
 use serde_json::Value;
 use std::{
     collections::BTreeMap,
@@ -181,6 +181,19 @@ impl Atlas {
             .read_optional(&path)?
             .map(|data| Tile::decode(&data))
             .transpose()
+    }
+
+    pub fn load_basemap(&self) -> Result<Option<Basemap>> {
+        let shared = Path::new("basemaps").join(format!("{}.kbm", self.source.map));
+        let scoped = Path::new(&self.source.variant)
+            .join(&self.source.map)
+            .join("basemap.kbm");
+        for path in [shared, scoped] {
+            if let Some(bytes) = self.source.read_optional(&path)? {
+                return Basemap::decode(&bytes).map(Some);
+            }
+        }
+        Ok(None)
     }
 
     pub fn sea_level(&self) -> Option<f32> {

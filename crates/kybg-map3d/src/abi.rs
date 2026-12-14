@@ -23,6 +23,7 @@ pub const KYBG_OVERLAY_LOS_BLOCKED: u32 = 8;
 
 pub const KYBG_EFFECT_CREASE: u32 = 1;
 pub const KYBG_EFFECT_SSAO: u32 = 2;
+pub const KYBG_EFFECT_BASEMAP: u32 = 4;
 pub const KYBG_THEME_SHIFT: u32 = 8;
 pub const KYBG_THEME_MASK: u32 = 0x0F00;
 pub const KYBG_THEME_TEMPERATE: u32 = 0;

@@ -40,6 +40,7 @@ const (
 	map3dHideRoofsLabel   = "Hide Roofs"
 	map3dCreasesLabel     = "Creases"
 	map3dSSAOlabel        = "SSAO"
+	map3dBasemapLabel     = "Satellite"
 	map3dLOSLabel         = "LOS"
 	map3dResetCameraLabel = "Reset Camera"
 	map3dPlayLabel        = "Play"

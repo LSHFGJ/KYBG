@@ -174,3 +174,40 @@ fn paths_cannot_escape_the_map() {
     let source = Source::new(&fixture.0, "island", "packed");
     assert_eq!(Some(Error::Format), World::open(source, 0).err());
 }
+
+#[test]
+fn optional_basemap_loads_without_touching_budget() {
+    use ruzstd::encoding::{CompressionLevel, compress_to_vec};
+
+    let fixture = Fixture::new();
+    assert!(fixture.open(1 << 20).basemap().is_none());
+
+    let raw = vec![0x3Cu8; 32 + 8 + 8 + 8];
+    let zstd = compress_to_vec(raw.as_slice(), CompressionLevel::Fastest);
+    let mut kbm = b"KBM1\x01\x00\x01\x00".to_vec();
+    for w in [8u32, 8] {
+        kbm.extend(w.to_le_bytes());
+    }
+    for s in [4u16, 2] {
+        kbm.extend(s.to_le_bytes());
+    }
+    for w in [raw.len() as u32, zstd.len() as u32, crc32fast::hash(&raw)] {
+        kbm.extend(w.to_le_bytes());
+    }
+    for f in [0f32, 0., 8160., 8160.] {
+        kbm.extend(f.to_le_bytes());
+    }
+    kbm.extend(0u32.to_le_bytes());
+    kbm.extend(zstd);
+
+    fs::create_dir_all(fixture.0.join("basemaps")).unwrap();
+    fs::write(fixture.0.join("basemaps/island.kbm"), kbm).unwrap();
+
+    let mut world = fixture.open(1 << 20);
+    let bm = world.basemap().expect("basemap loaded");
+    assert_eq!((8, 8, 4), (bm.width(), bm.height(), bm.mip_levels()));
+    assert_eq!([0., 0., 8160., 8160.], bm.bounds());
+    assert_eq!(0, world.stats().bytes);
+    world.clear();
+    assert!(world.basemap().is_some());
+}

@@ -41,6 +41,7 @@ const (
 	TrackBreak        uint32 = 4
 	EffectCrease      uint32 = 1
 	EffectSSAO        uint32 = 2
+	EffectBasemap     uint32 = 4
 	FrameSceneDirty   uint32 = 1
 	FrameTrackDirty   uint32 = 2
 	FrameInFlight     uint32 = 4

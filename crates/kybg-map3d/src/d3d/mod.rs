@@ -1,3 +1,4 @@
+mod basemap;
 mod device;
 mod mesh;
 mod overlay;
@@ -32,7 +33,7 @@ const ONE: DXGI_SAMPLE_DESC = DXGI_SAMPLE_DESC {
     Count: 1,
     Quality: 0,
 };
-type Uniform = [f32; 48];
+type Uniform = [f32; 52];
 
 fn required<T>(value: Option<T>) -> Win<T> {
     value.ok_or_else(|| E_FAIL.into())

@@ -1,10 +1,16 @@
 use super::*;
 use crate::state::{OverviewSpan, batch_visible, overview_runs, overview_spans, theme_id};
-use map3d_core::{Cell, Point, Tile, World};
+use map3d_core::{Basemap, Cell, Point, Tile, World};
 use std::{collections::BTreeMap, ops::Range};
 
-pub fn draw_constants(camera: &KybgCamera, origin: Point, sea: Option<f32>) -> Uniform {
-    let mut data = [0.; 48];
+#[derive(Clone, Copy, Default)]
+pub struct DrawEnv {
+    pub sea: Option<f32>,
+    pub basemap: Option<[f32; 4]>,
+}
+
+pub fn draw_constants(camera: &KybgCamera, origin: Point, env: DrawEnv) -> Uniform {
+    let mut data = [0.; 52];
     data[..16].copy_from_slice(&camera.projection);
     data[16..28].copy_from_slice(&camera.rotation);
     for i in 0..3 {
@@ -13,12 +19,26 @@ pub fn draw_constants(camera: &KybgCamera, origin: Point, sea: Option<f32>) -> U
     data[31] = origin[1];
     let theme = theme_id(camera.effects);
     let biome = palette::biome(theme);
-    let sea_on = biome.has_sea > 0.5 && sea.is_some() && camera.visible_floor >= 0;
+    let sea_on = biome.has_sea > 0.5 && env.sea.is_some() && camera.visible_floor >= 0;
+    let basemap_on = camera.effects & KYBG_EFFECT_BASEMAP != 0 && env.basemap.is_some();
     data[36..39].copy_from_slice(&biome.low);
     data[39] = if sea_on { 1.0 } else { 0.0 };
     data[40..43].copy_from_slice(&biome.high);
     data[43] = theme as f32;
-    data[44] = sea.unwrap_or(0.0);
+    data[44] = env.sea.unwrap_or(0.0);
+    data[45] = origin[0];
+    data[46] = origin[2];
+    data[47] = if basemap_on { 1.0 } else { 0.0 };
+    if basemap_on && let Some([west, north, east, south]) = env.basemap {
+        let w = f64::from(east) - f64::from(west);
+        let h = f64::from(south) - f64::from(north);
+        if w > 0.0 && h > 0.0 {
+            data[48] = ((f64::from(origin[0]) - f64::from(west)) / w) as f32;
+            data[49] = ((f64::from(origin[2]) - f64::from(north)) / h) as f32;
+            data[50] = (1.0 / w) as f32;
+            data[51] = (1.0 / h) as f32;
+        }
+    }
     data
 }
 
@@ -125,9 +145,9 @@ impl Mesh {
         }
     }
 
-    fn draw(&self, gpu: &Device, scene: (&Tile, &KybgCamera, Option<f32>)) {
-        let (tile, camera, sea) = scene;
-        let mut data = draw_constants(camera, tile.origin(), sea);
+    fn draw(&self, gpu: &Device, scene: (&Tile, &KybgCamera, DrawEnv)) {
+        let (tile, camera, env) = scene;
+        let mut data = draw_constants(camera, tile.origin(), env);
         let biome = palette::biome_for_effects(camera.effects);
         self.bind(gpu);
         for batch in tile.batches() {
@@ -154,9 +174,9 @@ impl OverviewMesh {
         })
     }
 
-    fn draw(&self, gpu: &Device, scene: (&Tile, &KybgCamera, Option<f32>, &BTreeMap<Cell, u64>)) {
-        let (tile, camera, sea, active) = scene;
-        let mut data = draw_constants(camera, tile.origin(), sea);
+    fn draw(&self, gpu: &Device, scene: (&Tile, &KybgCamera, DrawEnv, &BTreeMap<Cell, u64>)) {
+        let (tile, camera, env, active) = scene;
+        let mut data = draw_constants(camera, tile.origin(), env);
         let biome = palette::biome_for_effects(camera.effects);
         self.mesh.bind(gpu);
         for batch in tile.batches() {
@@ -181,6 +201,7 @@ pub struct Meshes {
     map: u64,
     tiles: BTreeMap<(Cell, u64), Mesh>,
     overview: Option<OverviewMesh>,
+    basemap: Option<basemap::BasemapGpu>,
 }
 
 impl Meshes {
@@ -190,7 +211,9 @@ impl Meshes {
             .revisions()
             .map(|(key, _)| tile_bytes(world.mesh(key).unwrap().mesh()))
             .sum();
-        tiles + world.overview().map_or(0, tile_bytes)
+        let ov = world.overview().map_or(0, tile_bytes);
+        let bm = world.basemap().map_or(0, |b| b.data().len() as u64);
+        tiles + ov + bm
     }
 
     pub fn draw(&mut self, gpu: &Device, frame: &Frame) -> Win<()> {
@@ -200,27 +223,42 @@ impl Meshes {
         if self.map != frame.state.map_revision {
             self.tiles.clear();
             self.overview = None;
+            self.basemap = None;
             self.map = frame.state.map_revision;
         }
         let active: BTreeMap<_, _> = world.revisions().collect();
         self.tiles
             .retain(|(cell, rev), _| active.get(cell) == Some(rev));
         let camera = frame.state.camera.as_ref().unwrap();
-        let sea = world.sea_level();
+        let env = DrawEnv {
+            sea: world.sea_level(),
+            basemap: world.basemap().map(Basemap::bounds),
+        };
+        let use_basemap = camera.effects & KYBG_EFFECT_BASEMAP != 0;
+        if use_basemap && let Some(bm) = world.basemap() {
+            let gpu_bm = match &self.basemap {
+                Some(existing) => existing,
+                None => self.basemap.insert(basemap::BasemapGpu::new(gpu, bm)?),
+            };
+            gpu_bm.bind(gpu);
+        }
         for (&cell, &rev) in &active {
             let tile = world.mesh(cell).unwrap().mesh();
             let mesh = match self.tiles.entry((cell, rev)) {
                 std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
                 std::collections::btree_map::Entry::Vacant(e) => e.insert(Mesh::new(gpu, tile)?),
             };
-            mesh.draw(gpu, (tile, camera, sea));
+            mesh.draw(gpu, (tile, camera, env));
         }
         if let Some(tile) = world.overview() {
             let mesh = match &self.overview {
                 Some(existing) => existing,
                 None => self.overview.insert(OverviewMesh::new(gpu, tile)?),
             };
-            mesh.draw(gpu, (tile, camera, sea, &active));
+            mesh.draw(gpu, (tile, camera, env, &active));
+        }
+        if use_basemap && world.basemap().is_some() {
+            basemap::BasemapGpu::unbind(gpu);
         }
         Ok(())
     }

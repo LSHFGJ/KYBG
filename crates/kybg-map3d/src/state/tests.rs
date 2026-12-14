@@ -134,17 +134,20 @@ fn camera_effects_validate_themes_and_invalidate_scene() {
     let mut state = State::new([257, 193]);
     let mut cam = camera();
     for theme in 0..=KYBG_THEME_URBAN {
-        cam.effects = KYBG_EFFECT_CREASE | KYBG_EFFECT_SSAO | (theme << KYBG_THEME_SHIFT);
+        cam.effects = KYBG_EFFECT_CREASE
+            | KYBG_EFFECT_SSAO
+            | KYBG_EFFECT_BASEMAP
+            | (theme << KYBG_THEME_SHIFT);
         assert_eq!(Ok(()), state.set_camera(cam));
     }
     cam.effects = (KYBG_THEME_URBAN + 1) << KYBG_THEME_SHIFT;
     assert_eq!(Err(KYBG_INVALID), state.set_camera(cam));
-    cam.effects = 4;
+    cam.effects = 8;
     assert_eq!(Err(KYBG_INVALID), state.set_camera(cam));
     cam.effects = 1 << 12;
     assert_eq!(Err(KYBG_INVALID), state.set_camera(cam));
     state.cached = Some(key(&camera(), state.size, None));
-    cam.effects = KYBG_THEME_VOLCANIC << KYBG_THEME_SHIFT;
+    cam.effects = KYBG_EFFECT_BASEMAP | (KYBG_THEME_VOLCANIC << KYBG_THEME_SHIFT);
     assert_eq!(KYBG_THEME_VOLCANIC as usize, theme_id(cam.effects));
     assert_eq!(SCENE | TRACK, state.flags(&cam, None));
 }

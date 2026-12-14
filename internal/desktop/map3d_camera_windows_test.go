@@ -181,3 +181,17 @@ func TestMap3DNeighborhoodWidthHysteresisAndMaxDistance(t *testing.T) {
 		}
 	}
 }
+
+func TestMap3DBasemapEffectsMask(t *testing.T) {
+	state := newMap3DCameraState()
+	if !state.basemap {
+		t.Fatal("basemap should default to enabled")
+	}
+	if state.effectsMask()&map3d.EffectBasemap == 0 {
+		t.Fatal("default effectsMask must include EffectBasemap")
+	}
+	state.basemap = false
+	if state.effectsMask()&map3d.EffectBasemap != 0 {
+		t.Fatal("disabling basemap must clear EffectBasemap")
+	}
+}
