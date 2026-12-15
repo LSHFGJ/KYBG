@@ -16,6 +16,11 @@ class PorchFloorsTest(unittest.TestCase):
             mesh.box((-2, bottom, 8), (2, bottom + .22, 12), role='slab')
             self.old[key] = mesh.faces('slab_0')
         self.old['wall_0'] = self.old['slab_2']
+        mesh = Mesh(self.parts[0])
+        mesh.box((-2, 8, 8), (2, 12.85, 12), role='wall')
+        mesh.box((-2, 12.55, 8), (2, 12.87, 12), role='roof')
+        self.old['wall_3'] = mesh.faces('wall_0')
+        self.old['roof_3'] = mesh.faces('roof_0')
 
     def test_height_classification_and_closed_cut(self):
         result = porch_floors.build(self.parts, self.old, None)
@@ -30,6 +35,31 @@ class PorchFloorsTest(unittest.TestCase):
         self.assertGreaterEqual(len(caps), 2)
         self.assertAlmostEqual(.88, float(np.linalg.norm(np.cross(caps[:, 1]-caps[:, 0], caps[:, 2]-caps[:, 0]), axis=1).sum()/2), places=3)
         self.assertTrue(np.all(np.linalg.norm(np.cross(slab[:, 1]-slab[:, 0], slab[:, 2]-slab[:, 0]), axis=1) > 0))
+
+    def test_upper_envelope_follows_supported_body(self):
+        result = porch_floors.build(self.parts, self.old, None)
+        self.assertIsNotNone(result)
+        self.assertLessEqual(float(result['wall_3'][:, :, 2].max()), 209.341)
+        self.assertLessEqual(float(result['roof_3'][:, :, 2].max()), 209.841)
+        for name in ('wall_0', 'slab_2', 'slab_3'):
+            np.testing.assert_array_equal(self.old[name], result[name])
+        self.assertTrue(all(len(result[k]) for k in ('wall_3', 'roof_3')))
+
+    def test_upper_wall_opening_stays_open(self):
+        mesh = Mesh(self.parts[0])
+        mesh.box((-3, 8, 8), (-1, 12.85, 12), role='wall')
+        mesh.box((1, 8, 8), (3, 12.85, 12), role='wall')
+        old = dict(self.old)
+        old['wall_3'] = mesh.faces('wall_0')
+        result = porch_floors.build(self.parts, old, None)
+        self.assertIsNotNone(result)
+        x = result['wall_3'][:, :, 0]
+        self.assertTrue(np.all((x <= 99).all(axis=1) | (x >= 101).all(axis=1)))
+
+    def test_rejects_unrecognized_upper_roof(self):
+        old = dict(self.old)
+        old['roof_3'] = old['roof_3'] + np.array([0, 1, 0], dtype='<f4')
+        self.assertIsNone(porch_floors.build(self.parts, old, None))
 
     def test_cut_cap_preserves_gap(self):
         mesh = Mesh(self.parts[0])

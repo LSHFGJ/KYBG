@@ -279,8 +279,8 @@ function switchMap() {
   for (const kind of [...kinds.keys()].sort()) $("kind").append(new Option(`${kind} (${format(kinds.get(kind))})`,kind));
   $("stats").textContent = current ? [
     `${format(current.tiles)} tiles`, `${format(current.changed_tiles)} changed tiles`,
-    `${format(current.families)} families`, `${format(current.instances)} instances`,
-    `${format(current.checked)} roof checks`,
+    `${format(current.families)} families`, `${format(current.instances)} instances`, `${format(current.checked)} roof checks`,
+    Number.isInteger(current.sheet_checked) ? `${format(current.sheet_checked)} sheet checks` : "",
     Number.isInteger(current.floor_checked) ? `${format(current.floor_checked)} floor checks` : "",
     Number.isInteger(current.aerial_checked) ? `${format(current.aerial_checked)} surface checks` : ""
   ].filter(Boolean).join("   ·   ") : "No maps available.";

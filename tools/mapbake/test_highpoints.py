@@ -5,7 +5,7 @@ from unittest.mock import patch
 
 import numpy as np
 
-from highpoints import SurfaceScan
+from highpoints import SurfaceIndex, SurfaceScan
 from survey import heights
 
 
@@ -38,7 +38,9 @@ class SurfaceScanTests(unittest.TestCase):
         grid.add({"roof_3": quad(10), "wall_1": quad(9), "slab_4": quad(13)})
         grid.add({"deck_0": quad(3), "roof_-1": quad(-2)})
         self.assertEqual(10, grid.roofs[0, 0])
-        self.assertEqual(3, grid.decks[0, 0])
+        decks = SurfaceIndex(grid.top.shape, grid.decks)
+        _, levels = decks.query(([0], [0]))
+        np.testing.assert_array_equal([3], levels)
         self.assertEqual(13, grid.top[0, 0])
         self.assertTrue(np.isneginf(grid.top[-1, -1]))
 

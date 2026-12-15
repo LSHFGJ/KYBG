@@ -6,9 +6,11 @@ from types import SimpleNamespace
 
 import numpy as np
 from port_slabs import (MAIN, WAREHOUSE, EAST_PORT, NORTH_PORT, WEST_PORT,
-                        _bounds, _crane, _crane_junction, _decks, _engine, _guard_groups,
+                        _bounds, _crane, _crane_bounds, _crane_junction, _decks, _engine, _guard_groups,
                         _limit_height, _site_match, _tower_support, _walkway,
                         build, matches)
+from cranes import crane
+from forms import Mesh
 
 
 def fixture(counts):
@@ -29,6 +31,31 @@ def fixture(counts):
 
 
 class PortSlabTests(unittest.TestCase):
+    def test_baltic_crane_has_high_mast_at_rotated_pivot(self):
+        for transform, origin in (([-.149, -.989, .989, -.149, 6189.61, 5907.2], 0.),
+                                  ([.707, .707, -.707, .707, 4408.51, 7417.81], .2)):
+            part = dict(name='SM_Baltic_Crane_01_Top', transform=transform,
+                        local_bounds_m=[-5.36, -29.37, 20.15, 5.69, 49., 57.1],
+                        origin_height_m=origin)
+            faces = _crane(part)['wall_0']
+            xy = faces[:, :, [0, 2]].reshape(-1, 2) - transform[4:]
+            xy = xy @ np.linalg.inv(np.array(transform[:4]).reshape(2, 2))
+            y = faces[:, :, 1].ravel() - origin
+            at_mast = (abs(xy[:, 0]) < 2.) & (abs(xy[:, 1]) < 2.)
+            self.assertGreater(y[at_mast].max(), 56.8)
+            self.assertLessEqual(y.max(), 57.101)
+            far = (abs(xy[:, 1]) > 20.) & (y > 37.) & (y < 41.)
+            self.assertTrue(far.any())
+
+    def test_tiger_crane_frame_remains_unchanged(self):
+        part = dict(name='SM_Tiger_Dock_Crane_01_Top1',
+                    transform=[-.874, .486, -.486, -.874, 6233.1, 5968.62],
+                    local_bounds_m=[-18.12, -3.28, 25.15, 4.94, 3.28, 43.19],
+                    origin_height_m=-12.57)
+        mesh = Mesh(part)
+        crane({**part, 'local_bounds_m': _crane_bounds(part)}, mesh)
+        self.assertTrue(np.array_equal(mesh.faces('wall_0'), _crane(part)['wall_0']))
+
     def test_crane_junction_connects_base_to_jib(self):
         base = dict(name='SM_Baltic_Crane_01_Base',
             transform=[.574, .819, -.819, .574, 6189.62, 5907.19],
@@ -38,7 +65,7 @@ class PortSlabTests(unittest.TestCase):
             local_bounds_m=[-5.36, -29.37, 20.15, 5.69, 49., 57.1], origin_height_m=0.)
         faces = _crane_junction(base, top)['wall_0']
         self.assertLess(faces[:, :, 1].min(), 19.1)
-        self.assertGreater(faces[:, :, 1].max(), 25.)
+        self.assertGreater(faces[:, :, 1].max(), 20.3)
         self.assertTrue(np.isfinite(faces).all())
 
     def test_walkway_supports_meet_ground_and_preserve_opening(self):

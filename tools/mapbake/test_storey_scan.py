@@ -29,6 +29,22 @@ def slab(top, left=0, right=20):
 
 
 class PlateAudit(unittest.TestCase):
+    def test_thick_closed_plate_counts_once_for_both_windings_of_single_sheets(self):
+        snapshot, grid = fixture(0, 4)
+        bottom = slab(-7)[:2, ::-1]
+        top = slab(-6)[:2]
+        # A vertical edge at each corner distinguishes the underside from a separate sheet.
+        from forms import Mesh
+        mesh = Mesh({"transform": [1, 0, 0, 1, 0, 0], "origin_height_m": 0})
+        mesh.box((0, -7, 0), (20, -6, 12), role="slab")
+        solid = mesh.faces("slab_0")
+        grid.add({"slab_0": slab(-10), "slab_1": solid})
+        self.assertFalse(inspect_plates(snapshot, grid)["leads"])
+        for lower in (bottom, bottom[:, ::-1]):
+            snap, grid = fixture(0, 4)
+            grid.add({"slab_0": slab(-10), "slab_1": np.concatenate([top, lower])})
+            self.assertEqual([-7.], inspect_plates(snap, grid)["leads"][0]["unmatched_m"])
+
     def test_aligned_floor_pieces_can_explain_a_real_second_storey(self):
         snapshot, grid = fixture(0)
         upper = dict(snapshot.models["id"], name="Storage_2F", kind="structure", floors=[{"z": 4}])

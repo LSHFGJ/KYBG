@@ -87,17 +87,39 @@ def _crane_bounds(part):
         bounds[i] += margin
         bounds[i+3] -= margin
     return bounds
-
 def _crane(part):
+    if part['name'] == 'SM_Baltic_Crane_01_Top':
+        return _baltic_top(part)
     bounds = _crane_bounds(part)
     mesh = Frame(part)
     crane({**part, 'name': EAST_CRANES[part['name']], 'local_bounds_m': bounds}, mesh)
     return {name: mesh.faces(name) for name in mesh.layers}
-
+def _baltic_top(part):
+    mesh = Frame(part)
+    _, z0, low, _, z1, high = part['local_bounds_m']
+    low, high, z0, z1 = low+.15, high-.15, z0+.3, z1-.3
+    # Source sections place the mast around the pivot and the long jib at 39 m.
+    for x, z in product((-1.4, 1.4), repeat=2):
+        mesh.beam((x, low, z), (x, high, z), .18)
+    for y in (low, 25.1, 34.65, 39.05, 49.55, high):
+        for v in (-1.4, 1.4):
+            mesh.beam((-1.4, y, v), (1.4, y, v), .16)
+            mesh.beam((v, y, -1.4), (v, y, 1.4), .16)
+    mesh.beam((-1.4, low, 0), (1.4, low, 0), .2)
+    mesh.beam((-1.4, high, 0), (1.4, high, 0), .16)
+    for x in (-1.4, 1.4):
+        for y in (39.05, 39.8):
+            mesh.beam((x, y, z0), (x, y, z1), .18)
+        for i in range(10):
+            za, zb = z0+(z1-z0)*i/10, z0+(z1-z0)*(i+1)/10
+            mesh.beam((x, 39.05, za), (x, 39.8, zb), .12)
+    for z in (z0, z1):
+        mesh.beam((0, high, 0), (0, 39.8, z), .12)
+    return {'wall_0': mesh.faces('wall_0')}
 def _crane_junction(base, top):
     bx0, _, _, bx1, _, by1 = _crane_bounds(base)
     x0, z0, y0, x1, z1, y1 = _crane_bounds(top)
-    jib_y = y0 + (y1-y0)*.12
+    jib_y = top['local_bounds_m'][2] + .15
     base_y = base['origin_height_m'] + by1 - top['origin_height_m']
     xm = (x0+x1)/2
     lower = Frame(base)
@@ -106,7 +128,6 @@ def _crane_junction(base, top):
     upper.beam((0, base_y, 0), (0, jib_y, 0), .4)
     upper.beam((x0*.4+xm*.6, jib_y, 0), (x1*.4+xm*.6, jib_y, 0), .35)
     return {'wall_0': np.concatenate((lower.faces('wall_0'), upper.faces('wall_0')))}
-
 def _crane_joint(parts):
     base = [p for p in parts if p['name'] == 'SM_Baltic_Crane_01_Base']
     top = [p for p in parts if p['name'] == 'SM_Baltic_Crane_01_Top']
@@ -124,7 +145,6 @@ def _east_port(parts, field):
     outputs.extend(_crane(p) for p in parts if p['name'] in EAST_CRANES)
     outputs.append(_crane_joint(parts))
     return outputs
-
 def _walkway(part, field):
     mesh = Frame(part)
     x0, z0, low, x1, z1, top = part['local_bounds_m']
@@ -159,7 +179,6 @@ def _tower_support(part, tower, field):
         y1 = height+.08-part['origin_height_m']
         mesh.box((px-.15, y0, pz-.15), (px+.15, y1, pz+.15))
     return {name: mesh.faces(name) for name in mesh.layers}
-
 def _posts(parts):
     frames = []
     for part in parts:

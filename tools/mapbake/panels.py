@@ -15,7 +15,9 @@ import farm_frames
 import garage_frames
 import ropeway
 import shack_panels
+import shed_sheets
 import station_canopies
+import storehouse_caps
 import strip_awnings
 import trailer_shells
 import viaduct
@@ -63,6 +65,8 @@ for slug in cargo_shelters.MAPS:
     RESTORERS[slug, "Heaven_Trailer_01"] = ("cargo", cargo_shelters.restore)
 
 ASSEMBLIES = {
+    "deston": [("shed_frame", shed_sheets)],
+    "taego": [("storehouse", storehouse_caps)],
     "sanhok": [("shack_sheet", shack_panels)],
     "rondo": [("woodhouse", woodhouse_roofs)],
 }

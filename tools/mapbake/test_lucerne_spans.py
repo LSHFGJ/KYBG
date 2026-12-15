@@ -103,9 +103,7 @@ def _mesh_height(mesh, point):
 
 @lru_cache(maxsize=4)
 def _tile(tile):
-    path = Path('target/atlas-trial-b3/vikendi/models/tiles') / tile
-    if not path.exists():
-        path = Path('target/atlas-glb/vikendi/tiles') / tile
+    path = Path('target/atlas-glb/vikendi/tiles') / tile
     return read_mesh(path.read_bytes())
 
 
@@ -178,7 +176,12 @@ class LucerneSpansTest(unittest.TestCase):
                 self.assertFalse(_intersections(output['wall_0'], axis, axis.pivot+11).any())
                 self.assertGreater(float(output['roof_0'][:, :, 1].min()
                                          - output['deck_0'][:, :, 1].max()), 2.)
-                self.assertLessEqual(float(output['roof_0'][:, :, 1].max()), axis.pivot+16.20)
+                high = max(lucerne.BOUNDS[p['name']][5] for p in parts)
+                self.assertAlmostEqual(float(output['roof_0'][:, :, 1].max()), axis.pivot+high, delta=.01)
+                for part in parts:
+                    # On both variants the ridge at the pivot has the same height.
+                    y = _mesh_height(output['roof_0'], np.array(part['transform'][4:]) + .08 * axis.side)
+                    self.assertAlmostEqual(y, axis.pivot+16.16, delta=.02)
                 for faces in output.values():
                     self.assertEqual(np.dtype('<f4'), faces.dtype)
                     self.assertTrue(np.isfinite(faces).all())
@@ -210,9 +213,7 @@ class LucerneSpansTest(unittest.TestCase):
                 ground = _bilinear(self.field.heights, x, y)
                 self.assertAlmostEqual(expected, raw, delta=.15, msg=label)
                 self.assertAlmostEqual(expected, ground, delta=.15, msg=label)
-        path = Path('dist/atlas-verified/vikendi/models/tiles/22_27.glb')
-        if not path.exists():
-            path = Path('target/atlas-glb/vikendi/tiles/22_27.glb')
+        path = Path('target/atlas-glb/vikendi/tiles/22_27.glb')
         ground = read_mesh(path.read_bytes())['Ground']
         axis = lucerne.AXES['south']
         center = axis.origin + 40*axis.direction

@@ -27,6 +27,21 @@ SIGNATURE = Counter([
     *((DOCK2, -1., 0., 0., -1., x, 1332.6)
       for x in (6110.7, 6122.7, 6134.7, 6146.7, 6158.7, 6170.7, 6182.7)),
 ])
+SECOND = Counter([
+    (BASE, -1., 0., 0., -1., 6048.58, 1380.69),
+    (BASE, 1., 0., 0., 1., 6000.26, 1453.73),
+    (TOP, -.7071, -.7071, .7071, -.7071, 6048.58, 1380.69),
+    (TOP, .9962, .0872, -.0872, .9962, 6000.26, 1453.73),
+    (DOCK1, 1., 0., 0., 1., 6004.71, 1506.85),
+    (DOCK1, -1., 0., 0., -1., 6044.01, 1320.85),
+    (DOCK3, -1., 0., 0., -1., 6044.01, 1331.85),
+    *((DOCK3, 1., 0., 0., 1., 6004.71, z)
+      for z in (1372.85, 1413.85, 1454.85, 1495.85)),
+    *((DOCK3, -1., 0., 0., -1., 6044.02, z)
+      for z in (1372.85, 1413.85, 1454.85)),
+    *((DOCK2, -1., 0., 0., -1., x, 1332.6)
+      for x in (6000.3, 6012.3, 6024.3, 6036.3)),
+])
 BOUNDS = {
     BASE: [-3.08, -7.73, -.04, 3.08, 7.73, 26.11],
     TOP: [-18.12, -3.28, 25.15, 4.94, 3.28, 43.19],
@@ -52,7 +67,7 @@ def matches(slug, parts):
             if len(t) != 6 or not all(math.isfinite(v) for v in t):
                 return False
             entries.append((part['name'], *(round(v, 4) for v in t)))
-        return Counter(entries) == SIGNATURE
+        return Counter(entries) in (SIGNATURE, SECOND)
     except (KeyError, TypeError, ValueError):
         return False
 
@@ -64,7 +79,10 @@ def _valid(parts):
             if not np.allclose(part['local_bounds_m'], BOUNDS[name], atol=.01, rtol=0):
                 return False
             origin = part['origin_height_m']
-            if not math.isfinite(origin) or abs(origin - ORIGIN[name]) > .01:
+            anchor = tuple(part['transform'][4:])
+            target = {(6048.58, 1380.69): 5.29, (6000.26, 1453.73): 5.15}.get(
+                anchor, ORIGIN[name]) if name in (BASE, TOP) else ORIGIN[name]
+            if not math.isfinite(origin) or abs(origin - target) > .01:
                 return False
             expected = [origin + BOUNDS[name][2], origin + BOUNDS[name][5]]
             if not np.allclose(part['vertical_bounds_m'], expected, atol=.02, rtol=0):
@@ -142,12 +160,34 @@ def _counterweight(part):
     if len(sections) != 5:
         raise ValueError('missing crane sections')
     lower, upper = sections[2:4]
-    if abs(lower['height_m']-32.73) > .02 or abs(upper['height_m']-36.33) > .02:
+    origin = part['origin_height_m']
+    if abs(lower['height_m']-origin-27.6) > .02 or abs(upper['height_m']-origin-31.2) > .02:
         raise ValueError('unexpected crane sections')
     core = _section(lower).intersection(_section(upper))
-    if core.geom_type != 'Polygon' or not 43 < core.area < 46:
+    if core.geom_type != 'Polygon' or not 35 < core.area < 46:
         raise ValueError('unsupported crane body')
     return prism(core, bottom=lower['height_m'], top=upper['height_m'])
+
+
+def _crane_joint(base, top):
+    mesh = Mesh(base)
+    y = base['local_bounds_m'][5] - .2
+    mesh.beam((-1.05, y, 0), (1.05, y, 0), .3)
+    mesh.beam((0, y, -1.05), (0, y, 1.05), .3)
+    tip = top['origin_height_m'] + top['local_bounds_m'][2] + 1 - base['origin_height_m']
+    mesh.beam((0, y, 0), (0, tip, 0), .3)
+    return mesh.faces('wall_0')
+
+
+def _crane_details(cranes):
+    outputs = [_crane_frame(p) for p in cranes]
+    for top in (p for p in cranes if p['name'] == TOP):
+        outputs.append(_counterweight(top))
+        if len(cranes) > 2:
+            base = next(p for p in cranes if p['name'] == BASE and
+                        p['transform'][4:] == top['transform'][4:])
+            outputs.append(_crane_joint(base, top))
+    return outputs
 
 
 def build(parts, old, field):
@@ -156,8 +196,7 @@ def build(parts, old, field):
     try:
         cranes = [part for part in parts if part['name'] in (BASE, TOP)]
         docks = [part for part in parts if part['name'] not in (BASE, TOP)]
-        walls = _dock_walls(docks) + [_crane_frame(p) for p in cranes]
-        walls.append(_counterweight(next(p for p in cranes if p['name'] == TOP)))
+        walls = _dock_walls(docks) + _crane_details(cranes)
         result = {'deck_0': _decks(docks), 'wall_0': np.concatenate(walls).astype('<f4')}
         for faces in result.values():
             cross = np.cross(faces[:, 1]-faces[:, 0], faces[:, 2]-faces[:, 0])

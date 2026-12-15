@@ -26,7 +26,9 @@ def snapshot():
     models = {"a": dict(name=NAME, bbox=SOURCE_BOUNDS)}
     job = dict(instances=[("id", ["a", 1, 0, 0, 1, 255, 5, 3, 0])])
     tiles = {"0_0": blob("Ground", 10), "1_0": blob("roof_1", 254)}
-    return SimpleNamespace(slug="deston", models=models, field=None, tiles=tiles,
+    # Both posts land on flat terrain at the placement elevation.
+    field = SimpleNamespace(sample=lambda x, z: 3.)
+    return SimpleNamespace(slug="deston", models=models, field=field, tiles=tiles,
                            jobs={"0_0": job, "1_0": {}}, detail=tiles.__getitem__,
                            overview=blob("City_0_0", 5))
 

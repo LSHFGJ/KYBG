@@ -8,12 +8,12 @@ from forms import Mesh
 
 
 class Field:
-    def sample(self, east, south, raw=False):
+    def sample(self, east, south, *, raw=False):
         axis = np.array([.862, -.506])
         x = (np.array([east, south]) - city.TARGET) @ axis / (axis @ axis)
         if not raw:
-            return 2.6 if x < -280 else (3.1 if x > 120 else -13.)
-        return float(np.interp(x, [-290, -284, 124, 132], [2.6, 5.6, 5.6, 3.1]))
+            return 2.6 if x < -240 else (2.9 if x > 80 else -13.)
+        return 5.6 if -285 <= x <= 126 else (2.6 if x < 0 else 2.9)
 
 
 def parts():
@@ -62,12 +62,18 @@ class CitySpansTest(unittest.TestCase):
         target = next(p for p in group if p['name'] == city.SPAN and
                       np.linalg.norm(np.array(p['transform'][4:6]) - city.TARGET) < .01)
         mesh = Mesh(target)
-        for x in (-289, -285, -250, -180, -100, -10, 20, 60, 100, 125, 130):
+        for x in (-240, -180, -100, -10, 20, 60, 80):
             for z in (-12, 0, 12):
                 east, _, south = mesh.world([(x, 0, z)])[0]
                 road = heights(result['deck_0'], (east, south))
                 self.assertTrue(road, (x, z))
                 self.assertAlmostEqual(Field().sample(east, south, raw=True), max(road), delta=.15)
+    def test_opening_side_beams_and_piers(self):
+        group = parts()
+        result = city.build(group, {'wall_0': np.ones((1, 3, 3))}, Field())
+        target = next(p for p in group if p['name'] == city.SPAN and
+                      np.linalg.norm(np.array(p['transform'][4:6]) - city.TARGET) < .01)
+        mesh = Mesh(target)
         east, _, south = mesh.world([(-100, 0, 0)])[0]
         under = heights(result['wall_0'], (east, south))
         self.assertFalse(any(-10 < h < 4 for h in under))
@@ -85,6 +91,23 @@ class CitySpansTest(unittest.TestCase):
             top_and_base = heights(result['wall_0'], pier['transform'][4:])
             self.assertTrue(any(abs(y - 4.92) < .01 for y in top_and_base))
             self.assertTrue(any(abs(y + 12.84) < .01 for y in top_and_base))
+
+    def test_banks_join_ground_at_gentle_grade_and_narrow_ends(self):
+        group = parts()
+        result = city.build(group, {'wall_0': np.ones((1, 3, 3))}, Field())
+        mesh = Mesh(next(p for p in group if p['name'] == city.SPAN and
+                         np.linalg.norm(np.array(p['transform'][4:6]) - city.TARGET) < .01))
+        for start, end in ((-286.15, -250), (90, 126.15)):
+            for z in (-12, 0, 12):
+                points = mesh.world([(x, 0, z) for x in np.linspace(start, end, 9)])
+                levels = [max(heights(result['deck_0'], (e, n))) for e, _, n in points]
+                self.assertLess(max(abs(np.diff(levels))) / ((end-start)/8), .1)
+                ground_end = 0 if start < 0 else -1
+                e, _, n = points[ground_end]
+                self.assertAlmostEqual(Field().sample(e, n), levels[ground_end], delta=.03)
+            outer = start if start < 0 else end
+            e, _, n = mesh.world([(outer, 0, 13.2)])[0]
+            self.assertFalse(heights(result['deck_0'], (e, n)))
 
     def test_rejects_changed_or_mixed_family_and_bad_surface(self):
         group = parts()

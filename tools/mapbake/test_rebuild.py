@@ -1,11 +1,45 @@
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 
-from rebuild import changes, identify, summarize
+from house_groups import Plan
+from rebuild import _modified, changes, identify, summarize
 
 
 class RebuildTests(unittest.TestCase):
+    @patch("rebuild.classify", return_value="seawall")
+    @patch("rebuild.replacement")
+    @patch("rebuild._faces")
+    def test_group_replacement_keeps_separately_placed_access(self, faces, replacement, _):
+        group = dict(id="pier", keys=["dock"], parts=[dict(key="dock", name="Seawall")])
+        nodes = [dict(group="pier", role=role, audit=dict(source=uid))
+                 for role, uid in [("stair", "next_tile/stairs"), ("balcony", "platform")]]
+        triangles = np.array([[[0., 0., 0.], [0., 0., 2.], [2., 0., 0.]]], dtype="<f4")
+        faces.return_value = {"stair_0": triangles, "balcony_1": triangles+1}
+        replacement.return_value = {"deck_0": triangles+2}
+        edits = _modified(dict(nodes=nodes), ([group], None), [], slug="karakin")
+        for layer, original in faces.return_value.items():
+            np.testing.assert_array_equal(edits[2][layer], [original])
+            np.testing.assert_array_equal(edits[3][0][1][layer], original)
+        self.assertEqual(["deck_0"], list(replacement.return_value))
+
+    @patch("rebuild._faces", return_value={})
+    @patch("bungalow_wings.build")
+    def test_paired_wings_require_every_scheduled_group(self, build, _faces):
+        group = dict(id="right", parts=[dict(key="panel", name="sheet")])
+        plan = Plan(approved={frozenset(["panel"]): "bungalow_wing"})
+        body = dict(nodes=[])
+        build.return_value = {"roof_0": np.ones((2, 3, 3), dtype="<f4")}
+        result = _modified(body, ([group], None), [], slug="sanhok", plan=plan)
+        self.assertEqual({"right"}, result[0])
+        self.assertEqual("bungalow_wing", result[1][0]["kind"])
+        with self.assertRaisesRegex(ValueError, "scheduled"):
+            _modified(body, ([], None), [], slug="sanhok", plan=plan)
+        build.return_value = None
+        with self.assertRaisesRegex(ValueError, "scheduled"):
+            _modified(body, ([group], None), [], slug="sanhok", plan=plan)
+
     def test_unknown_part_keeps_a_mixed_group(self):
         names = {"SM_Baltic_Bridge_01_A", "Residential_01"}
         self.assertIsNone(identify(names, near_port=False))

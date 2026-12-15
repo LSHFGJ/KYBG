@@ -1,7 +1,7 @@
 import unittest
 
 import numpy as np
-from shapely.geometry import Polygon
+from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 
 import frost_halls
@@ -64,6 +64,44 @@ class FrostHallsTest(unittest.TestCase):
         old = {**self.old, 'roof_0': np.array([[[x-17, 45, z-9], [x+17, 45, z-9],
                                                  [x+17, 45, z+8]]], dtype='<f4')}
         self.assertIsNone(frost_halls.build(self.parts, old, None))
+
+    def test_protruding_walls_are_clipped_without_closing_a_door(self):
+        x, z = self.parts[0]['transform'][4:]
+        height = self.parts[0]['origin_height_m']
+        faces = []
+        for left, right, bottom in ((-4, -1, 0), (1, 4, 0), (-1, 1, 3)):
+            a, b = (x + left, height + bottom, z + 4), (x + right, height + bottom, z + 4)
+            c, d = (x + right, height + 11, z + 4), (x + left, height + 11, z + 4)
+            faces.extend(((a, b, c), (a, c, d)))
+        old = {**self.old, 'wall_0': np.asarray(faces, dtype='<f4')}
+        result = frost_halls.build(self.parts, old, None)
+        self.assertIsNotNone(result)
+        walls = result['wall_0']
+        fit = frost_halls._fit(self.parts, self.parts[0])
+        ridge, peak, _, right = fit
+        roof_at_wall = peak + (right - peak) * (4 - ridge) / (frost_halls.Z1 - ridge)
+        self.assertLessEqual(float(walls[:, :, 1].max()), height + roof_at_wall + .001)
+        door = Point(x, height + 1)
+        self.assertFalse(any(Polygon(face[:, :2]).covers(door) for face in walls))
+        self.assertTrue(np.all(np.linalg.norm(np.cross(walls[:, 1]-walls[:, 0],
+                                                       walls[:, 2]-walls[:, 0]), axis=1) > 1e-5))
+
+    def test_walls_outside_the_roof_are_untouched(self):
+        x, z = self.parts[0]['transform'][4:]
+        wall = np.array([[[x+20, 37, z], [x+20, 49, z], [x+22, 49, z]]], dtype='<f4')
+        result = frost_halls.build(self.parts, {**self.old, 'wall_0': wall}, None)
+        np.testing.assert_array_equal(wall, result['wall_0'])
+
+    def test_crossing_roof_boundary_preserves_outside_wall(self):
+        x, z = self.parts[0]['transform'][4:]
+        y = self.parts[0]['origin_height_m']
+        a, b = (x+16, y, z+4), (x+19, y, z+4)
+        c, d = (x+19, y+11, z+4), (x+16, y+11, z+4)
+        wall = np.array([[a, b, c], [a, c, d]], dtype='<f4')
+        result = frost_halls.build(self.parts, {**self.old, 'wall_0': wall}, None)
+        polygons = [Polygon(face[:, :2]) for face in result['wall_0']]
+        self.assertTrue(any(poly.covers(Point(x+18, y+10)) for poly in polygons))
+        self.assertFalse(any(poly.covers(Point(x+16.5, y+10)) for poly in polygons))
 
     def test_rotated_placement_uses_world_coordinates(self):
         angle = np.deg2rad(35)

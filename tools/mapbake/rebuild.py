@@ -7,9 +7,11 @@ from tiled_pipeline.export import indexed
 from tiled_pipeline.resources import bounds, parse_key
 
 import house_groups
+import pier_passages
 from bridges import BROKEN, COMPANIONS, DAMAGED_DECK, STAIRS, WALKWAY, WHARF, bridge, is_span
 from buildings import HALLS, rebuild_hall
 from cranes import NAMES, crane
+from floor_labels import realign
 from forms import Mesh
 from snow_spans import clear_rocks
 from rules import SUPPORT, extras, replacement, special
@@ -151,19 +153,50 @@ def _report(kind, parts, old, *, fresh):
                 before=summarize(old), after=summarize(fresh))
 
 
-def _modified(body, context, independent, *, slug):
-    removed, reports, additions, horizons = set(), [], defaultdict(list), []
+def _keep_access(group, nodes, layers):
+    """The baker attaches nearby stairs and landings to the nearest shell.
+
+    A replacement receives only the shell's parts. Do not discard attached
+    placements when it replaces the old walls and inferred floor plates.
+    """
+    old, fresh = layers
+    members = set(group.get("keys", ()))
+    attached = set()
+    for node in nodes:
+        source = node.get("audit", {}).get("source")
+        if source and source not in members and node["role"] in ("stair", "balcony"):
+            attached.add(node["role"])
+    kept = {name: faces for name, faces in old.items()
+            if name.split("_", 1)[0] in attached and name not in fresh}
+    return {**fresh, **kept} if kept else fresh
+
+
+def _families(body, context, *, slug, plan):
     groups, field = context
+    pending = plan.approved.copy() if plan else {}
     for group in groups:
         parts = group["parts"]
-        kind = classify(parts, slug=slug)
+        scheduled = pending.pop(frozenset(p["key"] for p in parts), None)
+        kind = scheduled or classify(parts, slug=slug)
         if kind is None:
             continue
         nodes = [n for n in body["nodes"] if n["group"] == group["id"]]
         old = _faces(nodes, ([group], field))
         fresh = replacement(kind, parts, old, field=field, fallback=construct, group=group)
-        if not fresh:
-            continue
+        if plan:
+            fresh = plan.support(kind, parts, fresh)
+        if scheduled and not fresh:
+            raise ValueError(f"could not rebuild scheduled {scheduled} in {group['id']}")
+        if fresh:
+            retained = _keep_access(group, nodes, (old, fresh))
+            yield group, kind, old, realign(kind, old, retained)
+    if pending:
+        raise ValueError("missing scheduled roof groups")
+
+
+def _modified(body, context, independent, *, slug, plan=None):
+    removed, reports, additions, horizons = set(), [], defaultdict(list), []
+    for group, kind, old, fresh in _families(body, context, slug=slug, plan=plan):
         if kind != "overview_roof":
             if not changes(old, old, fresh):
                 continue
@@ -171,10 +204,10 @@ def _modified(body, context, independent, *, slug):
             for name, faces in fresh.items():
                 additions[name].append(faces)
         horizons.append((group["id"], fresh))
-        reports.append(_report(kind, parts, old, fresh=fresh))
+        reports.append(_report(kind, group["parts"], old, fresh=fresh))
     if independent:
         kind = SUPPORT.get(slug, "walkway")
-        fresh = replacement(kind, independent, {}, field=field, fallback=construct)
+        fresh = replacement(kind, independent, {}, field=context[1], fallback=construct)
         for name, faces in fresh.items():
             additions[name].append(faces)
         horizons.append((None, fresh))
@@ -219,22 +252,43 @@ def _apply_houses(body, context, edits, *, plan):
         horizons.append((group["id"], walls))
 
 
-def rebuild(key, raw, *, field, models, current, overview, slug="erangel", plan=None):
+def _apply_piers(instances, nodes, edits, *, piers, context):
+    if not piers:
+        return nodes
+    _, reports, additions, horizons = edits
+    retained, selected = pier_passages.split(nodes, piers)
+    parts = {p["key"]: p for p in instances if p["key"] in piers}
+    walls = []
+    for node in selected:
+        part = parts[node["audit"]["source"]]
+        if pier_passages.crosses(part):
+            walls.append(pier_passages.opening(part))
+        else:
+            walls.append(_faces([node], context)["wall_0"])
+    fresh = {"wall_0": np.concatenate(walls)}
+    additions["wall_0"].append(fresh["wall_0"])
+    horizons.append((None, fresh))
+    reports.append(_report("bridge_piers", list(parts.values()), _faces(selected, context), fresh=fresh))
+    return retained
+
+
+def rebuild(key, raw, *, field, models, current, overview, slug="erangel", plan=None, piers=()):
     data = architecture.realize(raw, models, bounds(parse_key(key), field.origin))
     body = architecture.geometry(data, field)
     groups, nodes = body["groups"], body["nodes"]
     context = groups, field
     independent = extras(slug, data["instances"], raw.get("families", []))
-    edits = _modified(body, context, independent, slug=slug)
+    edits = _modified(body, context, independent, slug=slug, plan=plan)
     removed, reports, additions, horizons = edits
     if plan:
         _apply_houses(body, context, edits, plan=plan)
+    retained = _apply_piers(data["instances"], nodes, edits, piers=piers, context=context)
     if not horizons:
         return {}, {}, []
     far = _far(raw, context, horizons, label="City_" + key, overview=overview)
     if not removed and not additions:
         return {}, far, reports
-    retained = [n for n in nodes if n["group"] not in removed]
+    retained = [n for n in retained if n["group"] not in removed]
     decks = raw.get("decks", [])
     new = _faces(retained, context, decks=decks)
     for name, faces in additions.items():

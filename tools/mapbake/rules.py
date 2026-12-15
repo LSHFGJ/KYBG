@@ -1,10 +1,16 @@
 """Whitelist the map and family together. Never replace arbitrary neighbours."""
 from collections import Counter
 
+import adjacent_floors
+import alpine_plates
 import apartment_caps
+import bungalow_roofs
+import bungalow_wings
+import cottage_roofs
 import castle_spans
 import city_cranes
 import city_spans
+import courtyard_plates
 import dam_complex
 import delta_spans
 import desert_caps
@@ -33,19 +39,27 @@ import port_slabs
 import prison_sheds
 import residential_rows
 import river_spans
+import ruin_caps
 import rural_houses
 import shack_lintels
 import shelf_halls
+import ship_parts
+import shipyard_plates
 import shipyard_quay
 import silo_caps
 import snow_spans
+import steel_plates
 import storage_roofs
+import tenement_plates
 import tent_roofs
+import thatched_roofs
 import tiger_frames
 import town_caps
 import town_spans
 import volcano_halls
+import winter_attics
 import winter_glass
+import winter_storeys
 import yard_frames
 
 from bridges import STAIRS
@@ -69,11 +83,20 @@ COMPLEXES = {
     "rural_house": rural_houses, "hangar": hangar_roofs, "tent": tent_roofs,
     "town_roof": town_caps, "mill_floor": mill_plates, "desert_floor": desert_storeys,
     "snow_hall": frost_halls, "porch": porch_floors, "shack": shack_lintels,
-    "storage_roof": storage_roofs,
+    "storage_roof": storage_roofs, "shipyard_floor": shipyard_plates,
+    "bungalow": bungalow_roofs, "thatch": thatched_roofs, "cottage": cottage_roofs,
+    "ruin_roof": ruin_caps, "adjacent_floor": adjacent_floors,
+    "warehouse_floor": steel_plates, "courtyard_floor": courtyard_plates,
+    "tenement_floor": tenement_plates,
 }
+# A single group cannot establish that the opposite slope exists.
+PLANNED = {"bungalow_wing": bungalow_wings}
 # These repairs must also account for doors, fixtures and adjacent details.
-WITH_GROUP = {"row_roof": residential_rows, "industrial_halls": industrial_halls,
-              "factory": factory_caps}
+WITH_GROUP = {
+    "row_roof": residential_rows, "industrial_halls": industrial_halls,
+    "factory": factory_caps, "ship_part": ship_parts,
+    "alpine_floor": alpine_plates, "attic_floor": winter_attics, "winter_floor": winter_storeys,
+}
 SUPPORT = {"miramar": "desert_span", "sanhok": "jungle_span"}
 WAREHOUSE = "SM_Chimera_Local_Warehouse_01"
 PANELS = {WAREHOUSE: 1, WAREHOUSE+"_Roof": 1, WAREHOUSE+"_Roof_01": 16,
@@ -121,6 +144,8 @@ def replacement(kind, parts, old, *, field, fallback, group=None):
         return REPAIRS[kind].build(parts, old)
     if kind in COMPLEXES:
         return COMPLEXES[kind].build(parts, old, field)
+    if kind in PLANNED:
+        return PLANNED[kind].build(parts, old, field)
     if kind in WITH_GROUP:
         return WITH_GROUP[kind].build(parts, old, field, group=group)
     return fallback(parts)

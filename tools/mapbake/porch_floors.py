@@ -44,13 +44,13 @@ def _shower_matches(shower, house_transform, basis):
             and np.allclose(offset, SHOWER_OFFSET, atol=0.05, rtol=0))
 
 
-def _clip(vertices):
+def _clip(vertices, edge):
     result = []
     previous = vertices[-1]
     for current in vertices:
-        inside, was_inside = current[2] <= PORCH_EDGE, previous[2] <= PORCH_EDGE
+        inside, was_inside = current[2] <= edge, previous[2] <= edge
         if inside != was_inside:
-            fraction = (PORCH_EDGE - previous[2]) / (current[2] - previous[2])
+            fraction = (edge - previous[2]) / (current[2] - previous[2])
             result.append(previous + fraction * (current - previous))
         if inside:
             result.append(current)
@@ -92,36 +92,36 @@ def _top_polygons(top_faces):
     return [poly for poly in polygons if poly.is_valid and poly.area > 1e-9]
 
 
-def _cut_intervals(local, top):
+def _cut_intervals(local, top, edge):
     top_faces = local[np.all(np.abs(local[:, :, 1] - top) < 0.001, axis=1)]
     polygons = _top_polygons(top_faces)
     if not polygons:
         return None
     shape = unary_union(polygons)
     low, _, high, _ = shape.bounds
-    cross = shape.intersection(LineString([(low - 1, PORCH_EDGE), (high + 1, PORCH_EDGE)]))
+    cross = shape.intersection(LineString([(low - 1, edge), (high + 1, edge)]))
     segments = [cross] if cross.geom_type == 'LineString' else list(getattr(cross, 'geoms', []))
     intervals = [(line.bounds[0], line.bounds[2]) for line in segments
                  if line.geom_type == 'LineString' and line.length > 0.001]
     return intervals or None
 
 
-def _cut(mesh, triangles):
+def _cut(mesh, triangles, edge):
     local = (triangles - mesh.origin) @ np.linalg.inv(mesh.basis)
     bottom, top = local[:, :, 1].min(), local[:, :, 1].max()
     if not np.all((np.abs(local[:, :, 1] - bottom) < .001)
                   | (np.abs(local[:, :, 1] - top) < .001)):
         return None
-    intervals = _cut_intervals(local, top)
-    if not intervals or local[:, :, 2].max() <= PORCH_EDGE:
+    intervals = _cut_intervals(local, top, edge)
+    if not intervals or local[:, :, 2].max() <= edge:
         return None
     for triangle in local:
-        poly = _clip(triangle)
+        poly = _clip(triangle, edge)
         for i in range(1, len(poly) - 1):
             mesh.triangle([poly[0], poly[i], poly[i + 1]], role='slab')
     for low, high in intervals:
-        a, b = [low, bottom, PORCH_EDGE], [high, bottom, PORCH_EDGE]
-        c, d = [high, top, PORCH_EDGE], [low, top, PORCH_EDGE]
+        a, b = [low, bottom, edge], [high, bottom, edge]
+        c, d = [high, top, edge], [low, top, edge]
         mesh.triangle([a, b, c], role='slab')
         mesh.triangle([a, c, d], role='slab')
     output = mesh.faces('slab_0')
@@ -134,6 +134,49 @@ def _cut(mesh, triangles):
     return output if len(output) > cap_count else None
 
 
+ROOF_EDGE = 9.84
+
+
+def _layer(old, prefix, bounds):
+    found = []
+    for key, triangles in old.items():
+        if not key.startswith(prefix) or not _valid_slab(triangles):
+            continue
+        y = triangles[:, :, 1]
+        if np.allclose([y.min(), y.max()], bounds,
+                       atol=HEIGHT_TOLERANCE, rtol=0):
+            found.append(key)
+    return found[0] if len(found) == 1 else None
+
+
+def _wall(mesh, triangles):
+    local = (triangles - mesh.origin) @ np.linalg.inv(mesh.basis)
+    for triangle in local:
+        poly = _clip(triangle, PORCH_EDGE)
+        for i in range(1, len(poly) - 1):
+            mesh.triangle([poly[0], poly[i], poly[i + 1]], role='wall')
+    output = mesh.faces('wall_0')
+    if not len(output):
+        return None
+    area = np.linalg.norm(np.cross(output[:, 1] - output[:, 0],
+                                   output[:, 2] - output[:, 0]), axis=1)
+    output = output[area > 0]
+    return output if len(output) else None
+
+
+def _upper(parts, old, height):
+    wall = _layer(old, 'wall_', (height + 8.0, height + 12.85))
+    roof = _layer(old, 'roof_', (height + 12.55, height + 12.87))
+    if wall is None or roof is None:
+        return None
+    house = _part(parts, 'Kiki_Rural_03')
+    wall_faces = _wall(Mesh(house), old[wall])
+    roof_faces = _cut(Mesh(house), old[roof], ROOF_EDGE)
+    if wall_faces is None or roof_faces is None:
+        return None
+    return {wall: wall_faces, roof: roof_faces}
+
+
 def build(parts, old, field):
     if not matches('deston', parts):
         return None
@@ -144,9 +187,13 @@ def build(parts, old, field):
     key = _classify(old, height, len(parts) == 1)
     if key is None:
         return None
-    output = _cut(Mesh(house), old[key])
+    upper = _upper(parts, old, height)
+    if upper is None:
+        return None
+    output = _cut(Mesh(house), old[key], PORCH_EDGE)
     if output is None:
         return None
     result = dict(old)
     result[key] = output
+    result.update(upper)
     return result

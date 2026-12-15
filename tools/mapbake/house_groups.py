@@ -4,15 +4,32 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+import bungalow_wings
 import jungle_houses
 from forms import Mesh
 from pitched import _clean, _clip
+from roof_frames import FrameIndex
 
 
 @dataclass
 class Plan:
     houses: dict = field(default_factory=dict)
     retired: dict = field(default_factory=dict)
+    approved: dict = field(default_factory=dict)
+    frames: FrameIndex | None = None
+
+    def support(self, kind, parts, layers):
+        if self.frames is None or not layers:
+            return layers
+        return self.frames.attach(kind, parts, layers)
+
+
+def include_frames(snapshot, plans, keys):
+    if snapshot.slug != "sanhok":
+        return
+    frames = FrameIndex(snapshot)
+    for key in keys:
+        plans.setdefault(key, Plan()).frames = frames
 
 
 def _index(snapshot):
@@ -55,6 +72,10 @@ def schedule(snapshot):
         for owner, family in groups:
             jobs[owner].retired[family] = parts[0]
         assigned.update(groups)
+    for owner, members in bungalow_wings.collect(snapshot):
+        if (owner, members) in assigned:
+            raise ValueError(f"overlapping roof assignments in {owner}")
+        jobs[owner].approved[members] = "bungalow_wing"
     return dict(jobs)
 
 

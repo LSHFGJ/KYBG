@@ -1,6 +1,11 @@
 use map3d_core::{Bvh, Hit, Point, Query, Segment, Source, Tile, World, WorldRay, WorldResult};
 use std::{collections::BTreeSet, env, fs, path::Path};
 
+#[path = "crossings/buildings.rs"]
+mod buildings;
+#[path = "crossings/routes.rs"]
+mod routes;
+
 const DECK: u16 = 8;
 const LIFT: f32 = 1.4;
 const TOLERANCE: f32 = 0.6;
@@ -207,6 +212,7 @@ fn other_spans(slug: &str) -> Vec<Road> {
             lane([5963.47, 6722.01], [5996.03, 6711.51], [37.23, 38.12]),
             lane([5549.0, 7021.28], [5586.5, 7021.28], [37.60, 38.50]),
         ],
+        "deston" => vec![],
         _ => panic!("unexpected map {slug}"),
     }
 }
@@ -217,12 +223,12 @@ fn atlas_crossings_connect_in_both_views() {
     let root = env::var_os("KYBG_MAP3D_DIR").expect("set KYBG_MAP3D_DIR to the preview pack");
     let root = Path::new(&root);
     let mut failed = 0;
-    for slug in ["sanhok", "miramar", "rondo", "taego", "vikendi"] {
+    for slug in ["sanhok", "miramar", "rondo", "taego", "vikendi", "deston"] {
         for variant in ["exact_zstd", "zstd"] {
             let bytes = fs::read(root.join(variant).join(slug).join("overview.ktile")).unwrap();
             let far = Bvh::new(Tile::decode(&bytes).unwrap());
             let mut world = World::open(Source::new(root, slug, variant), BUDGET).unwrap();
-            for road in other_spans(slug) {
+            for road in other_spans(slug).into_iter().chain(routes::surveyed(slug)) {
                 print!("{slug} {variant} {:?} ", road.start);
                 failed += check(&mut world, &far, &road);
             }

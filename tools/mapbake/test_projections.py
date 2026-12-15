@@ -19,19 +19,43 @@ def scene(name="Boathouse"):
     return SimpleNamespace(models={"a": model}, jobs=jobs, field=field), SurfaceScan(field)
 
 
+def panel(h):
+    quad = np.array([(-2, h, -4), (-2, h, 8), (10, h, 8), (10, h, -4)])
+    return quad[[[0, 1, 2], [2, 3, 0]]]
+
+
 class ProjectionTest(unittest.TestCase):
+    def test_stacked_crossing_checks_every_surface_in_both_owner_orders(self):
+        snapshot, _ = scene("River_Bridge_01")
+        for order in ((-5, 19, 5), (19, 5, -5)):
+            grid = SurfaceScan(snapshot.field)
+            for height in order:
+                grid.add({"deck_0": panel(height)})
+            self.assertEqual([], inspect_surfaces(snapshot, grid)["leads"])
+        grid = SurfaceScan(snapshot.field)
+        grid.add({"deck_1": panel(19), "deck_-1": panel(-5)})
+        self.assertEqual("deck coverage", inspect_surfaces(snapshot, grid)["leads"][0]["kind"])
+
     def test_crossing_must_have_a_local_deck(self):
         snapshot, scan = scene("River_Bridge_01")
-        scan.decks[0] = 9
+        scan.add({"deck_0": panel(9) - (0, 0, 12)})
         scan.roofs.fill(9)
         scan.top.fill(9)
         res = inspect_surfaces(snapshot, scan)
         self.assertEqual(1, res["checked"])
         self.assertEqual("deck coverage", res["leads"][0]["kind"])
-        scan.decks.fill(9)
+        scan.add({"deck_0": panel(9)})
         self.assertFalse(inspect_surfaces(snapshot, scan)["leads"])
-        scan.decks.fill(-100)
+        scan = SurfaceScan(snapshot.field)
+        scan.add({"deck_0": panel(-100)})
         self.assertEqual(1, len(inspect_surfaces(snapshot, scan)["leads"]))
+
+    def test_duplicate_bridge_faces_vote_once_per_cell(self):
+        snapshot, scan = scene("River_Bridge_01")
+        tiny = panel(9) * (0.12, 1., 0.12) - (1., 0., 3.)
+        scan.add({"deck_0": np.tile(tiny, (8, 1, 1))})
+        lead, = inspect_surfaces(snapshot, scan)["leads"]
+        self.assertIn("1 of 32", lead["reason"])
 
     def test_rotated_footprint_excludes_courtyard_and_reports_partial_absence(self):
         snapshot, scan = scene()

@@ -11,19 +11,19 @@ from shapely.geometry import LineString, Point, Polygon
 import east_quay
 
 
-def crossing_at_height(faces, height, point):
+def crossing_at_height(faces, height, point, *, tolerance=.05):
     for face in faces:
         hits = []
         for a, b in zip(face, np.roll(face, -1, axis=0)):
             if (a[1] - height) * (b[1] - height) < 0:
                 t = (height-a[1])/(b[1]-a[1])
                 hits.append((a + t*(b-a))[[0, 2]])
-        if len(hits) == 2 and LineString(hits).distance(Point(*point)) < .05:
+        if len(hits) == 2 and LineString(hits).distance(Point(*point)) < tolerance:
             return True
     return False
 
 
-def actual_group():
+def actual_group(key='23_5/b/1147'):
     root = Path('target/atlas-input/taego')
     data = json.loads((root / 'prepass.json').read_bytes())['data']
     models = {}
@@ -36,7 +36,7 @@ def actual_group():
         stream.seek(job['span'][0])
         raw = json.loads(stream.read(job['span'][1]))
     rows = dict(raw['instances'])
-    keys = next(f for f in raw['families'] if '23_5/b/1147' in f)
+    keys = next(f for f in raw['families'] if key in f)
     parts = [instance_record(rows[k], models[rows[k][0]], key=k) for k in keys]
     return parts, packed_map.open_field(root, data['field'])
 
@@ -46,6 +46,7 @@ class EastQuayTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.parts, cls.field = actual_group()
+        cls.other, _ = actual_group('23_5/b/1151')
 
     def test_whitelist(self):
         minimal = [{'name': p['name'], 'transform': p['transform']} for p in self.parts]
@@ -102,6 +103,50 @@ class EastQuayTest(unittest.TestCase):
         parts[0]['origin_height_m'] = float('nan')
         self.assertIsNone(east_quay.build(parts, {'roof_5': []}, self.field))
         self.assertIsNone(east_quay.build(self.parts, {}, self.field))
+
+    def test_second_family_rebuild(self):
+        minimal = [{'name': p['name'], 'transform': p['transform']} for p in self.other]
+        self.assertEqual(18, len(minimal))
+        self.assertTrue(east_quay.matches('taego', minimal))
+        self.assertFalse(east_quay.matches('rondo', minimal))
+        self.assertFalse(east_quay.matches('taego', minimal[:-1]))
+        altered = copy.deepcopy(minimal)
+        altered[0]['transform'][4] += 1
+        self.assertFalse(east_quay.matches('taego', altered))
+        output = east_quay.build(self.other, {'roof_5': np.ones((1, 3, 3))}, self.field)
+        self.assertIsNotNone(output)
+        self.assertEqual({'wall_0', 'deck_0'}, set(output))
+        wall, deck = output['wall_0'], output['deck_0']
+        for x, z, y in ((6048, 1455, 5.32), (6001, 1393, 5.32), (6030, 1329, 3.3)):
+            self.assertTrue(any(np.allclose(face[:, 1], y, atol=.02) and
+                Polygon(face[:, (0, 2)]).covers(Point(x, z)) for face in deck))
+        for y in (-21.78, 4.97):
+            self.assertTrue(any(np.allclose(face[:, 1], y, atol=.02) and
+                Polygon(face[:, (0, 2)]).covers(Point(6048, 1455)) for face in wall))
+        overhead = [face for faces in output.values() for face in faces
+                    if face[:, 1].min() > 6.4 and face[:, 1].max() < 30
+                    and Polygon(face[:, (0, 2)]).area > .0001
+                    and Polygon(face[:, (0, 2)]).covers(Point(6048, 1455))]
+        self.assertFalse(overhead)
+        for x, z, y in ((6048.58, 1380.69, 31.3), (6000.26, 1453.73, 31.16)):
+            self.assertTrue(crossing_at_height(wall, y, (x, z), tolerance=.22))
+        self.assertGreater(float(wall[:, :, 1].max()), 48.3)
+        self.assertLess(float(wall[:, :, 1].max()), 48.6)
+        for faces in output.values():
+            cross = np.cross(faces[:, 1]-faces[:, 0], faces[:, 2]-faces[:, 0])
+            self.assertTrue(np.isfinite(faces).all())
+            self.assertTrue(np.all(np.linalg.norm(cross, axis=1) > 0))
+
+    def test_second_family_source_and_original_roof(self):
+        self.assertAlmostEqual(5.3, float(self.field.sample(6048, 1455, raw=True)), delta=.1)
+        self.assertLess(float(self.field.sample(6048, 1455)), 5.0)
+        path = Path('target/atlas-glb/taego/tiles/23_5.glb')
+        if not path.exists():
+            self.skipTest('original tile missing')
+        from mesh_io import read_mesh
+        roofs = read_mesh(path.read_bytes())['roof_5']
+        hits = [face for face in roofs if Polygon(face[:, (0, 2)]).covers(Point(6048, 1455))]
+        self.assertTrue(any(abs(float(f[:, 1].mean())-31.42) < .03 for f in hits))
 
     def test_section_backed_bodies_and_fail_closed(self):
         output = east_quay.build(self.parts, {'roof_5': np.ones((1, 3, 3))}, self.field)

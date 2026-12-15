@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from forms import Mesh
+from forms import Mesh, TRIANGLES, UP
 
 A = 'SM_DO_LucerneBridge01_MiddlePiece_A'
 B = 'SM_DO_LucerneBridge01_MiddlePiece_B'
@@ -12,10 +12,17 @@ BOUNDS = {A: [-8., -4.38, 0., 8.7, 4.38, 19.32],
           B: [-8., -4.38, 0., 8., 4.38, 16.19]}
 HALF_WIDTH = 2.69
 DECK_DEPTH = .30
+# Keep the edge across the first stair nosing after tile-local quantization.
+LANDING_OVERLAP = .015
 ROOF_THICKNESS = .15
 POST_WIDTH = .30
 POST_OFFSET = 2.50
 EAVE = 15.0
+# The A and B projections share the central ridge. Only the A variant
+# changes slope, beginning 3.10 m past the placement towards the bank.
+RIDGE = BOUNDS[B][5] - ROOF_THICKNESS
+PORTAL = BOUNDS[A][5] - ROOF_THICKNESS
+BREAK = 3.10
 POSITION_TOLERANCE = .12
 ROTATION_TOLERANCE = .003
 
@@ -105,9 +112,30 @@ def matches(slug, parts):
     return bool(slug == 'vikendi' and parts and _family(parts))
 
 
-def _roof(mesh, axis, start, *, end):
+def _entrance(mesh, axis, hinge, *, edge):
+    # Split the two skins along the same valley, from the common ridge
+    # to the outer eave. Opposite diagonals would intersect on a bent panel.
+    triangles = TRIANGLES.copy()
+    triangles[2:4] = [[4, 6, 5], [4, 7, 6]]
+    for side in (-HALF_WIDTH, HALF_WIDTH):
+        lower = np.array([(hinge, RIDGE, 0.), (edge, PORTAL, 0.),
+                          (edge, EAVE, side), (hinge, EAVE, side)]) + axis.pivot*UP
+        if (edge-hinge)*side < 0:
+            lower = lower[[0, 3, 2, 1]]
+        panel = np.vstack((lower, lower + ROOF_THICKNESS * UP))
+        for face in panel[triangles]:
+            mesh.triangle(face, role='roof')
+
+
+def _roof(mesh, axis, index):
     width = HALF_WIDTH
-    eave, ridge = axis.pivot+EAVE, axis.pivot+16.04
+    start, end = axis.edges[index:index+2]
+    if axis.names[index] == A:
+        sign = axis.signs[index]
+        hinge = axis.stations[index] + sign * BREAK
+        _entrance(mesh, axis, hinge, edge=end if sign > 0 else start)
+        start, end = (start, hinge) if sign > 0 else (hinge, end)
+    eave, ridge = axis.pivot+EAVE, axis.pivot+RIDGE
     for left, right, low, high in ((-width, 0., eave, ridge),
                                    (0., width, ridge, eave)):
         mesh.panel([(start, low, left), (end, low, left),
@@ -142,9 +170,9 @@ def _landing(mesh, axis, stations, *, field):
     ground = _ground(axis, stations, field)
     if not np.isfinite(ground).all():
         raise ValueError('invalid bridge landing terrain')
-    is_first = abs(stations[0]-axis.ends[0]) < .01
+    is_first = stations[0] < 0
     edge = 0 if is_first else -1
-    distance = np.abs(stations-stations[edge])/4.
+    distance = np.abs(stations-stations[edge]) / (stations[-1]-stations[0])
     base = axis.height(stations)[:, None]
     heights = np.maximum(base+(ground[edge]-base[edge]+.03)*(1-distance[:, None]), ground+.03)
     for i in range(len(stations)-1):
@@ -157,11 +185,15 @@ def _deck(mesh, axis, index, *, field):
     lo = index == 0 and axis.grounded[0]
     hi = index == len(axis.stations)-1 and axis.grounded[1]
     if lo:
-        _landing(mesh, axis, np.linspace(start, start+4, 9), field=field)
+        _landing(mesh, axis, np.linspace(start-LANDING_OVERLAP, start+4, 9), field=field)
         start += 4
+    elif index == 0:
+        start -= LANDING_OVERLAP
     if hi:
-        _landing(mesh, axis, np.linspace(end-4, end, 9), field=field)
+        _landing(mesh, axis, np.linspace(end-4, end+LANDING_OVERLAP, 9), field=field)
         end -= 4
+    elif index == len(axis.stations)-1:
+        end += LANDING_OVERLAP
     h = np.array([axis.height(start), axis.height(end)])
     _slab(mesh, (start, end), (-HALF_WIDTH, HALF_WIDTH), heights=np.repeat(h[:, None], 2, axis=1))
 
@@ -219,7 +251,7 @@ def build(parts, old, field):
     for index, points in zip(indices, stations):
         mesh = Mesh(template)
         _deck(mesh, axis, index, field=field)
-        _roof(mesh, axis, axis.edges[index], end=axis.edges[index+1])
+        _roof(mesh, axis, index)
         for point in points:
             _supports(mesh, axis, point, ground=next(levels))
         for layer in mesh.layers:

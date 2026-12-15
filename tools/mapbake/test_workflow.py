@@ -5,10 +5,22 @@ import unittest
 
 from atlas import checkpoint
 from publish import verify_sources
-from review import _rows, _unresolved, render_index, roof_findings, surface_rows
+from review import _rows, _unresolved, render_index, review_map, roof_findings, surface_rows
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_sheet_findings_and_sample_counts_reach_the_review(self):
+        manifest = dict(slug="sanhok", source_stats={}, extent_m=[0, 256])
+        snap = SimpleNamespace(slug="sanhok", manifest=manifest, jobs={}, tiles={}, source=None)
+        lead = dict(kind="sheet coverage", tile="0_1", uid="panel", status="review")
+        survey = dict(checked=0, leads=[], sheets=dict(checked=17, cells=12, leads=[lead]))
+        with TemporaryDirectory() as root:
+            folder = Path(root)
+            (folder / "inspection.json").write_text("[]")
+            data = review_map(snap, folder, {}, workers=1, survey=survey)
+            self.assertEqual([lead], data["findings"])
+            self.assertEqual((17, 12), (data["sheet_checked"], data["sheet_cells"]))
+
     def test_ancillary_placements_do_not_hide_buildings_in_the_review_queue(self):
         evidence = dict(kind="surface gap", tile="0_0", uid="a", status="review",
                         reason="No surface.", model="Heaven_Billboard04")

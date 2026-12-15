@@ -65,3 +65,48 @@ class CrossingTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
+class RotatedCrossingTests(unittest.TestCase):
+    def group(self):
+        return [{'name': name, 'transform': list(frame), 'origin_height_m': 8.6,
+                 'local_bounds_m': crossing.BOUNDS[name]}
+                for name, frame in crossing.ROTATED_FRAMES]
+
+    def test_real_group_deck_connects_banks_and_keeps_pier_gaps(self):
+        class Banks:
+            def sample(self, x, z, raw=False):
+                axis = np.array([-.8136, .5814])
+                station = np.dot(np.array([x-1673.97, z-3751.67]), axis)
+                return float(np.interp(station, [-14.52, 0, 19.5, 156, 175.5, 194.38],
+                                       [8.24, 6.48, -.7, -.63, 5.94, 8.51]))
+        group = self.group()
+        self.assertTrue(crossing.matches('taego', group))
+        out = crossing.build(group, {'wall_0': np.ones((1, 3, 3))}, Banks())
+        self.assertIsNotNone(out)
+        deck = out['deck_0']
+        origin = np.array([1673.97, 3751.67])
+        axis = np.array([-.8136, .5814])
+        station = (deck[:, :, (0, 2)] - origin) @ axis
+        for x in (-14.52, 0, 19.5, 156, 175.5, 194.37):
+            self.assertTrue(np.any(np.isclose(station, x, atol=.04)), x)
+        self.assertTrue(np.any(np.isclose(deck[:, :, 1], 8.24, atol=.02)))
+        self.assertTrue(np.any(np.isclose(deck[:, :, 1], 8.51, atol=.02)))
+        width = (deck[:, :, (0, 2)] - origin) @ np.array([-.5814, -.8136])
+        self.assertAlmostEqual(8.3, np.ptp(width), delta=.02)
+        for layer in out.values():
+            area = np.linalg.norm(np.cross(layer[:, 1]-layer[:, 0],
+                                           layer[:, 2]-layer[:, 0]), axis=1)
+            self.assertTrue(np.all(area > 0))
+        wall = out['wall_0']
+        center = wall.mean(axis=1)
+        local = (center[:, (0, 2)] - origin) @ axis
+        lateral = (center[:, (0, 2)] - origin) @ np.array([-.5814, -.8136])
+        self.assertFalse(np.any((local > 23) & (local < 34) &
+                                (abs(lateral) < 3) & (center[:, 1] < 8.2)))
+        self.assertFalse(crossing.matches('taego', group[:-1]))
+        self.assertFalse(crossing.matches('taego', group + [group[0]]))
+        class High:
+            def sample(self, x, z, raw=False): return 20.
+        self.assertIsNone(crossing.build(group, {'wall_0': np.ones((1, 3, 3))}, High()))
+        group[0]['transform'][4] += .1
+        self.assertFalse(crossing.matches('taego', group))

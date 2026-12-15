@@ -28,7 +28,9 @@ TARGET = (7374.36, 6212.14)
 DEPTH = .75
 HALF_WIDTH = 13.68
 EDGE_WIDTH = .7
-BANKS = ((-290, -288, -286, -284), (124, 125, 126, 127, 128, 129, 130, 132))
+NARROW_WIDTH = 12.9
+MAX_GRADE = .1
+WING_TIP_LENGTH = 3.7
 
 
 def _target(parts):
@@ -108,40 +110,75 @@ def _verified_surface(parts, field):
     return True
 
 
-def _bank_levels(mesh, field, stations):
-    levels = np.array([[_raw(mesh, field, x, z=z) for z in (-10, 0, 10)]
-                       for x in stations], dtype=float)
-    if not np.isfinite(levels).all() or np.any(np.abs(np.diff(levels, axis=0)) > 3.1):
-        return None
-    inner = levels[-1] if stations[0] < 0 else levels[0]
-    outer = levels[0] if stations[0] < 0 else levels[-1]
-    endpoint = stations[0] if stations[0] < 0 else stations[-1]
-    ground = [field.sample(e, s) for e, _, s in mesh.world([(endpoint, 0, z) for z in (-10, 0, 10)])]
-    if np.any(np.abs(inner - 5.62) > .3) or np.any(np.abs(outer - ground) > .3):
-        return None
-    levels[-1 if stations[0] < 0 else 0] = 5.62
-    return levels - mesh.origin[1]
+def _bank_specs(parts, mesh):
+    spans = []
+    inverse = np.linalg.inv(mesh.basis)
+    for part in parts:
+        if part['name'] != EDGE:
+            continue
+        points = Mesh(part).world([(-36.15, 0, 0), (0, 0, 0)])
+        local = (points - mesh.origin) @ inverse
+        spans.append(sorted(local[:, 0]))
+    spans.sort()
+    if len(spans) != 2 or not np.allclose(spans, [(-286.15, -250), (90, 126.15)], atol=.3):
+        raise ValueError('unexpected wing placement')
+    return spans
 
 
-def _bank(mesh, stations, levels):
-    offsets = (-HALF_WIDTH, -10, 0, 10, HALF_WIDTH)
-    samples = (0, 0, 1, 2, 2)
-    for i, (start, end) in enumerate(zip(stations, stations[1:])):
+def _ground(mesh, field, x, *, z):
+    east, _, south = mesh.world([(x, 0, z)])[0]
+    return field.sample(east, south)
+
+
+def _bank_levels(mesh, field, span):
+    start, end = span
+    outer, inner = (start, end) if start < 0 else (end, start)
+    offsets = (-NARROW_WIDTH, -10, 0, 10, NARROW_WIDTH)
+    ground = np.array([_ground(mesh, field, outer, z=z) for z in offsets])
+    top = mesh.origin[1] + .12
+    if not np.isfinite(ground).all() or np.any(abs(top - ground) / abs(inner - outer) > MAX_GRADE):
+        return None
+    middle = (inner + outer) / 2
+    terrain = [_ground(mesh, field, middle, z=z) for z in (-10, 0, 10)]
+    if not np.isfinite(terrain).all() or np.any(np.array(terrain) > (top + ground[1:4]) / 2 + .2):
+        return None
+    return ground - mesh.origin[1]
+
+
+def _ramp_stations(span):
+    start, end = span
+    if start < 0:
+        return (start, start + WING_TIP_LENGTH, end), (NARROW_WIDTH, 13.6, HALF_WIDTH)
+    return (start, end - WING_TIP_LENGTH, end), (HALF_WIDTH, 13.6, NARROW_WIDTH)
+
+
+def _ramp_rows(span, ground):
+    stations, widths = _ramp_stations(span)
+    outer = span[0] if span[0] < 0 else span[1]
+    inner = span[1] if span[0] < 0 else span[0]
+    rows = []
+    for x, width in zip(stations, widths):
+        fraction = (x - outer) / (inner - outer)
+        levels = ground + fraction * (.12 - ground) - DEPTH
+        rows.append([(x, y, z) for y, z in zip(levels, (-width, -10, 0, 10, width))])
+    return rows
+
+
+def _bank(mesh, span, ground):
+    rows = _ramp_rows(span, ground)
+    for a, b in zip(rows, rows[1:]):
         for j in range(4):
-            near, far = offsets[j:j+2]
-            y = levels[i:i+2, [samples[j], samples[j+1]]] - DEPTH
-            mesh.panel([(start, y[0, 0], near), (end, y[1, 0], near),
-                        (end, y[1, 1], far), (start, y[0, 1], far)],
-                       DEPTH, role='deck')
+            mesh.panel([a[j], b[j], b[j+1], a[j+1]], DEPTH, role='deck')
 
 
-def _carriageway(mesh, banks):
-    mesh.box((-284, .12-DEPTH, -HALF_WIDTH),
-             (124, .12, HALF_WIDTH), role='deck')
+def _carriageway(mesh, spans, banks):
+    left, right = spans[0][1], spans[1][0]
+    mesh.box((left, .12-DEPTH, -HALF_WIDTH),
+             (right, .12, HALF_WIDTH), role='deck')
     for z in (-HALF_WIDTH, HALF_WIDTH - EDGE_WIDTH):
-        mesh.box((-284, -3.01, z), (124, .12, z + EDGE_WIDTH))
-    for stations, levels in zip(BANKS, banks):
-        _bank(mesh, stations, levels)
+        mesh.box((left, -3.01, z), (right, .12, z + EDGE_WIDTH))
+    for span, ground in zip(spans, banks):
+        _bank(mesh, span, ground)
 
 
 def _support(part, layers):
@@ -160,10 +197,11 @@ def _build(parts, field):
     if not _parts_valid(parts) or not _verified_surface(parts, field):
         return None
     mesh = Mesh(_target(parts))
-    banks = [_bank_levels(mesh, field, stations) for stations in BANKS]
+    spans = _bank_specs(parts, mesh)
+    banks = [_bank_levels(mesh, field, span) for span in spans]
     if any(levels is None for levels in banks):
         return None
-    _carriageway(mesh, banks)
+    _carriageway(mesh, spans, banks)
     layers = defaultdict(list)
     for name in mesh.layers:
         layers[name].append(mesh.faces(name))

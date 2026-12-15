@@ -74,6 +74,38 @@ class LongSpansTest(unittest.TestCase):
             self.assertAlmostEqual(Field().sample(target[0],target[2]) + .05,
                                    float(vertices[close,1].max()), places=2)
 
+    def test_understructure_supports_independent_piers(self):
+        from forms import Mesh
+        from shapely.geometry import Point, Polygon
+        stations = ((0, (12.60, 65.10)), (3, (46.89, 93.89)),
+                    (4, (.80, 47.50, 100.01)))
+        for index, xs in stations:
+            span = family()[index]
+            faces = bridge._part_mesh(span, Field()).faces('wall_0')
+            local = (faces - Mesh(span).origin) @ np.linalg.inv(Mesh(span).basis)
+            bottom = [Polygon(t[:, [0, 2]]) for t in local
+                      if np.allclose(t[:, 1], -6.24, atol=.01)]
+            for x in xs:
+                self.assertTrue(any(poly.covers(Point(x, 0)) for poly in bottom))
+            self.assertFalse(any(poly.covers(Point(25, 0)) for poly in bottom))
+            self.assertGreater(float(faces[:, :, 1].min()), 8.6)
+
+    def test_eastern_piers_and_main_deck(self):
+        from forms import Mesh
+        from shapely.geometry import Point, Polygon
+        parts = [part(n, list(t), h) for n,t,h in bridge.FAMILIES[1]]
+        for index, stations in ((1, (53.5,92.5,131.5)),
+                                (3, (30.49,69.5,108.5))):
+            span = parts[index]
+            mesh = bridge._part_mesh(span, Field())
+            local = (mesh.faces('wall_0') - Mesh(span).origin) @ np.linalg.inv(Mesh(span).basis)
+            bottom = [Polygon(t[:,[0,2]]) for t in local
+                      if np.allclose(t[:,1], -6.24, atol=.01)]
+            for x in stations:
+                self.assertTrue(any(poly.covers(Point(x, 0)) for poly in bottom))
+            deck = mesh.faces('deck_0')
+            self.assertAlmostEqual(16.2, float(np.median(deck[:,:,1].max(axis=1))), delta=.7)
+
     def test_gap_and_ambiguous_terrain(self):
         from forms import Mesh
         spec = bridge.FAMILIES[3][0]

@@ -7,6 +7,8 @@ from pathlib import Path
 import numpy as np
 
 import house_groups
+import landings
+import pier_passages
 from bake import OVERVIEW, write_json
 from mesh_io import read_mesh, replace_mesh
 from rebuild import rebuild
@@ -14,8 +16,8 @@ from rebuild import rebuild
 
 # Each worker inherits the same read-only input, including the height grids.
 def _init(inputs, overview, output):
-    global _snapshot, _plans, _overview, _output
-    _snapshot, _plans = inputs
+    global _snapshot, _plans, _piers, _overview, _output
+    _snapshot, _plans, _piers = inputs
     _overview, _output = overview, output
 
 
@@ -34,9 +36,12 @@ def _tile(key):
     s = _snapshot
     try:
         blob = s.detail(key)
+        current = read_mesh(blob)
         near, far, notes = rebuild(key, s.jobs[key], field=s.field, models=s.models,
-                                   current=read_mesh(blob), overview=_overview, slug=s.slug,
-                                   plan=_plans.get(key))
+                                   current=current, overview=_overview, slug=s.slug,
+                                   plan=_plans.get(key), piers=_piers.get(key, ()))
+        landings.connect(s, key, notes, detail=current, decks=near.get("deck_0"),
+                         overview=_overview, updates=far)
         if near:
             (_output / (key + ".glb")).write_bytes(_replace(blob, near))
         return key, far, notes, bool(near)
@@ -47,7 +52,9 @@ def _tile(key):
 def regenerate(snapshot, output: Path, *, workers):
     findings = snapshot.inspect()
     plans = house_groups.schedule(snapshot)
-    keys = {f["tile"] for f in findings if f["proposal"]} | plans.keys()
+    piers = pier_passages.plan(snapshot)
+    keys = {f["tile"] for f in findings if f["proposal"]} | plans.keys() | piers.keys()
+    house_groups.include_frames(snapshot, plans, keys)
     # Start expensive tiles first and merge in a stable order.
     ordered = sorted(keys, key=lambda k: (-snapshot.tiles[k]["mesh_seconds"], k))
     print(snapshot.slug, len(keys), Counter(n["proposal"] for n in findings), flush=True)
@@ -56,7 +63,7 @@ def regenerate(snapshot, output: Path, *, workers):
     write_json(output / "inspection.json", findings)
     overview = read_mesh(snapshot.overview)
     updates, changes = {}, {}
-    args = (snapshot, plans), overview, tiles
+    args = (snapshot, plans, piers), overview, tiles
     with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("fork"),
                              initializer=_init, initargs=args) as pool:
         for key, far, reports, changed in pool.map(_tile, ordered):
@@ -64,6 +71,7 @@ def regenerate(snapshot, output: Path, *, workers):
             updates.update(far)
             if reports or changed or far:
                 changes[key] = reports
+    pier_passages.confirm(piers, changes)
     if updates:
         (tiles.parent / OVERVIEW).write_bytes(_replace(snapshot.overview, updates))
     print(snapshot.slug, len(changes), Counter(n["kind"] for rs in changes.values() for n in rs), flush=True)

@@ -38,6 +38,18 @@ RAISE = 1.04
 GROUND_STATION = -32.
 GROUND_CLEARANCE = .05
 GAP_EDGE = 12.4
+# Pillar positions projected into the five reviewed main-span frames.
+PIER_STATIONS = {
+    (1532., 3853.14): (12.60, 65.10),
+    (1759.79, 3690.34): (46.89, 93.89),
+    (1645.91, 3771.75): (.80, 47.50, 100.01),
+    (4283.11, 2749.2): (53.50, 92.50, 131.50),
+    (4290.02, 2889.03): (30.49, 69.50, 108.50),
+}
+GIRDER_EDGES = ((-11.73, -10.88), (10.88, 11.73))
+CROSS_BEAM_BOTTOM = -6.24
+CROSS_BEAM_DEPTH = .8
+CROSS_BEAM_HALF_WIDTH = .75
 
 
 def _same(part, expected):
@@ -89,6 +101,19 @@ def _bridge(part, mesh):
                         (a,h,edge+RAIL_WIDTH)], RAIL_HEIGHT, role='wall')
 
 
+def _understructure(part, mesh):
+    left, _, low, right, _, top = part['local_bounds_m']
+    for back, front in GIRDER_EDGES:
+        mesh.box((left, low, back), (right, top-DECK_THICKNESS, front))
+    point = np.asarray(part['transform'][4:])
+    stations = next(value for key, value in PIER_STATIONS.items()
+                    if np.linalg.norm(point - key) < .1)
+    for x in stations:
+        mesh.box((x-CROSS_BEAM_HALF_WIDTH, CROSS_BEAM_BOTTOM, GIRDER_EDGES[0][0]),
+                 (x+CROSS_BEAM_HALF_WIDTH, CROSS_BEAM_BOTTOM+CROSS_BEAM_DEPTH,
+                  GIRDER_EDGES[1][1]))
+
+
 def _approach(part, mesh, field):
     left, back, _, _, front, top = part['local_bounds_m']
     if abs(part['transform'][4] - 1416.35) < .1:
@@ -131,6 +156,8 @@ def _part_mesh(part, field):
         _tractor(part, mesh)
         return mesh
     _bridge(part, mesh)
+    if part['name'] == SPAN:
+        _understructure(part, mesh)
     if part['name'] == END:
         try:
             _approach(part, mesh, field)

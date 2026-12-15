@@ -85,9 +85,7 @@ class ShipyardQuayTests(unittest.TestCase):
     def test_source_and_glb_confirm_buried_quay(self):
         self.assertIn('slab_-4', self.old)
         self.assertIn('wall_-4', self.old)
-        path = Path('dist/atlas-verified/taego/models/tiles/20_5.glb')
-        if not path.exists():
-            path = Path('target/atlas-glb/taego/tiles/20_5.glb')
+        path = Path('target/atlas-glb/taego/tiles/20_5.glb')
         mesh = read_mesh(path.read_bytes())
         self.assertTrue(np.array_equal(mesh['wall_-4'], self.old['wall_-4']))
         self.assertAlmostEqual(2.15, ground_at(mesh['Ground'], 5147.35, 1337.22), delta=.02)
@@ -181,9 +179,7 @@ class ShipyardQuayTests(unittest.TestCase):
                    ('24_5', 6271.08, 1398.04, -1.04)]
         for tile, x, z, expected in samples:
             with self.subTest(tile=tile):
-                path = Path('dist/atlas-verified/taego/models/tiles') / (tile + '.glb')
-                if not path.exists():
-                    path = Path('target/atlas-glb/taego/tiles') / (tile + '.glb')
+                path = Path('target/atlas-glb/taego/tiles') / (tile + '.glb')
                 height = ground_at(read_mesh(path.read_bytes())['Ground'], x, z)
                 self.assertAlmostEqual(expected, height, delta=.04)
                 self.assertLess(height, 3.08)

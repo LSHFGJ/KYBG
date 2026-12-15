@@ -9,6 +9,7 @@ import re
 import numpy as np
 from shapely import prepare
 
+from highpoints import SurfaceIndex
 from projections import Plan, _loc, _region, measure, projection
 
 
@@ -23,28 +24,6 @@ MIN_SAMPLES = 12
 SAME_PIVOT_M = .10
 SAME_FRAME = .03
 STOREY = re.compile(r"(?:^|_)(?:[0-9]+F|F[0-9]+|INT|EXT|Inside|Interior|Exterior)(?:_|$)", re.I)
-
-
-class Slabs:
-    """Sparse index over all tile owners, preserving negative and stacked heights."""
-    def __init__(self, scan):
-        self.shape = scan.top.shape
-        if not scan.slabs:
-            self.cells = np.empty(0, dtype=np.int64)
-            self.heights = np.empty(0)
-            return
-        cells, heights = (np.concatenate(chunks) for chunks in zip(*scan.slabs))
-        order = cells.argsort()
-        self.cells = cells[order]
-        self.heights = heights[order]
-
-    def query(self, points):
-        pixels = np.ravel_multi_index(points, self.shape)
-        first = np.searchsorted(self.cells, pixels)
-        counts = np.searchsorted(self.cells, pixels, side="right") - first
-        starts = np.cumsum(counts) - counts
-        indices = np.repeat(first - starts, counts) + np.arange(counts.sum())
-        return self.cells[indices], self.heights[indices]
 
 
 def _plan(model):
@@ -129,7 +108,7 @@ def _cuts(row, peers, models):
 def inspect_plates(snapshot, scan):
     field = getattr(snapshot.field, "field", snapshot.field)
     plans = {k: _plan(m) for k, m in snapshot.models.items()}
-    index = Slabs(scan)
+    index = SurfaceIndex(scan.top.shape, scan.slabs)
     count, findings = 0, []
     for key, job in sorted(snapshot.jobs.items()):
         aligned = _aligned(job, snapshot.models)

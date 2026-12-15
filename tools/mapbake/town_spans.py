@@ -1,4 +1,4 @@
-"""Open two surveyed Rondo town bridges and connect their approaches."""
+"""Open surveyed Rondo town bridges and connect their approaches."""
 from collections import Counter, namedtuple
 
 import numpy as np
@@ -32,6 +32,7 @@ MAX_RAMP_DELTA = 1.8
 WIDE_RAMP_DELTA = 2.1
 RAMP_CLEARANCE = .2
 NARROW_WIDTH = 3.5
+BANK_OVERLAP_M = .005
 Profile = namedtuple('Profile', 'origin axis inner outer deck width max_delta')
 # Reviewed: body frame, body height, L04 frames, L04 height, inner and outer stations.
 NARROW_SITES = (
@@ -169,8 +170,12 @@ def _narrow_build(parts, field, site):
 
 def _narrow_panels(mesh, profile, banks):
     inner, outer, deck = profile.inner, profile.outer, profile.deck
-    sections = [(-outer, banks[0]), (-inner, [deck]*3), (0., [deck]*3),
-                (inner, [deck]*3), (outer, banks[1])]
+    # Meet the measured bank at the outer edge. Clear the interpolated
+    # terrain triangle just inside that contact, keeping the flat span level.
+    first = [np.asarray(end) + (deck - np.asarray(end))/(outer-inner) + .05 for end in banks]
+    end = outer + BANK_OVERLAP_M
+    sections = [(-end, banks[0]), (1-outer, first[0]), (-inner, [deck]*3), (0., [deck]*3),
+                (inner, [deck]*3), (outer-1, first[1]), (end, banks[1])]
     _panels(mesh, profile, sections)
 
 

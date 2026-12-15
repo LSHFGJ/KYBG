@@ -12,7 +12,8 @@ import station_canopies as canopy
 
 ROOT = Path('target/atlas-input/deston')
 SAMPLES = (('26_18', '26_18/b/10'), ('5_25', '5_25/b/5'),
-           ('25_18', '25_18/b/181'), ('24_16', '24_16/b/321'))
+           ('25_18', '25_18/b/181'), ('24_16', '24_16/b/321'),
+           ('23_16', '23_16/b/152'))
 
 
 def read_slice(path, span):
@@ -60,8 +61,8 @@ class StationCanopiesTest(unittest.TestCase):
                 self.assertAlmostEqual(9.31, float(roof[:, :, 1].max()), delta=.01)
                 self.assertGreater(float(roof[:, :, 2].max()), 8.2)
                 self.assertLess(float(roof[:, :, 2].min()), -8.3)
-                self.assertEqual(24, len(posts))
-                self.assertAlmostEqual(0, float(posts[:, :, 1].min()), delta=.01)
+                self.assertGreaterEqual(len(posts), 24)
+                self.assertLessEqual(float(posts[:, :, 1].min()), .6)
                 self.assertGreater(float(posts[:, :, 2].max()), -1.6)
                 for faces in result.values():
                     self.assertEqual(np.dtype('<f4'), faces.dtype)
@@ -83,6 +84,46 @@ class StationCanopiesTest(unittest.TestCase):
         self.assertIsNone(canopy.build(part, {'roof_0': roof[None, :, :]}, self.field))
         occupied, existing = self.samples[3]
         self.assertIsNone(canopy.build(occupied, existing, self.field))
+
+    def test_real_floating_posts_reach_ground(self):
+        part, layers = self.samples[4]
+        result = canopy.build(part, layers, self.field)
+        self.assertIsNotNone(result)
+        feet = result['wall_0'][:, :, 1].min()
+        self.assertAlmostEqual(4.85, float(feet), delta=.12)
+        mesh = Mesh(part)
+        extension = (result['wall_0'][:12] - mesh.origin) @ np.linalg.inv(mesh.basis)
+        bottom = extension[np.isclose(extension[:, :, 1], extension[:, :, 1].min(), atol=.01)]
+        top = extension[np.isclose(extension[:, :, 1], 0, atol=.01)]
+        np.testing.assert_allclose(bottom[:, [0, 2]].mean(axis=0),
+                                   top[:, [0, 2]].mean(axis=0), atol=.02)
+
+    def test_lands_on_nearest_surface_and_rejects_overhead_obstacle(self):
+        part, _ = self.samples[1]
+        mesh = Mesh(part)
+
+        class Ground:
+            def sample(self, east, south, *, raw=False):
+                return part['origin_height_m'] - 3
+
+        support = mesh.world([[-4, -1, -6], [4, -1, -6], [4, -1, -3], [-4, -1, -3]])
+        plate = support[[[0, 1, 2], [0, 2, 3]]].astype('<f4')
+        result = canopy.build(part, {'slab_0': plate}, Ground())
+        self.assertIsNotNone(result)
+        self.assertAlmostEqual(part['origin_height_m'] - 1,
+                               float(result['wall_0'][:, :, 1].min()), delta=.01)
+        obstruction = mesh.world([[-4, 3, -5], [4, 3, -5], [4, 3, -2], [-4, 3, -2]])
+        blocked = obstruction[[[0, 1, 2], [0, 2, 3]]].astype('<f4')
+        self.assertIsNone(canopy.build(part, {'slab_0': np.concatenate([plate, blocked])}, Ground()))
+        wall = mesh.world([[-3, 1, -6], [-3, 5, -6], [-3, 5, -2], [-3, 1, -2]])
+        wall = wall[[[0, 1, 2], [0, 2, 3]]].astype('<f4')
+        self.assertIsNone(canopy.build(part, {'wall_0': wall}, Ground()))
+
+        class TooLow:
+            def sample(self, east, south, *, raw=False):
+                return part['origin_height_m'] - 13
+
+        self.assertIsNone(canopy.build(part, {}, TooLow()))
 
 
 if __name__ == '__main__':

@@ -120,6 +120,75 @@ def _covered(old, house):
     return unary_union(polys).area if polys else 0.0
 
 
+def _clip(poly, distances):
+    result = []
+    for i, current in enumerate(poly):
+        previous = poly[i - 1]
+        a, b = distances[i - 1], distances[i]
+        if (a < 0 < b) or (b < 0 < a):
+            result.append(previous + (current - previous) * (a / (a - b)))
+        if b <= 0:
+            result.append(current)
+    return np.asarray(result).reshape(-1, 3)
+
+
+def _partition(poly, normal, limit):
+    if len(poly) == 0:
+        return poly, poly
+    distances = poly @ normal - limit
+    if np.max(distances) <= 1e-8:
+        return poly, np.empty((0, 3))
+    if np.min(distances) >= -1e-8:
+        return np.empty((0, 3)), poly
+    return _clip(poly, distances), _clip(poly, -distances)
+
+
+def _under_roof(poly, fit):
+    ridge, peak, left, right = fit
+    first, second = _partition(poly, np.array([0, 0, 1]), ridge)
+    a = (peak - left) / (ridge - Z0)
+    b = (right - peak) / (Z1 - ridge)
+    first, _ = _partition(first, np.array([0, 1, -a]), left - a * Z0)
+    second, _ = _partition(second, np.array([0, 1, -b]), peak - b * ridge)
+    return first, second
+
+
+def _trim_triangle(poly, fit):
+    outside = []
+    edges = (([-1, 0, 0], -X0), ([1, 0, 0], X1),
+             ([0, 0, -1], -Z0), ([0, 0, 1], Z1))
+    for normal, limit in edges:
+        poly, remainder = _partition(poly, np.asarray(normal), limit)
+        if len(remainder) >= 3:
+            outside.append(remainder)
+    return outside + list(_under_roof(poly, fit))
+
+
+def _triangles(poly):
+    for index in range(1, len(poly) - 1):
+        tri = np.asarray([poly[0], poly[index], poly[index + 1]])
+        if np.linalg.norm(np.cross(tri[1] - tri[0], tri[2] - tri[0])) > 1e-6:
+            yield tri
+
+
+def _trim_layer(faces, house, fit):
+    transform = _transform(house)
+    matrix = transform[:4].reshape(2, 2)
+    inverse = np.linalg.inv(matrix)
+    height = float(house['origin_height_m'])
+    result = []
+    for face in faces:
+        local = np.asarray(face, dtype=float).copy()
+        local[:, (0, 2)] = (local[:, (0, 2)] - transform[4:]) @ inverse
+        local[:, 1] -= height
+        for poly in _trim_triangle(local, fit):
+            for tri in _triangles(poly):
+                tri[:, (0, 2)] = tri[:, (0, 2)] @ matrix + transform[4:]
+                tri[:, 1] += height
+                result.append(tri)
+    return np.asarray(result, dtype='<f4').reshape(-1, 3, 3)
+
+
 def build(parts, old, field):
     if not matches('vikendi', parts):
         return None
@@ -139,7 +208,10 @@ def build(parts, old, field):
                     (X1, peak, ridge), (X0, peak, ridge)], ROOF_THICKNESS)
         mesh.panel([(X0, peak, ridge), (X1, peak, ridge),
                     (X1, right, Z1), (X0, right, Z1)], ROOF_THICKNESS)
-        roof = np.asarray(old.get('roof_0', np.empty((0, 3, 3))), dtype='<f4')
-        return {**old, 'roof_0': np.concatenate((roof, mesh.faces('roof_0')))}
+        roof = _trim_layer(old.get('roof_0', ()), house, fit)
+        result = {**old, 'roof_0': np.concatenate((roof, mesh.faces('roof_0')))}
+        if 'wall_0' in old:
+            result['wall_0'] = _trim_layer(old['wall_0'], house, fit)
+        return result
     except (KeyError, IndexError, TypeError, ValueError, np.linalg.LinAlgError):
         return None

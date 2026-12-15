@@ -54,16 +54,17 @@ class IndependentPlacementTests(unittest.TestCase):
 
     def test_existing_and_just_added_layers_prevent_duplicate_awnings(self):
         candidates = list(panels._panels(*awning()))
+        ground = SimpleNamespace(sample=lambda x, z: 3.)
         self.assertTrue(candidates)
         base = np.array([[[0, 1, 0], [10, 1, 0], [0, 1, 10]]], dtype="<f4")
         with patch("panels.read_mesh", return_value={"wall_0": base}):
-            layers, notes, far = panels._restore(candidates * 2, b"", field=None)
+            layers, notes, far = panels._restore(candidates * 2, b"", field=ground)
         self.assertEqual(["canopy"], [n["kind"] for n in notes])
         self.assertEqual({"wall_0", "roof_0"}, set(layers))
         np.testing.assert_array_equal(layers["wall_0"][:1], base)
         self.assertEqual(len(layers["roof_0"]) + len(layers["wall_0"]) - 1, sum(map(len, far)))
         with patch("panels.read_mesh", return_value=layers):
-            self.assertEqual(({}, [], []), panels._restore(candidates, b"", field=None))
+            self.assertEqual(({}, [], []), panels._restore(candidates, b"", field=ground))
 
     def test_source_screening_recognizes_only_the_intended_map(self):
         models = {"M": {"name": "SM_Tiger_Crane_02"}}

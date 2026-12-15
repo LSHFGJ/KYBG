@@ -10,6 +10,7 @@ from shapely import contains_xy, get_coordinates, prepare, union_all
 from shapely.geometry import Polygon
 
 from engine.paths import parse_path
+from highpoints import SurfaceIndex
 
 
 MIN_AREA = 24.
@@ -78,7 +79,7 @@ def _extent(points, field):
     return np.mgrid[r:bottom+1, c:last+1]
 
 
-def measure(row, plan, field):
+def measure(row, plan, field, *, minimum=MIN_CELLS):
     """Return source cell centres inside the transformed, possibly mirrored, outline."""
     a, b, c, d, x, z = row[1:7]
     det = a*d-b*c
@@ -92,7 +93,7 @@ def measure(row, plan, field):
     dx = field.origin[0]+(cols+.5)*field.step-x
     dz = field.origin[1]+(rows+.5)*field.step-z
     inside = contains_xy(plan.shape, (d*dx-c*dz)/det, (-b*dx+a*dz)/det)
-    if np.count_nonzero(inside) < MIN_CELLS:
+    if np.count_nonzero(inside) < minimum:
         return None
     return rows[inside], cols[inside]
 
@@ -132,16 +133,17 @@ def _loc(points, field):
 
 def _crossing_lead(points, field, limits, *, decks):
     low, high = limits
-    deck = decks[points]
-    covered = (deck >= low-MAX_DECK_OFFSET) & (deck <= high+MAX_DECK_OFFSET)
-    if covered.mean() >= MIN_DECK_COVER:
+    cells, heights = decks.query(points)
+    covered = (heights >= low-MAX_DECK_OFFSET) & (heights <= high+MAX_DECK_OFFSET)
+    # Another span overhead must neither mask this deck nor count as a hit.
+    count = len(np.unique(cells[covered]))
+    if count >= len(points[0]) * MIN_DECK_COVER:
         return None
-    count = int(covered.sum())
-    reason = f"Only {count} of {len(deck)} projected cells intersect a local deck within the component height range."
+    reason = f"Only {count} of {len(points[0])} projected cells intersect a local deck within the component height range."
     return dict(kind="deck coverage", reason=reason, **_loc(points, field))
 
 
-def _probe(placement, field, scan):
+def _probe(placement, field, scan, *, decks):
     row, plan = placement
     points = measure(row, plan, field)
     if points is None:
@@ -149,7 +151,7 @@ def _probe(placement, field, scan):
     peak = row[7]+plan.peak
     if plan.crossing:
         limits = row[7]+plan.low, peak
-        lead = _crossing_lead(points, field, limits, decks=scan.decks)
+        lead = _crossing_lead(points, field, limits, decks=decks)
         return len(points[0]), lead
     reference = field.surface[points]
     valid = (abs(reference-peak) <= MAX_PEAK_ERROR) & (reference-field.heights[points] >= MIN_RELIEF)
@@ -169,6 +171,7 @@ def _probe(placement, field, scan):
 
 def inspect_surfaces(snapshot, scan):
     field = getattr(snapshot.field, "field", snapshot.field)
+    decks = SurfaceIndex(scan.top.shape, scan.decks)
     plans = {key: projection(m) for key, m in snapshot.models.items()}
     checked, cells, findings = 0, 0, []
     for key, job in sorted(snapshot.jobs.items()):
@@ -176,7 +179,7 @@ def inspect_surfaces(snapshot, scan):
             plan = plans[row[0]]
             if plan is None:
                 continue
-            result = _probe((row, plan), field, scan)
+            result = _probe((row, plan), field, scan, decks=decks)
             if result is None:
                 continue
             count, lead = result

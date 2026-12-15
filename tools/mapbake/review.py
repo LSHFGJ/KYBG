@@ -11,6 +11,7 @@ from bake import write_json
 from compare import Site, write_comparison
 from highpoints import SurfaceScan
 from projections import inspect_surfaces
+from roof_sheets import inspect_sheets
 from storey_scan import inspect_plates
 from survey import ABOVE, inspect_tiles
 
@@ -22,6 +23,7 @@ REASONS = {
     "overview_roof": "Reused the pitched detail mesh in the distant view.",
     "shared_slab": "Clipped the neighbouring warehouse floor out of this hall.",
     "shed": "Filled a missing cap using the projected roof outline.",
+    "shed_frame": "Rebuilt the roof from its sheet placements and the eight verified post positions.",
     "shack": "Preserved the recessed corners of the surveyed roof outline.",
     "shelf_floor": "Removed full floor plates at shelf heights unsupported by the main structure.",
     "panel_roof": "Fitted the cap to placed roof panels and trimmed the upper walls.",
@@ -34,6 +36,7 @@ REASONS = {
     "seawall": "Separated the seawall, sheds and crane.",
     "boat": "Separated the hull and cabin from building floors.",
     "pier": "Restored pier boards and piles.",
+    "bridge_piers": "Retained the upper supports in both views. Passage clearance over the lower road is approximate.",
     "walkway": "Reconstructed walkways and connections as separate elements.",
     "canopy": "Restored a charging-station canopy and two supports at the surveyed placement.",
     "girder": "Restored an elevated steel support under the overpass.",
@@ -51,6 +54,11 @@ REASONS = {
     "industrial_halls": "Separated two adjoining warehouses and restored their individual roofs.",
     "apartment": "Replaced the intersecting slope with a flat cap at the surveyed top height.",
     "village": "Fitted two roof tiers to 60 placed panels, retaining measured gaps.",
+    "bungalow": "Fitted the roof to its sheets. The open frame uses surveyed beam positions and approximate supports.",
+    "bungalow_wing": "Restored both slopes. Posts use the surveyed layout where available and estimated spacing elsewhere.",
+    "thatch": "Fitted both slopes to the measured panels. Supports under the eaves are approximate.",
+    "cottage": "Recovered the placed roof panels. Supports under the eaves are approximate.",
+    "shipyard_floor": "Opened the central hall through eight inferred levels. Kept the side platforms and upper plate.",
     "shack_sheet": "Restored the nine surveyed roof panels on their support frame.",
     "prison": "Fitted the warehouse ridge to the 66 placed panels and trimmed the upper walls.",
     "woodhouse": "Restored the detached pitched roof and its open post frame.",
@@ -62,10 +70,20 @@ REASONS = {
     "hangar": "Restored a missing roof panel from its placed outline.",
     "tent": "Restored a pitched canopy and ground supports, keeping the sides open.",
     "town_roof": "Restored the missing main roof from the placed structure and surface height.",
+    "storehouse": "Filled uncovered portions of the placed roof sheets at the measured height.",
     "mill_floor": "Removed floor plates introduced by steel coils and handling equipment.",
     "desert_floor": "Removed unsupported floor plates introduced by interior and roof cuts.",
     "snow_hall": "Fitted a missing warehouse cap to its surveyed roof sheets.",
     "storage_roof": "Completed the pitched storage roof, keeping both source openings.",
+    "ruin_roof": "Trimmed an oversized cap to the high structures and retained supported areas.",
+    "adjacent_floor": "Trimmed the neighbour’s upper floor to its own footprint.",
+    "warehouse_floor": "Removed a full warehouse floor introduced by a steel stack.",
+    "tenement_floor": "Removed a full floor at the height of a steel pile. Kept the original access geometry.",
+    "ship_part": "Clipped the false upper floors to the hull section that introduced them.",
+    "courtyard_floor": "Removed a full floor at the chimney base, keeping the two main levels.",
+    "alpine_floor": "Removed a chimney-induced upper floor above the main house.",
+    "attic_floor": "Removed the unsupported full plate at the attic chimney.",
+    "winter_floor": "Removed a chimney-induced floor above the stair landing.",
 }
 BRIDGE = "Reconstructed a crossing component using its placement and the approach elevations."
 CRANE = "Replaced stacked building floors with a simplified crane frame."
@@ -216,7 +234,7 @@ def _survey(snapshot, folder):
     scan = SurfaceScan(snapshot.field.field)
     count, leads = inspect_tiles(snapshot, folder / "models", scan=scan)
     data = dict(checked=count, leads=leads, surfaces=inspect_surfaces(snapshot, scan),
-                floors=inspect_plates(snapshot, scan))
+                floors=inspect_plates(snapshot, scan), sheets=inspect_sheets(snapshot, scan))
     write_json(folder / "samples.json", data)
     return data
 
@@ -233,8 +251,9 @@ def review_map(snapshot, folder, changes, *, workers, survey=None):
     surfaces = survey.get("surfaces", {})
     rows = list(surface_rows(rows, surfaces.get("leads", [])))
     floors = survey.get("floors", {})
+    sheets = survey.get("sheets", {})
     links = {(r["tile"], r["uid"]): r["comparison"] for r in rows if r["status"] == "revised"}
-    for lead in floors.get("leads", []):
+    for lead in floors.get("leads", []) + sheets.get("leads", []):
         link = links.get((lead["tile"], lead["uid"]))
         rows.append(dict(lead, comparison=link) if link else lead)
     job = partial(_page, source=snapshot.source, folder=folder,
@@ -245,7 +264,8 @@ def review_map(snapshot, folder, changes, *, workers, survey=None):
                 instances=sum(len(v.get("instances", [])) for v in snapshot.jobs.values()),
                 families=sum(len(v.get("families", [])) for v in snapshot.jobs.values()),
                 checked=survey["checked"], aerial_checked=surfaces.get("checked"),
-                floor_checked=floors.get("checked"),
+                floor_checked=floors.get("checked"), sheet_checked=sheets.get("checked"),
+                sheet_cells=sheets.get("cells"),
                 surface_cells=surfaces.get("cells"), extent=manifest["extent_m"], findings=rows)
     write_json(folder / "review.json", data)
     return data
