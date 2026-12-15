@@ -11,6 +11,23 @@ def part(name, transform=None, height=27.85):
 
 
 class DesertSpansTest(unittest.TestCase):
+    def test_ramp_meets_terrain_and_does_not_replace_a_group(self):
+        p = part("Desert_Bridge_Ramp", [-.998, .056, -.056, -.998, 1363.05, 5887.98])
+        p["local_bounds_m"] = [-.15, 0, -4.5, 26.37, 20.42, 2.1]
+        self.assertTrue(bridge.belongs(p["name"]))
+        self.assertFalse(bridge.matches("miramar", [p, part("Desert_Bridge_01")]))
+
+        class Bank:
+            def sample(self, east, south):
+                return 24.
+
+        deck = bridge.build([p], field=Bank())["deck_0"]
+        self.assertAlmostEqual(29.95, float(deck[:, :, 1].max()), places=3)
+        self.assertAlmostEqual(24., float(deck[deck[:, :, 2] < 5869, 1].max()), delta=.1)
+        p["transform"][4:] = [100, 100]
+        with self.assertRaises(ValueError):
+            bridge.build([p], field=Bank())
+
     def test_real_span_dimensions_and_finite_triangles(self):
         layers = bridge.build([part("Desert_Bridge_01")])
         deck = layers["deck_0"]

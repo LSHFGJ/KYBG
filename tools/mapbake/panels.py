@@ -36,7 +36,8 @@ def _panels(snapshot, raw):
 def _panel(part):
     x, z, bottom, east, south, top = part["local_bounds_m"]
     a, b, c, d, _, _ = part["transform"]
-    if not .2 < a*d-b*c < 3 or not 0 <= top-bottom <= MAX_DEPTH:
+    # The outline is already in world coordinates, including reflected boards.
+    if not .2 < abs(a*d-b*c) < 3 or not 0 <= top-bottom <= MAX_DEPTH:
         return None
     mesh = Mesh(part)
     if part["name"] == FLOOR:

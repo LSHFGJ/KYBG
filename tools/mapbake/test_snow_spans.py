@@ -79,6 +79,36 @@ class SnowSpansTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             snow.build([self.part], self.old, BadField())
 
+    def test_mixed_gazebo_bridge_and_floor(self):
+        data = json.loads((ROOT / 'prepass.json').read_bytes())['data']
+        models = {}
+        for span in data['models']['blocks'].values():
+            models.update(read_slice(ROOT / 'models.pack', span))
+        job = next(j for j in data['jobs'] if j['id'] == '21_27')
+        raw = read_slice(ROOT / 'jobs.pack', job['span'])
+        rows = dict(raw['instances'])
+        family = next(f for f in raw['families'] if '21_27/b/13' in f)
+        parts = [instance_record(rows[u], models[rows[u][0]], key=u) for u in family]
+        self.assertTrue(snow.matches('vikendi', parts))
+        self.assertFalse(snow.matches('vikendi', parts + [self.part]))
+        gazebo = rows['21_27/b/6']
+        self.assertEqual('SM_VK_Castle_Gazebo', models[gazebo[0]]['name'])
+        self.assertAlmostEqual(37.59, gazebo[7], places=2)
+        out = snow.build(parts, self.old, self.field)
+        deck = out['deck_0']
+        self.assertEqual(12, len(deck))
+        self.assertAlmostEqual(5548.66, float(deck[:, :, 0].min()), places=2)
+        self.assertAlmostEqual(5586.88, float(deck[:, :, 0].max()), places=2)
+        top = deck[2:4, :, 1]
+        self.assertAlmostEqual(37.59, float(top.min()), places=2)
+        self.assertAlmostEqual(38.51, float(top.max()), delta=.05)
+        floor = out['wall_0'][-12:]
+        self.assertAlmostEqual(27.92, float(floor[:, :, 1].min()), places=2)
+        self.assertAlmostEqual(29.92, float(floor[:, :, 1].max()), places=2)
+        for faces in out.values():
+            area = np.linalg.norm(np.cross(faces[:, 1]-faces[:, 0], faces[:, 2]-faces[:, 0]), axis=1)
+            self.assertTrue(np.all(area > 0))
+
 
 if __name__ == '__main__':
     unittest.main()

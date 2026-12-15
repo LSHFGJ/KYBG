@@ -7,6 +7,9 @@ from forms import Mesh
 from pitched import _clean, _clip
 
 NAME = 'SM_VS7_DP_Bridge_01'
+ITEM = 'SM_VK_HS_ItemSpot_Floor_01'
+MIXED_SITE = (5567.77, 7021.28)
+ITEM_SITE = (5553.84, 7022.48)
 BOUNDS = [-19.11, -3.36, -8.41, 19.11, 3.36, 6.41]
 SITES = [(1880.68, 3505.39), (5722.66, 7044.10),
          (2147.14, 6309.89), (2203.73, 6389.67), (5979.75, 6716.76)]
@@ -16,7 +19,11 @@ EDGE_BAND = .12
 
 
 def matches(slug, parts):
-    if slug != 'vikendi' or len(parts) != 1 or parts[0].get('name') != NAME:
+    if slug != 'vikendi':
+        return False
+    if len(parts) == 2:
+        return _mixed(parts)
+    if len(parts) != 1 or parts[0].get('name') != NAME:
         return False
     try:
         t = np.asarray(parts[0]['transform'], dtype=float)
@@ -26,6 +33,16 @@ def matches(slug, parts):
         rigid = _rigid(a, b, (c, d))
         return bool(rigid and any(np.linalg.norm(t[4:]-site) < .15 for site in SITES))
     except (TypeError, ValueError, KeyError):
+        return False
+
+
+def _mixed(parts):
+    try:
+        bridge = next(p for p in parts if p['name'] == NAME)
+        item = next(p for p in parts if p['name'] == ITEM)
+        return (np.allclose(bridge['transform'], [1, 0, 0, 1, *MIXED_SITE], atol=.02)
+                and np.allclose(item['transform'], [2.2755, 0, 0, 2.2755, *ITEM_SITE], atol=.02))
+    except (StopIteration, KeyError, TypeError, ValueError):
         return False
 
 
@@ -102,19 +119,41 @@ def _deck(mesh, lo, hi):
     return height(0)
 
 
+def _item_floor(parts):
+    item = next(p for p in parts if p['name'] == ITEM)
+    if not np.allclose(item['local_bounds_m'], [-3, -3, -1.9, 3, 3.01, .1], atol=.03):
+        raise ValueError('unexpected item dimensions')
+    floor = Mesh(item)
+    x, z, low, right, front, top = item['local_bounds_m']
+    floor.box((x, low, z), (right, top, front))
+    return floor.faces('wall_0')
+
+
+def _place_deck(mesh, field, *, gazebo):
+    hi = _approach(mesh, field, APPROACH)
+    if gazebo:
+        # West approach is obscured by the gazebo; its source pivot is 37.59 m.
+        ratio = (APPROACH - 19.11) / (2 * APPROACH)
+        lo = (37.59 - mesh.origin[1] - ratio * hi) / (1 - ratio)
+    else:
+        lo = _approach(mesh, field, -APPROACH)
+    if abs(hi-lo) > 4 or max(lo, hi) > BOUNDS[5] or min(lo, hi) < BOUNDS[2]:
+        raise ValueError('bridge approach elevations out of range')
+    return _deck(mesh, lo, hi)
+
+
 def build(parts, old, field):
     if not matches('vikendi', parts) or not old:
         raise ValueError('unsupported bridge group')
-    part = parts[0]
+    part = next(p for p in parts if p['name'] == NAME)
     if not np.allclose(part['local_bounds_m'], BOUNDS, atol=.03):
         raise ValueError('unexpected bridge dimensions')
     mesh = Mesh(part)
-    lo = _approach(mesh, field, -APPROACH)
-    hi = _approach(mesh, field, APPROACH)
-    if abs(hi-lo) > 4 or max(lo, hi) > BOUNDS[5] or min(lo, hi) < BOUNDS[2]:
-        raise ValueError('bridge approach elevations out of range')
-    mid = _deck(mesh, lo, hi)
+    mid = _place_deck(mesh, field, gazebo=len(parts) == 2)
     ground = _sample(mesh, field, 0, raw=False)-mesh.origin[1]
     if math.isfinite(ground) and mid-DEPTH-ground > 1:
         mesh.box((-.7, ground, -2.5), (.7, mid-DEPTH, 2.5))
-    return {name: mesh.faces(name) for name in mesh.layers}
+    result = {name: mesh.faces(name) for name in mesh.layers}
+    if len(parts) == 2:
+        result['wall_0'] = np.concatenate([result['wall_0'], _item_floor(parts)])
+    return result

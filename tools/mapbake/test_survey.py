@@ -4,9 +4,20 @@ import numpy as np
 from survey import heights, absent, check_roof
 from snow_spans import clear_rocks
 from forms import Mesh
+from panels import PLANKS, _panel
 
 
 class SurveyTests(unittest.TestCase):
+    def test_mirrored_dock_boards_have_world_space_outlines(self):
+        part = dict(name=PLANKS, local_bounds_m=(0, 0, 0, 3, 2, .25), origin_height_m=2.,
+                    transform=(-1.06, 0, 0, 1, 7, 9),
+                    outlines=[[(4, 9), (4, 11), (7, 11), (7, 9)]])
+        _, layer, triangles = _panel(part)
+        self.assertEqual("deck_0", layer)
+        self.assertEqual(2.25, heights(triangles, np.array([[5., 10.]]))[0])
+        for invalid in (0, np.nan, -4):
+            self.assertIsNone(_panel(dict(part, transform=(invalid, 0, 0, 1, 7, 9))))
+
     def test_rock_relief_is_only_lowered_inside_the_deck(self):
         part = dict(transform=(0, 1, -1, 0, 0, 0), origin_height_m=0)
         mesh = Mesh(part)
