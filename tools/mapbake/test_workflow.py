@@ -5,10 +5,44 @@ import unittest
 
 from atlas import checkpoint
 from publish import verify_sources
-from review import _rows, render_index, roof_findings
+from review import _rows, _unresolved, render_index, roof_findings, surface_rows
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_ancillary_placements_do_not_hide_buildings_in_the_review_queue(self):
+        evidence = dict(kind="surface gap", tile="0_0", uid="a", status="review",
+                        reason="No surface.", model="Heaven_Billboard04")
+        first, = surface_rows([], [evidence])
+        self.assertEqual("context", first["status"])
+        self.assertEqual("review", evidence["status"])
+        part = dict(tile="0_0", uid="a", models=["SM_Ruins_Bridge_line"],
+                    pivots_m=[1, 2, 3, 4], checks=["bridge_without_deck"])
+        mixed = dict(part, uid="b", models=["SM_Ruins_Bridge_line", "Bridge01"])
+        rows = list(_unresolved({"slug": "paramo", "source_stats": {}}, [part, mixed], set()))
+        self.assertEqual(["context", "review"], [row["status"] for row in rows])
+
+    def test_local_surface_evidence_merges_only_the_same_placement(self):
+        measured = dict(kind="surface gap", tile="3_2", uid="a", status="review",
+                        reason="No faces.", model="House", profile={"cells": "xx"})
+        duplicate = dict(measured, kind="roof sample", reason="No roof.")
+        nearby = dict(duplicate, uid="b")
+        samples = [duplicate, nearby]
+        rows = list(surface_rows(samples, [measured]))
+        self.assertEqual(["a", "b"], [r["uid"] for r in rows])
+        self.assertIn("No roof.", rows[0]["reason"])
+        self.assertEqual("surface gap", rows[0]["kind"])
+        self.assertEqual("roof sample", duplicate["kind"])
+        self.assertEqual("No faces.", measured["reason"])
+
+    def test_new_surface_conflict_is_visible_even_after_a_repair(self):
+        changed = dict(kind="gable", tile="0_1", uid="a", status="revised",
+                       comparison="map/0_1/compare.html#0")
+        unexplained = dict(kind="surface high", tile="0_1", uid="a", status="review")
+        first, second = list(surface_rows([changed], [unexplained]))
+        self.assertEqual("revised", first["status"])
+        self.assertEqual("review", second["status"])
+        self.assertEqual(first["comparison"], second["comparison"])
+
     def test_keep_equipment_probes_out_of_building_queue(self):
         leads = [dict(tile="1_1", uid=str(i), model=name, kind="roof sample",
                       reason="No roof hit.", status="review") for i, name in enumerate(

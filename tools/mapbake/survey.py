@@ -81,7 +81,7 @@ def _conflicts(context, raw, mesh):
         yield uid, model["name"], points[0], reason
 
 
-def inspect_tiles(snapshot, revised):
+def inspect_tiles(snapshot, revised, *, scan=None):
     """Scan every source GLB and use the replacement mesh when available."""
     context = snapshot.models, {k for k, m in snapshot.models.items() if _eligible(m)}
     count, findings = 0, []
@@ -91,6 +91,8 @@ def inspect_tiles(snapshot, revised):
         mesh = read_mesh(path.read_bytes() if path.is_file() else blob)
         if not all(np.isfinite(faces).all() for faces in mesh.values()):
             raise ValueError(f"non-finite triangle in {key}")
+        if scan is not None:
+            scan.add(mesh)
         for uid, name, point, reason in _conflicts(context, raw, mesh):
             count += 1
             if reason:

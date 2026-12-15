@@ -9,6 +9,8 @@ from pathlib import Path
 
 from bake import write_json
 from compare import Site, write_comparison
+from highpoints import SurfaceScan
+from projections import inspect_surfaces
 from survey import ABOVE, inspect_tiles
 
 PAGE_SIZE = 8
@@ -87,9 +89,14 @@ def _unresolved(manifest, proposals, revised):
             continue
         x, z, x2, z2 = note["pivots_m"]
         checks = note["checks"] or ["template not applied"]
-        yield dict(tile=key, uid=note["uid"], status="review", kind="family",
-                   x=round((x+x2)/2, 1), z=round((z+z2)/2, 1), model=", ".join(note["models"]),
-                   reason="Check component grouping. " + ", ".join(c.replace("_", " ") for c in checks))
+        status = "review"
+        reason = "Check component grouping. " + ", ".join(c.replace("_", " ") for c in checks)
+        if manifest["slug"] == "paramo" and note["models"] == ["SM_Ruins_Bridge_line"]:
+            status = "context"
+            reason = "This narrow edge piece cannot establish whether a bridge board is missing."
+        yield dict(tile=key, uid=note["uid"], status=status, kind="family",
+                   x=round((x+x2)/2, 1), z=round((z+z2)/2, 1),
+                   model=", ".join(note["models"]), reason=reason)
     for item in manifest["source_stats"].get("missing_model_refs", []):
         x, z, _ = item["world_m"]
         yield dict(tile=item["location"].split("/")[0], uid=item["location"], status="review",
@@ -147,6 +154,39 @@ def roof_findings(snapshot, leads):
             yield lead
 
 
+def _surface_note(lead):
+    if lead["kind"].startswith("surface ") and COMPONENT.search(lead.get("model", "")):
+        return dict(lead, status="context")
+    return dict(lead)
+
+
+def surface_rows(rows, leads):
+    """Keep a measured conflict visible even when the same group was edited."""
+    by_id = {(r["tile"], r["uid"]): _surface_note(r) for r in leads}
+    remaining = []
+    for row in rows:
+        key = row["tile"], row["uid"]
+        if key in by_id and row["status"] == "review" and row["kind"] == "roof sample":
+            by_id[key]["reason"] += " " + row["reason"]
+            continue
+        if row["status"] == "revised":
+            if key in by_id:
+                by_id[key]["comparison"] = row["comparison"]
+            yield row
+        else:
+            remaining.append(row)
+    yield from by_id.values()
+    yield from remaining
+
+
+def _survey(snapshot, folder):
+    scan = SurfaceScan(snapshot.field.field)
+    count, leads = inspect_tiles(snapshot, folder / "models", scan=scan)
+    data = dict(checked=count, leads=leads, surfaces=inspect_surfaces(snapshot, scan))
+    write_json(folder / "samples.json", data)
+    return data
+
+
 def review_map(snapshot, folder, changes, *, workers, survey=None):
     manifest = snapshot.manifest
     rows, pages = _rows(snapshot.slug, changes)
@@ -154,10 +194,10 @@ def review_map(snapshot, folder, changes, *, workers, survey=None):
     proposals = json.loads((folder / "inspection.json").read_bytes())
     rows.extend(_unresolved(manifest, proposals, revised))
     if survey is None:
-        count, leads = inspect_tiles(snapshot, folder / "models")
-        survey = dict(checked=count, leads=leads)
-        write_json(folder / "samples.json", survey)
+        survey = _survey(snapshot, folder)
     rows.extend(roof_findings(snapshot, survey["leads"]))
+    surfaces = survey.get("surfaces", {})
+    rows = list(surface_rows(rows, surfaces.get("leads", [])))
     job = partial(_page, source=snapshot.source, folder=folder,
                   manifest={k: manifest.get(k) for k in ("sea_level_m", "extent_m")})
     with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("fork")) as pool:
@@ -165,7 +205,8 @@ def review_map(snapshot, folder, changes, *, workers, survey=None):
     data = dict(slug=snapshot.slug, tiles=len(snapshot.tiles), changed_tiles=len(changes),
                 instances=sum(len(v.get("instances", [])) for v in snapshot.jobs.values()),
                 families=sum(len(v.get("families", [])) for v in snapshot.jobs.values()),
-                checked=survey["checked"], extent=manifest["extent_m"], findings=rows)
+                checked=survey["checked"], aerial_checked=surfaces.get("checked"),
+                surface_cells=surfaces.get("cells"), extent=manifest["extent_m"], findings=rows)
     write_json(folder / "review.json", data)
     return data
 

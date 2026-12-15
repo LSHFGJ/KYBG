@@ -8,11 +8,11 @@
 * {box-sizing:border-box}
 body {margin:0;background:#edf1f3;color:#183141;font:14px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
 main {max-width:1460px;margin:auto;padding:clamp(12px,2vw,32px)}
-header,nav,footer,.bar {display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header,nav,footer,.bar,#surface>div {display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 header,footer,.bar {justify-content:space-between}
 h1,h2,p {margin:0;overflow-wrap:anywhere}
 h1 {letter-spacing:-.04em;font-size:clamp(23px,2vw,30px)}
-h1 span,a {color:#066f66}
+h1 span,a,.revised {color:#066f66}
 h2 {font-size:16px}
 p,footer,label,#stats {color:#496171}
 section,nav {min-width:0;padding:16px;border:1px solid #d1dbe0;border-radius:12px;background:white}
@@ -27,10 +27,13 @@ button:disabled {opacity:.45;cursor:default}
 :focus-visible {outline:3px solid #398ae9;outline-offset:-3px}
 #stats {width:100%;overflow-wrap:anywhere}
 .layout {display:grid;grid-template-columns: minmax(0, .9fr) minmax(0,1.1fr);gap:16px;align-items:start}
-canvas {width:100%;aspect-ratio:1;display:block;background:#192c38;border-radius:7px;margin-top:12px;cursor:crosshair}
+#plot {width:100%;aspect-ratio:1;display:block;background:#192c38;border-radius:7px;margin-top:12px;cursor:crosshair}
+#surface {border-top:1px solid #d1dbe0;margin-top:8px;padding-top:10px}
+#profile {max-width:100%;height:auto;image-rendering:pixelated}
+#key {flex:1;min-width:min(100%,170px);line-height:1.7;margin-block:8px}
+#key span {display:block;border-left:12px solid;padding-left:8px}
 .legend {font-size:13px;color:#496171}
 .review {color:#994d00}
-.revised {color:#066f66}
 .context {color:#536d83}
 .counts span {white-space:nowrap}
 #details {margin-top:14px;display:grid;gap:5px;overflow-wrap:anywhere}
@@ -47,7 +50,7 @@ div.row {color:#496171;font-weight:600;background:#f3f6f8;border:0}
 #empty {text-align:center;padding:36px 0}
 @media(max-width:800px){
   .layout {grid-template-columns:1fr}
-  canvas {max-width:480px;margin-inline:auto}
+  #plot {max-width:480px;margin-inline:auto}
   section,nav {padding:10px}
   .row {font-size:12px;gap:5px;padding-inline:5px;grid-template-columns:5ch 1fr 1.5fr 8ch}
 }
@@ -84,6 +87,11 @@ div.row {color:#496171;font-weight:600;background:#f3f6f8;border:0}
       <h2 id="model"></h2>
       <strong id="position"></strong>
       <p id="reason"></p>
+      <div id="surface" hidden>
+        <strong id="resolution"></strong>
+        <div><canvas id="profile" aria-label="Model height relative to the offline surface"></canvas><div id="key"></div></div>
+        <p class="legend">The reference is the offline surface height. In-game heights may differ.</p>
+      </div>
     </div>
   </section>
   <section>
@@ -171,11 +179,38 @@ plot.onclick = event => {
 function linkOK(path) {
   return typeof path === "string" && /^(?:[a-zA-Z0-9_-]+\/)*compare\.html(?:#\d+)?$/.test(path);
 }
+const maxSide = 256, previewSize = 256;
+const palette = {"=":["#218477","Within 2.5 m"],"+":["#da622c","Above reference"],
+  "-":["#3873cf","Below reference"],x:["#3b284a","No building face"],".":["#dce5eb","Outside or insufficient data"]};
+const validSide = n => Number.isInteger(n) && n > 0 && n <= maxSide;
+function showProfile({width,height,step,cells} = {}) {
+  $("surface").hidden = true;
+  if (!validSide(width) || !validSide(height) || !Number.isFinite(step) || step <= 0 ||
+      typeof cells !== "string" || cells.length !== width * height || /[^.=+x-]/.test(cells)) return;
+  const canvas = $("profile"), brush = canvas.getContext("2d"), counts = {};
+  Object.assign(canvas,{width,height});
+  canvas.style.width = `${previewSize * width / Math.max(width,height)}px`;
+  for (let i = 0; i < cells.length; i++) {
+    const code = cells[i];
+    counts[code] = (counts[code] || 0) + 1;
+    brush.fillStyle = palette[code][0];
+    brush.fillRect(i % width,Math.floor(i / width),1,1);
+  }
+  $("key").replaceChildren(...Object.entries(palette).map(([code,[color,label]]) => {
+    const line = document.createElement("span");
+    line.style.borderColor = color;
+    line.textContent = `${label} · ${format(counts[code] || 0)}`;
+    return line;
+  }));
+  $("resolution").textContent = `↑ North · ${width} × ${height} cells · ${step} m per cell`;
+  $("surface").hidden = false;
+}
 function details(item) {
   const link = $("comparison");
   link.removeAttribute("href");
   link.hidden = true;
   $("details").hidden = !item;
+  showProfile(item?.profile ?? undefined);
   if (!item) return;
   $("model").textContent = item.model;
   $("position").textContent = `${item.kind} · ${item.status} · Tile ${item.tile} · X ${format(item.x)} m · Z ${format(item.z)} m`;
@@ -244,8 +279,9 @@ function switchMap() {
   $("stats").textContent = current ? [
     `${format(current.tiles)} tiles`, `${format(current.changed_tiles)} changed tiles`,
     `${format(current.families)} families`, `${format(current.instances)} instances`,
-    `${format(current.checked)} roof checks`
-  ].join("   ·   ") : "No maps available.";
+    `${format(current.checked)} roof checks`,
+    Number.isInteger(current.aerial_checked) ? `${format(current.aerial_checked)} surface checks` : ""
+  ].filter(Boolean).join("   ·   ") : "No maps available.";
   reset();
 }
 const total = maps.reduce((sum,map) => sum + map.findings.length,0);
