@@ -7,19 +7,33 @@ HOUSE = 'SM_VK_HS_L_Residential_05'
 CHIMNEY = 'SM_DO_Chimney_02'
 NAMES = Counter({HOUSE: 1, CHIMNEY: 2, 'DO_Roof_Trim03': 34,
                  'SM_DO_BigWallElectricBox_01': 1})
+COMPANIONS = {'SM_DO_Rack_01', 'SM_VK_Farm_WoodStorage', 'SM_VK_HS_Campsite_01'}
+COMPANION_DISTANCE = 16.0
+COMPANION_LOW = -3.0
+COMPANION_HIGH = 3.85
 OFFSETS = ((-4.56, -4.04), (1.20, 2.69))
 HEIGHTS = (.24, 4.15, 6.99)
 TOLERANCE = .16
 
 
+def _matching_names(slug, parts):
+    names = Counter(p.get('name') for p in parts)
+    extra = names - NAMES
+    return not (slug != 'vikendi' or names - extra != NAMES
+                or (extra and (sum(extra.values()) != 1 or not set(extra) <= COMPANIONS)))
+
+
 def matches(slug, parts):
-    if slug != 'vikendi' or Counter(p.get('name') for p in parts) != NAMES:
+    if not _matching_names(slug, parts):
         return False
     try:
         transforms = [np.asarray(p['transform'], dtype=float) for p in parts]
         if any(t.shape != (6,) or not np.isfinite(t).all() for t in transforms):
             return False
         house = next(t for p, t in zip(parts, transforms) if p['name'] == HOUSE)
+        if any(np.linalg.norm(t[4:] - house[4:]) > COMPANION_DISTANCE
+               for p, t in zip(parts, transforms) if p['name'] in COMPANIONS):
+            return False
         basis = house[:4].reshape(2, 2)
         if not np.allclose(basis @ basis.T, np.eye(2), atol=.005, rtol=0):
             return False
@@ -30,6 +44,17 @@ def matches(slug, parts):
         return np.allclose(offsets, OFFSETS, atol=.12, rtol=0)
     except (KeyError, TypeError, ValueError, np.linalg.LinAlgError):
         return False
+
+
+def _companion_clear(parts, height):
+    for part in parts:
+        if part['name'] not in COMPANIONS:
+            continue
+        low, high = np.asarray(part['vertical_bounds_m'], dtype=float) - height
+        if (not np.isfinite([low, high]).all() or low > high
+                or low < COMPANION_LOW or high > COMPANION_HIGH):
+            return False
+    return True
 
 
 def _plates(old, height):
@@ -69,18 +94,28 @@ def _access_clear(group, top):
         return False
 
 
+def _heights(house, parts, height):
+    cuts = [float(s['height_m']) for s in house['sections']]
+    chimney = sorted(float(p['origin_height_m']) for p in parts if p['name'] == CHIMNEY)
+    if not np.isfinite([height, *cuts, *chimney]).all() or len(cuts) != 1:
+        return None
+    if not np.allclose(np.array(chimney) - height, HEIGHTS[1:], atol=TOLERANCE, rtol=0):
+        return None
+    return cuts, chimney
+
+
 def build(parts, old, field, *, group=None):
     if not matches('vikendi', parts):
         return None
     try:
         house = next(p for p in parts if p['name'] == HOUSE)
         height = float(house['origin_height_m'])
-        cuts = [float(s['height_m']) for s in house['sections']]
-        chimney = sorted(float(p['origin_height_m']) for p in parts if p['name'] == CHIMNEY)
-        if not np.isfinite([height, *cuts, *chimney]).all() or len(cuts) != 1:
+        if not _companion_clear(parts, height):
             return None
-        if not np.allclose(np.array(chimney) - height, HEIGHTS[1:], atol=TOLERANCE, rtol=0):
+        heights = _heights(house, parts, height)
+        if heights is None:
             return None
+        cuts, chimney = heights
         plate = _plates(old, height)
         if plate is None or abs(cuts[0] - height - .2) > .08:
             return None

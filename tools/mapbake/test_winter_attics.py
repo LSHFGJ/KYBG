@@ -61,6 +61,45 @@ class WinterAtticsTest(unittest.TestCase):
         self.old['slab_0'] = np.concatenate((self.old['slab_0'], mesh.faces('slab_0')))
         self.assertIsNotNone(winter_attics.build(self.parts, self.old, None, group=self.group))
 
+    def test_ground_companions_preserve_other_geometry(self):
+        self.old['stair_0'] = self.old['wall_0'].copy()
+        for name, bounds in [('SM_DO_Rack_01', (21.28, 23.38)),
+                             ('SM_VK_Farm_WoodStorage', (21.12, 23.77)),
+                             ('SM_VK_HS_Campsite_01', (19.53, 25.54))]:
+            with self.subTest(name=name):
+                part = {'name': name, 'transform': [1, 0, 0, 1, 5127, 7413],
+                        'vertical_bounds_m': bounds}
+                parts = self.parts + [part]
+                self.assertTrue(winter_attics.matches('vikendi', parts))
+                result = winter_attics.build(parts, self.old, None, group=self.group)
+                self.assertIsNotNone(result)
+                self.assertNotIn('slab_2', result)
+                for key in self.old.keys() - {'slab_2'}:
+                    np.testing.assert_array_equal(self.old[key], result[key])
+                elevated = {**part, 'vertical_bounds_m': (27, 30)}
+                self.assertIsNone(winter_attics.build(self.parts + [elevated], self.old, None, group=self.group))
+                self.assertIsNone(winter_attics.build(self.parts + [{k: v for k, v in part.items() if k != 'vertical_bounds_m'}], self.old, None, group=self.group))
+
+    def test_reject_unknown_and_multiple_companions(self):
+        part = {'name': 'SM_DO_Rack_01', 'transform': [1, 0, 0, 1, 5127, 7413]}
+        self.assertFalse(winter_attics.matches('vikendi', self.parts + [part, part]))
+        unknown = {**part, 'name': 'SM_VK_HS_L_Residential_06'}
+        self.assertFalse(winter_attics.matches('vikendi', self.parts + [unknown]))
+
+    def test_transform_and_height_guards(self):
+        for transform in ([1, 0, 0, 1, 5121],
+                          [1, 0, 0, 1, float('nan'), 7407],
+                          [0, 1, -1, 0, 5123, 7407.35]):
+            with self.subTest(transform=transform):
+                parts = list(self.parts)
+                parts[1] = {**parts[1], 'transform': transform}
+                self.assertFalse(winter_attics.matches('vikendi', parts))
+        for height in (float('nan'), 30.0):
+            with self.subTest(height=height):
+                parts = list(self.parts)
+                parts[2] = {**parts[2], 'origin_height_m': height}
+                self.assertIsNone(winter_attics.build(parts, self.old, None, group=self.group))
+
 
 if __name__ == '__main__':
     unittest.main()

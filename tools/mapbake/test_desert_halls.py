@@ -8,6 +8,18 @@ from tiled_pipeline import architecture
 from tiled_pipeline.resources import bounds, parse_key
 
 
+def _cart_group(groups):
+    for group in groups:
+        names = {p['name'] for p in group['parts']}
+        if {'TractorGunnyBag_cart', BODY} <= names:
+            return group
+    raise ValueError('cart warehouse group missing')
+
+
+def _low_faces(faces, limit):
+    return (face for face in faces if face[:, 1].max() <= limit)
+
+
 class DesertHallTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -58,6 +70,55 @@ class DesertHallTests(unittest.TestCase):
         next(p for p in altered if p['name'].endswith('panels_01'))['origin_height_m'] += 100
         with self.assertRaises(ValueError):
             build(altered, self.old)
+
+    def test_rejects_multiple_bodies_and_missing_layers(self):
+        body = next(p for p in self.parts if p['name'] == BODY)
+        self.assertFalse(matches('miramar', self.parts + [body]))
+        for prefix in ('roof_', 'wall_'):
+            old = {k: v for k, v in self.old.items() if not k.startswith(prefix)}
+            with self.subTest(prefix=prefix), self.assertRaises(ValueError):
+                build(self.parts, old)
+
+    def test_rejects_prop_height_roof_overlap(self):
+        body = next(p for p in self.parts if p['name'] == BODY)
+        level = body['origin_height_m']
+        prop = dict(name='TractorGunnyBag_cart', transform=[1, 0, 0, 1, 0, 0],
+                    vertical_bounds_m=[level, level + 2])
+        roof = np.array([[[0, level, 0]] * 3], dtype='<f4')
+        with self.assertRaisesRegex(ValueError, 'roof overlaps prop height'):
+            build(self.parts + [prop], dict(self.old, roof_99=roof))
+
+    def test_known_low_prop_keeps_its_geometry(self):
+        prop = dict(name='TractorGunnyBag_cart', transform=[1, 0, 0, 1, 0, 0],
+                    origin_height_m=next(p for p in self.parts if p['name'] == BODY)['origin_height_m'],
+                    local_bounds_m=[-1.76, -1.59, 0, 1.76, 4.6, 2.3])
+        prop['vertical_bounds_m'] = [prop['origin_height_m'], prop['origin_height_m'] + 2.3]
+        parts = self.parts + [prop]
+        self.assertTrue(matches('miramar', parts))
+        marker = np.array([[[0, prop['origin_height_m'], 0]] * 3], dtype='<f4')
+        old = dict(self.old, wall_99=marker)
+        new = build(parts, old)
+        np.testing.assert_array_equal(marker, new['wall_99'])
+        prop['vertical_bounds_m'][1] += 100
+        with self.assertRaises(ValueError):
+            build(parts, old)
+
+    def test_cart_family_retains_low_faces(self):
+        snap = Snapshot(Path('target/atlas-input/miramar'), Path('target/atlas-glb/miramar'))
+        key = '14_25'
+        data = architecture.realize(snap.jobs[key], snap.models, bounds(parse_key(key), snap.field.origin))
+        geometry = architecture.geometry(data, snap.field)
+        group = _cart_group(geometry['groups'])
+        parts = group['parts']
+        old = _faces([n for n in geometry['nodes'] if n['group'] == group['id']], (geometry['groups'], snap.field))
+        new = build(parts, old)
+        limit = max(p['vertical_bounds_m'][1] for p in parts if p['name'] == 'TractorGunnyBag_cart') + 1
+        for key, faces in old.items():
+            if key.startswith('wall_'):
+                retained = {face.tobytes() for face in new[key]}
+                self.assertTrue(all(face.tobytes() in retained for face in _low_faces(faces, limit)))
+            elif not key.startswith('roof_'):
+                np.testing.assert_array_equal(faces, new[key])
 
 
 if __name__ == '__main__':

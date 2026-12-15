@@ -6,6 +6,7 @@ from shapely.geometry import Polygon
 from shapely.ops import unary_union
 
 from forms import Mesh
+from tenement_walls import supports
 
 BODY = 'Heaven_Small_01'
 STACK = 'Heaven_SteelStackB03'
@@ -155,6 +156,11 @@ def build(parts, old, field):
         faces = mesh.faces('slab_0')
         if not len(faces) or not np.isfinite(faces).all():
             return None
-        return {**old, 'slab_1': faces}
+        result = {**old, 'slab_1': faces}
+        if len(parts) == sum(NAMES.values()):
+            posts = supports(body, old, top)
+            if posts is not None and 'wall_1' in old:
+                result['wall_1'] = np.concatenate((old['wall_1'], posts))
+        return result
     except (KeyError, TypeError, ValueError, StopIteration, IndexError):
         return None

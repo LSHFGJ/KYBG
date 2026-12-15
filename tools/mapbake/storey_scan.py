@@ -3,6 +3,7 @@
 A cut is a horizontal survey section, not a guaranteed walkable floor. Report
 candidates for review and never remove geometry based on a sample alone.
 """
+from collections import defaultdict
 import math
 import re
 
@@ -23,6 +24,9 @@ MIN_FRACTION = .65
 MIN_SAMPLES = 12
 SAME_PIVOT_M = .10
 SAME_FRAME = .03
+# The separate indoor mesh should describe the same walking surface.
+# A gate, trim height or another room on a different datum is not enough.
+INTERIOR_TOLERANCE_M = .2
 STOREY = re.compile(r"(?:^|_)(?:[0-9]+F|F[0-9]+|INT|EXT|Inside|Interior|Exterior)(?:_|$)", re.I)
 
 
@@ -60,8 +64,9 @@ def _levels(index, points, bounds):
             yield float(heights[group[-1]]), covered
 
 
-def _lead(levels, cuts, points, *, field):
-    unseen = [(h, n) for h, n in levels if np.min(abs(cuts-h)) > CUT_TOLERANCE_M]
+def _lead(levels, cuts, points, *, field, interior):
+    unseen = [(h, n) for h, n in levels if np.min(abs(cuts-h)) > CUT_TOLERANCE_M
+              and not np.any(abs(interior-h) <= INTERIOR_TOLERANCE_M)]
     if not unseen:
         return None
     area = max(n for _, n in unseen)*field.step**2
@@ -73,7 +78,8 @@ def _lead(levels, cuts, points, *, field):
     if missing == plates[:1]:
         reason = "Only the lowest plate differs. It may be the foundation. " + reason
         status = "context"
-    return dict(plates_m=plates, unmatched_m=missing, cuts_m=np.round(cuts, 2).tolist(),
+    return dict(plates_m=plates, unmatched_m=missing,
+                cuts_m=np.round(np.union1d(cuts, interior), 2).tolist(),
                 area_m2=float(area), reason=reason,
                 status=status, **_loc(points, field))
 
@@ -105,6 +111,30 @@ def _cuts(row, peers, models):
     return np.array(sorted(heights))
 
 
+def _indoor_parts(job, models):
+    by_shell = defaultdict(list)
+    for _, row in job.get("instances", ()):
+        model = models[row[0]]
+        if model.get("kind") == "building" and model["name"].endswith("_Indoor"):
+            by_shell[model["name"].removesuffix("_Indoor")].append(row)
+    return by_shell
+
+
+def _interior_cuts(row, peers, models):
+    # Fixture filtering sometimes excludes an entire indoor mesh from families.
+    # Require a single matching shell name, frame and three-dimensional pivot.
+    base = models[row[0]]["bbox"]
+    aligned = [other for other in peers
+               if math.dist(row[5:8], other[5:8]) <= SAME_PIVOT_M
+               and math.dist(row[1:5], other[1:5]) <= SAME_FRAME]
+    if len(aligned) != 1:
+        return np.empty(0)
+    other, = aligned
+    cuts = models[other[0]].get("floors") or ()
+    return np.array([other[7]+cut["z"] for cut in cuts
+                     if row[7]+base[2] <= other[7]+cut["z"] < row[7]+base[5]])
+
+
 def inspect_plates(snapshot, scan):
     field = getattr(snapshot.field, "field", snapshot.field)
     plans = {k: _plan(m) for k, m in snapshot.models.items()}
@@ -112,6 +142,7 @@ def inspect_plates(snapshot, scan):
     count, findings = 0, []
     for key, job in sorted(snapshot.jobs.items()):
         aligned = _aligned(job, snapshot.models)
+        inside = _indoor_parts(job, snapshot.models)
         for uid, row in job.get("instances", ()):
             plan = plans[row[0]]
             if plan is None:
@@ -125,7 +156,8 @@ def inspect_plates(snapshot, scan):
             if len(levels) <= len({f["z"] for f in model["floors"]}):
                 continue
             cuts = _cuts(row, aligned.get(uid, ()), snapshot.models)
-            lead = _lead(levels, cuts, points, field=field)
+            interior = _interior_cuts(row, inside.get(model["name"], ()), snapshot.models)
+            lead = _lead(levels, cuts, points, field=field, interior=interior)
             if lead:
                 findings.append(dict(lead, tile=key, uid=uid, model=model["name"],
                                      kind="floor coverage"))

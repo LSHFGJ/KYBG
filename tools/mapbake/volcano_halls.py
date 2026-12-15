@@ -3,6 +3,7 @@ from collections import Counter
 import math
 
 import numpy as np
+import volcano_caps
 
 PREFIX = 'SM_Chimera_Local_Warehouse_'
 BODY = PREFIX + '01'
@@ -134,4 +135,5 @@ def build(parts, old, field):
     slab = _clip_slab(old['slab_1'], base)
     if not len(slab):
         raise ValueError('clipping removed the entire slab')
-    return {**old, 'slab_1': slab}
+    wall = next(p for p in parts if p['name'] == WALL)
+    return volcano_caps.add_cap(wall, {**old, 'slab_1': slab})

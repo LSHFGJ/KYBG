@@ -13,7 +13,30 @@ import station_canopies as canopy
 ROOT = Path('target/atlas-input/deston')
 SAMPLES = (('26_18', '26_18/b/10'), ('5_25', '5_25/b/5'),
            ('25_18', '25_18/b/181'), ('24_16', '24_16/b/321'),
-           ('23_16', '23_16/b/152'))
+           ('23_16', '23_16/b/152'), ('26_19', '26_19/b/11'),
+           ('7_18', '7_18/b/136'), ('9_6', '9_6/b/253'))
+
+
+class SupportContactTest(unittest.TestCase):
+    def test_slope_far_from_the_post_is_not_a_ceiling(self):
+        # A large terrain triangle reaches a metre high only at its far end.
+        # The rendered elevation at either foot is 0.27 m above the origin.
+        site = dict(name=canopy.NAME, transform=[1., 0., 0., 1., 0., 0.],
+                    local_bounds_m=canopy.SOURCE_BOUNDS, vertical_bounds_m=(0., 9.31),
+                    origin_height_m=0.)
+        quad = np.array([(-10, 0, -10), (10, 0, -10), (10, 1, 10), (-10, 1, 10)])
+        slab = quad[[[0, 1, 2], [0, 2, 3]]].astype('<f4')
+
+        class Terrain:
+            def sample(self, east, south, *, raw=False):
+                return 9.31 if raw else (south+10)*.05
+
+        result = canopy.build(site, {'Ground': slab}, Terrain())
+        self.assertIsNotNone(result)
+        self.assertAlmostEqual(.27, float(result['wall_0'][:, :, 1].min()), delta=.05)
+        # The same footprint with a raised structural plate really is blocked.
+        layers = {'Ground': slab, 'slab_1': slab + [0, 1, 0]}
+        self.assertIsNone(canopy.build(site, layers, Terrain()))
 
 
 def read_slice(path, span):
@@ -97,6 +120,26 @@ class StationCanopiesTest(unittest.TestCase):
         top = extension[np.isclose(extension[:, :, 1], 0, atol=.01)]
         np.testing.assert_allclose(bottom[:, [0, 2]].mean(axis=0),
                                    top[:, [0, 2]].mean(axis=0), atol=.02)
+
+    def test_baked_ground_at_feet_and_unrelated_platforms(self):
+        from survey import heights
+
+        part, layers = self.samples[6]
+        result = canopy.build(part, layers, self.field)
+        self.assertIsNotNone(result)
+        for block in np.split(result['wall_0'], 2):
+            bottom = block[:, :, 1].min()
+            xz = block[block[:, :, 1] == bottom][:, ::2]
+            ground = heights(layers['Ground'], xz)
+            self.assertLessEqual(bottom, ground.min() + .02)
+            self.assertGreater(bottom, ground.max() - .45)
+        # The yard barrier at 26_19 crosses both posts 0.97 m above their pivots.
+        part, layers = self.samples[5]
+        terrain = {'Ground': layers['Ground']}
+        self.assertIsNotNone(canopy.build(part, terrain, self.field))
+        self.assertIsNone(canopy.build(part, {**terrain, 'yard_0': layers['yard_0']}, self.field))
+        part, layers = self.samples[7]
+        self.assertIsNone(canopy.build(part, layers, self.field))
 
     def test_lands_on_nearest_surface_and_rejects_overhead_obstacle(self):
         part, _ = self.samples[1]

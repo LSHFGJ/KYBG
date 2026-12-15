@@ -16,6 +16,7 @@ from mesh_io import read_mesh
 
 TEMPLATE = Path(__file__).with_suffix(".html")
 ANCHOR = "__SCENES__"
+STYLES = "__STYLES__"
 SEA_LEVEL = -2.2
 # Single faces and quads (including water) need no decompression stream.
 INLINE_TRIANGLES = 2
@@ -35,6 +36,7 @@ class Site:
     reach: tuple[int, int]
     owner: str | None = None
     overview: bool = False
+    section: bool = False
 
     def bounds(self):
         x, _, z = self.center
@@ -133,16 +135,22 @@ def scene(site, source, revised, *, sea_level, origin):
         if isinstance(block, dict) and block == before.get(role):
             after[role] = None
     return {"title": site.title, "note": note, "center": site.center, "width": site.width,
-            "yaw": site.yaw, "pitch": site.pitch, "before": before, "after": after}
+            "section": site.section, "yaw": site.yaw, "pitch": site.pitch,
+            "before": before, "after": after}
+
+
+def page_template():
+    template = TEMPLATE.read_text(encoding="utf-8")
+    if template.count(ANCHOR) != 1 or template.count(STYLES) != 1:
+        raise ValueError("Expected one placeholder each for comparison data and styles")
+    css = TEMPLATE.with_suffix(".css").read_text(encoding="utf-8")
+    return template.replace(STYLES, css).split(ANCHOR)
 
 
 def write_comparison(source: Path, revised: Path, output: Path, *, sites=None,
                      sea_level: float | None = SEA_LEVEL, origin: int = 0) -> None:
     """Compare ordered world-space sites. The tile origin applies to both axes."""
-    template = TEMPLATE.read_text(encoding="utf-8")
-    if template.count(ANCHOR) != 1:
-        raise ValueError("Expected one comparison data placeholder")
-    prefix, suffix = template.split(ANCHOR)
+    prefix, suffix = page_template()
     locations = SITES if sites is None else sites
     views = [scene(site, source, revised, sea_level=sea_level, origin=origin) for site in locations]
     if sites is None and views:

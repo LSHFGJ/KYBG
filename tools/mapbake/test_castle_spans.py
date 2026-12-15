@@ -63,7 +63,7 @@ class CastleSpansTest(unittest.TestCase):
         for t in np.linspace(.01, .99, 100):
             x, z = ends[0]*(1-t) + ends[1]*t
             heights = hits(out['deck_0'], x, z)
-            self.assertEqual(1, sum(abs(y-36.25) < .01 for y in heights), t)
+            self.assertEqual(1, sum(abs(y-34.24) < .01 for y in heights), t)
         # Between central and northern piers, the center line is open below deck.
         self.assertFalse(hits(out['wall_0'], 1591.2, 2751.8))
         self.assertAlmostEqual(16.5, float(out['wall_0'][:, :, 1].min()), places=2)
@@ -72,11 +72,40 @@ class CastleSpansTest(unittest.TestCase):
             self.assertTrue((np.linalg.norm(np.cross(b-a, c-a), axis=1) > 0).all())
             self.assertEqual(np.dtype('<f4'), faces.dtype)
 
+    def test_vehicle_base_and_surviving_parapet_section_are_separate(self):
+        out = spans.build(parts(), {"roof_0": []}, Field())
+        # Placed truck base is 34.22 m. The deck should barely meet the tyres.
+        self.assertAlmostEqual(34.24, max(hits(out["deck_0"], 1586.54, 2731.28)), delta=.01)
+        frame = spans.Mesh(parts()[2])
+        for side in (-9., 9.):
+            x, _, z = frame.world([(0., 0., side)])[0]
+            self.assertAlmostEqual(36.25, max(hits(out["wall_0"], x, z)), delta=.01)
+
     def test_rejects_ambiguous_terrain(self):
         class BadField:
             def sample(self, east, south, *, raw):
                 return float('nan')
         self.assertIsNone(spans.build(parts(), {'wall_0': np.empty((0, 3, 3))}, BadField()))
+
+    def test_short_landing_reaches_the_bank_without_extending_over_water(self):
+        group = parts()
+        end = spans.Mesh(group[0])
+        bank = 33.8
+
+        class Shore:
+            def sample(self, east, south, *, raw):
+                along = (np.array([east, south])-end.origin[::2]) @ end.basis[0, ::2]
+                return bank if along > 43 else 16.7
+
+        out = spans.build(group, {"roof_0": []}, Shore())
+        for side in (-8., 0., 8.):
+            points = end.world([(x, 0., side) for x in (45.2, 47., 49.4)])
+            profile = [max(hits(out["deck_0"], e, s)) for e, _, s in points]
+            self.assertAlmostEqual(profile[0], 34.24, delta=.03)
+            self.assertAlmostEqual(profile[-1], bank, delta=.03)
+            self.assertTrue(profile[0] > profile[1] > profile[2])
+        other = spans.Mesh(group[1]).world([(47., 0., 0.)])[0]
+        self.assertFalse(hits(out["deck_0"], *other[::2]))
 
     def test_unexpected_dimensions_leave_unchanged(self):
         p = parts()

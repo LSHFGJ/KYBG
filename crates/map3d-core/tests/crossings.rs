@@ -1,8 +1,12 @@
 use map3d_core::{Bvh, Hit, Point, Query, Segment, Source, Tile, World, WorldRay, WorldResult};
 use std::{collections::BTreeSet, env, fs, path::Path};
 
+#[path = "crossings/approaches.rs"]
+mod approaches;
 #[path = "crossings/buildings.rs"]
 mod buildings;
+#[path = "crossings/junctions.rs"]
+mod junctions;
 #[path = "crossings/routes.rs"]
 mod routes;
 
@@ -21,7 +25,13 @@ struct Road {
 
 // Interior approach points in world metres. The damaged western span is
 // sampled along its intact eastern lane. No player observations are required.
-const ROADS: [Road; 10] = [
+const ROADS: [Road; 11] = [
+    Road {
+        name: "Lighthouse causeway",
+        start: [2644.93, 5799.],
+        end: [2644.93, 5979.7],
+        height: [4.72; 2],
+    },
     Road {
         name: "Georgopol",
         start: [1625.5, 2260.],
@@ -105,17 +115,21 @@ fn cast(world: &mut World, (from, to): (Point, Point), query: Query) -> Option<H
 }
 
 fn overview(far: &Bvh, from: Point, to: Point) -> bool {
+    skyline(far, (from, to), false)
+}
+
+fn skyline(far: &Bvh, (from, to): (Point, Point), bank: bool) -> bool {
     let origin = far.mesh().origin();
     let local = |p: Point| std::array::from_fn(|i| p[i] - origin[i]);
     let ray = Segment::eyes(local(from), local(to)).unwrap();
-    far.cast(&ray, Query::default())
-        .is_some_and(|hit| hit.role == 1 && (hit.metres - 2.).abs() < TOLERANCE)
+    approaches::surface(1, bank, |query| far.cast(&ray, query))
 }
 
 fn check(world: &mut World, far: &Bvh, road: &Road) -> usize {
     let [x, z] = road.start;
     let [dx, dz] = [road.end[0] - x, road.end[1] - z];
-    let count = (dx.hypot(dz) / STEP).ceil() as usize;
+    let length = dx.hypot(dz);
+    let count = (length / STEP).ceil() as usize;
     let mut misses = [0; 2];
     for i in 0..=count {
         let t = i as f32 / count as f32;
@@ -124,21 +138,18 @@ fn check(world: &mut World, far: &Bvh, road: &Road) -> usize {
         let (from, to) = (p(2.), p(-2.));
         // A placed vehicle can cover a complete deck. Test its surface
         // separately on the two Miramar centres with parked trucks.
-        let query = if road.name == "Miramar truck" {
-            Query {
-                roles: 1 << DECK,
-                floor: None,
+        let bank = approaches::bank(road, length * t, length * (1. - t));
+        let deck = approaches::surface(DECK, bank, |mut query| {
+            if road.name == "Miramar truck" {
+                query.roles = 1 << DECK;
             }
-        } else {
-            Query::default()
-        };
-        let deck = cast(world, (from, to), query)
-            .is_some_and(|hit| hit.role == DECK && (hit.metres - 2.).abs() < TOLERANCE);
+            cast(world, (from, to), query)
+        });
         if !deck && misses[0] < 2 {
             eprintln!("deck failure {from:?} {:?}", detail(world, from, to));
         }
         misses[0] += usize::from(!deck);
-        misses[1] += usize::from(!overview(far, from, to));
+        misses[1] += usize::from(!skyline(far, (from, to), bank));
     }
     println!(
         "{} · {} samples · misses (detail, overview) {misses:?}",
@@ -228,7 +239,11 @@ fn atlas_crossings_connect_in_both_views() {
             let bytes = fs::read(root.join(variant).join(slug).join("overview.ktile")).unwrap();
             let far = Bvh::new(Tile::decode(&bytes).unwrap());
             let mut world = World::open(Source::new(root, slug, variant), BUDGET).unwrap();
-            for road in other_spans(slug).into_iter().chain(routes::surveyed(slug)) {
+            for road in other_spans(slug)
+                .into_iter()
+                .chain(routes::surveyed(slug))
+                .chain(approaches::surveyed(slug))
+            {
                 print!("{slug} {variant} {:?} ", road.start);
                 failed += check(&mut world, &far, &road);
             }

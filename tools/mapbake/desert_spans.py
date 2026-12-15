@@ -26,6 +26,29 @@ FOOTING = .5
 SITES = ((1340, 1400, 5900, 6320, 29.95),
          (3610, 3670, 6800, 7120, 3.36),
          (2530, 2590, 6990, 7150, -8.84))
+# Reviewed placement origins: model suffix, basis, origin height, end overlaps.
+# Each inner overlap is the larger endpoint error across the width plus 2 cm,
+# rounded up to a centimetre. Unreviewed placements retain both full ends.
+REVIEWED_SPANS = {
+    (1366.83, 5955.50): ("02", (-.998, .056, -.056, -.998), 27.85, (.09, .5)),
+    (1370.61, 6023.00): ("01", (-.998, .056, -.056, -.999), 27.85, (.14, .09)),
+    (1374.39, 6090.48): ("01", (-.998, .056, -.056, -.998), 27.85, (.09, .14)),
+    (1363.31, 6361.94): ("03", (.998, -.056, .056, .998), 27.85, (.04, .5)),
+    (1378.16, 6157.98): ("01", (-.998, .056, -.056, -.999), 27.85, (.09, .09)),
+    (1381.94, 6225.48): ("01", (-.998, .056, -.056, -.999), 27.85, (.09, .09)),
+    (1385.71, 6292.98): ("01", (-.998, .056, -.056, -.999), 27.85, (.09, .09)),
+    (1389.49, 6360.48): ("01", (-.998, .056, -.056, -.999), 27.85, (.04, .09)),
+    (3655.00, 6895.33): ("01", (-.999, .048, -.048, -1.), 1.26, (.08, .07)),
+    (3651.77, 6827.79): ("03", (-.999, .048, -.048, -1.), 1.26, (.07, .5)),
+    (3661.44, 7030.46): ("01", (-.999, .048, -.048, -1.), 1.26, (.1, .11)),
+    (3664.67, 7097.97): ("01", (-.999, .048, -.048, -.999), 1.26, (.04, .1)),
+    (3658.22, 6962.88): ("01", (-.999, .048, -.048, -1.), 1.26, (.11, .08)),
+    (3638.47, 7099.22): ("03", (.999, -.048, .048, 1.), 1.26, (.04, .5)),
+    (2543.81, 7147.66): ("03", (1., .011, -.011, 1.), -10.94, (.03, .5)),
+    (2570.74, 7080.34): ("01", (-1., -.011, .011, -1.), -10.94, (.13, .08)),
+    (2570.03, 7147.94): ("01", (-1., -.011, .011, -1.), -10.94, (.03, .13)),
+    (2571.45, 7012.80): ("03", (-1., -.011, .011, -1.), -10.94, (.08, .5)),
+}
 
 
 def _valid_transform(part):
@@ -96,8 +119,9 @@ def _road(part, mesh, field):
 
 def _frame(part, mesh):
     length = SPAN_LENGTH[part["name"]]
-    mesh.box((0, ROAD_BOTTOM, -APPROACH_OVERLAP),
-             (WIDTH, ROAD, length + APPROACH_OVERLAP), role="deck")
+    start, end = _deck_overlaps(part)
+    mesh.box((0, ROAD_BOTTOM, -start),
+             (WIDTH, ROAD, length + end), role="deck")
     steps = round(length / PANEL)
     for x in (.55, WIDTH - .55):
         mesh.beam((x, ROAD, 0), (x, ROAD, length), .35)
@@ -114,19 +138,35 @@ def _frame(part, mesh):
         mesh.beam((.55, FRAME_TOP, z), (WIDTH - .55, FRAME_TOP, z), .4)
 
 
+def _deck_overlaps(part):
+    transform = part["transform"]
+    reviewed = REVIEWED_SPANS.get(tuple(transform[4:]))
+    if reviewed is not None:
+        suffix, basis, height, overlaps = reviewed
+        if (part["name"] == "Desert_Bridge_" + suffix
+                and tuple(transform[:4]) == basis
+                and part["origin_height_m"] == height):
+            return overlaps
+    return APPROACH_OVERLAP, APPROACH_OVERLAP
+
+
 def _splice(mesh):
     # The source outline contains two separated side fittings, not a cross-wall.
     for x in (.5, 25.7):
         mesh.box((x - .35, 15.59, -1.0), (x + .35, 17.55, 1.0))
 
 
-def _support(part, mesh, field):
-    east, south = part["transform"][4:]
+def _site_road_height(east, south):
     heights = [top for x0, x1, z0, z1, top in SITES
                if x0 <= east <= x1 and z0 <= south <= z1]
     if len(heights) != 1:
         raise ValueError("support outside reviewed Miramar bridges")
-    top = heights[0] - part["origin_height_m"] - .2
+    return heights[0]
+
+
+def _support(part, mesh, field):
+    east, south = part["transform"][4:]
+    top = _site_road_height(east, south) - part["origin_height_m"] - .2
     if top <= 2:
         raise ValueError("support base is above the bridge")
     # Two piers and a cap preserve the opening visible in the plan projection.

@@ -29,6 +29,45 @@ def slab(top, left=0, right=20):
 
 
 class PlateAudit(unittest.TestCase):
+    def test_detached_indoor_cut_explains_the_floor_but_not_a_shelter_above_it(self):
+        snap, scan = fixture(-1.9)
+        body = snap.models['id']
+        body['name'] = 'City_Warehouse_04'
+        snap.models['inside'] = dict(body, name='City_Warehouse_04_Indoor', floors=[{'z': .4}])
+        inside = ['inside', -1., 0., 0., 1., 20, 0, -10]
+        job = snap.jobs['0_1']
+        job['instances'].append(('interior', inside))
+        job['families'] = [['owner'], ['interior']]
+        scan.add({'slab_-1': slab(-11.9), 'slab_0': slab(-9.56), 'slab_1': slab(-7.18)})
+        result = inspect_plates(snap, scan)
+        lead = next(r for r in result['leads'] if r['uid'] == 'owner')
+        self.assertEqual([-7.18], lead['unmatched_m'])
+        self.assertEqual([-11.9, -9.6], lead['cuts_m'])
+
+    def test_neighbouring_or_misaligned_interior_cannot_clear_a_floor_warning(self):
+        snap, scan = fixture(-1.9)
+        body = snap.models['id']
+        body['name'] = 'City_Warehouse_04'
+        indoor = dict(body, name='City_Warehouse_04_Indoor', floors=[{'z': .4}])
+        snap.models['inside'] = indoor
+        inside = ['inside', -1., 0., 0., 1., 20, 0, -10]
+        snap.jobs['0_1']['instances'].append(('interior', inside))
+        scan.add({'slab_-1': slab(-11.9), 'slab_0': slab(-9.56)})
+        def warnings():
+            return [r['uid'] for r in inspect_plates(snap, scan)['leads']
+                    if r['uid'] == 'owner' and r['status'] == 'review']
+        self.assertEqual([], warnings())
+        for axis in (1, 5, 7):
+            inside[axis] += .25
+            self.assertEqual(['owner'], warnings())
+            inside[axis] -= .25
+        for name in ('City_Warehouse_04_Gate', 'City_Warehouse_02_New_Indoor'):
+            indoor['name'] = name
+            self.assertEqual(['owner'], warnings())
+        indoor['name'] = 'City_Warehouse_04_Indoor'
+        scan.add({'slab_0': slab(-9.15)})
+        self.assertEqual(['owner'], warnings())
+
     def test_thick_closed_plate_counts_once_for_both_windings_of_single_sheets(self):
         snapshot, grid = fixture(0, 4)
         bottom = slab(-7)[:2, ::-1]

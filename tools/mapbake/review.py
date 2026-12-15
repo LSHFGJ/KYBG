@@ -11,82 +11,16 @@ from bake import write_json
 from compare import Site, write_comparison
 from highpoints import SurfaceScan
 from projections import inspect_surfaces
+from reasons import BRIDGE, CRANE, REASONS
+from road_steps import inspect_steps
 from roof_sheets import inspect_sheets
 from storey_scan import inspect_plates
+from support_notes import inspect_supports
 from survey import ABOVE, inspect_tiles
+from wharf_steps import lost_contacts
 
 PAGE_SIZE = 8
 ANCHOR = "__COVERAGE__"
-REASONS = {
-    "board": "Restored a thin deck placement with no matching surface at the sampled points.",
-    "floor": "Recovered the placed warehouse floor under the existing shell.",
-    "overview_roof": "Reused the pitched detail mesh in the distant view.",
-    "shared_slab": "Clipped the neighbouring warehouse floor out of this hall.",
-    "shed": "Filled a missing cap using the projected roof outline.",
-    "shed_frame": "Rebuilt the roof from its sheet placements and the eight verified post positions.",
-    "shack": "Preserved the recessed corners of the surveyed roof outline.",
-    "shelf_floor": "Removed full floor plates at shelf heights unsupported by the main structure.",
-    "panel_roof": "Fitted the cap to placed roof panels and trimmed the upper walls.",
-    "greenhouse": "Replaced a flat greenhouse cap with a curved approximation.",
-    "gable": "Reconstructed the slope from projected roof facets. Eave height is approximate.",
-    "warehouse": "Separated the hall shell, openings and roof from the equipment and floor cuts.",
-    "dam": "Rebuilt dam sections separately from adjacent facilities.",
-    "port": "Separated individual quay sections and surrounding buildings.",
-    "harbour": "Separated the dock, vessel, cranes and nearby structures.",
-    "seawall": "Separated the seawall, sheds and crane.",
-    "boat": "Separated the hull and cabin from building floors.",
-    "pier": "Restored pier boards and piles.",
-    "bridge_piers": "Retained the upper supports in both views. Passage clearance over the lower road is approximate.",
-    "walkway": "Reconstructed walkways and connections as separate elements.",
-    "canopy": "Restored a charging-station canopy and two supports at the surveyed placement.",
-    "girder": "Restored an elevated steel support under the overpass.",
-    "high_platform": "Recovered an elevated concrete platform from its placed outline.",
-    "awning": "Restored the village canopy, crosspieces and posts at the measured height.",
-    "porch": "Clipped interior upper floors to the main house, preserving the porch.",
-    "trailer": "Restored the trailer floor, roof and side posts. End openings remain clear.",
-    "farm_frame": "Recovered the farm shelter roof and posts from the source outline.",
-    "garage": "Restored the matched garage frame while keeping the entrance open.",
-    "ropeway": "Restored the high platform at a surveyed cable station.",
-    "quay": "Rebuilt the continuous dock wall and top from the individual quay sections.",
-    "east_quay": "Separated the two quay heights, the shore walls and the open crane frame.",
-    "row_roof": "Separated neighbouring roofs while keeping the existing walls and floors.",
-    "factory": "Separated the factory roof from the chimney and water tank caps.",
-    "industrial_halls": "Separated two adjoining warehouses and restored their individual roofs.",
-    "apartment": "Replaced the intersecting slope with a flat cap at the surveyed top height.",
-    "village": "Fitted two roof tiers to 60 placed panels, retaining measured gaps.",
-    "bungalow": "Fitted the roof to its sheets. The open frame uses surveyed beam positions and approximate supports.",
-    "bungalow_wing": "Restored both slopes. Posts use the surveyed layout where available and estimated spacing elsewhere.",
-    "thatch": "Fitted both slopes to the measured panels. Supports under the eaves are approximate.",
-    "cottage": "Recovered the placed roof panels. Supports under the eaves are approximate.",
-    "shipyard_floor": "Opened the central hall through eight inferred levels. Kept the side platforms and upper plate.",
-    "shack_sheet": "Restored the nine surveyed roof panels on their support frame.",
-    "prison": "Fitted the warehouse ridge to the 66 placed panels and trimmed the upper walls.",
-    "woodhouse": "Restored the detached pitched roof and its open post frame.",
-    "cargo": "Rebuilt a trailer canopy at its surveyed height, leaving the end opening clear.",
-    "farm_shed": "Corrected the shed cap using the separate roof placement.",
-    "silos": "Separated the silo caps and kept the projected central openings.",
-    "glass_panels": "Recovered missing glasshouse facets outside existing roof coverage.",
-    "rural_house": "Reconstructed the pitched roof and trimmed the high walls to meet it.",
-    "hangar": "Restored a missing roof panel from its placed outline.",
-    "tent": "Restored a pitched canopy and ground supports, keeping the sides open.",
-    "town_roof": "Restored the missing main roof from the placed structure and surface height.",
-    "storehouse": "Filled uncovered portions of the placed roof sheets at the measured height.",
-    "mill_floor": "Removed floor plates introduced by steel coils and handling equipment.",
-    "desert_floor": "Removed unsupported floor plates introduced by interior and roof cuts.",
-    "snow_hall": "Fitted a missing warehouse cap to its surveyed roof sheets.",
-    "storage_roof": "Completed the pitched storage roof, keeping both source openings.",
-    "ruin_roof": "Trimmed an oversized cap to the high structures and retained supported areas.",
-    "adjacent_floor": "Trimmed the neighbour’s upper floor to its own footprint.",
-    "warehouse_floor": "Removed a full warehouse floor introduced by a steel stack.",
-    "tenement_floor": "Removed a full floor at the height of a steel pile. Kept the original access geometry.",
-    "ship_part": "Clipped the false upper floors to the hull section that introduced them.",
-    "courtyard_floor": "Removed a full floor at the chimney base, keeping the two main levels.",
-    "alpine_floor": "Removed a chimney-induced upper floor above the main house.",
-    "attic_floor": "Removed the unsupported full plate at the attic chimney.",
-    "winter_floor": "Removed a chimney-induced floor above the stair landing.",
-}
-BRIDGE = "Reconstructed a crossing component using its placement and the approach elevations."
-CRANE = "Replaced stacked building floors with a simplified crane frame."
 
 
 def _site(slug, key, report):
@@ -102,8 +36,9 @@ def _site(slug, key, report):
     radius = math.ceil(width*.68)
     angle = -28 if dx >= dz else 62
     title = f"{slug.title()} · {kind.replace('_', ' ').title()} · {x}, {z}"
+    section = kind.endswith("_floor") or kind in {"commercial_attic", "shared_slab", "floor", "lower_road"}
     return Site(title, (x, y, z), width, angle, 26, (radius, radius),
-                owner=key, overview=kind == "overview_roof")
+                owner=key, overview=kind == "overview_roof", section=section)
 
 
 def _page(item, *, source, folder, manifest):
@@ -234,6 +169,8 @@ def _survey(snapshot, folder):
     scan = SurfaceScan(snapshot.field.field)
     count, leads = inspect_tiles(snapshot, folder / "models", scan=scan)
     data = dict(checked=count, leads=leads, surfaces=inspect_surfaces(snapshot, scan),
+                roads=inspect_steps(snapshot, folder / "models"),
+                supports=inspect_supports(snapshot, folder / "models"),
                 floors=inspect_plates(snapshot, scan), sheets=inspect_sheets(snapshot, scan))
     write_json(folder / "samples.json", data)
     return data
@@ -252,7 +189,11 @@ def review_map(snapshot, folder, changes, *, workers, survey=None):
     rows = list(surface_rows(rows, surfaces.get("leads", [])))
     floors = survey.get("floors", {})
     sheets = survey.get("sheets", {})
+    roads = survey.get("roads", {})
+    rows.extend(roads.get("leads", []))
     links = {(r["tile"], r["uid"]): r["comparison"] for r in rows if r["status"] == "revised"}
+    rows.extend(lost_contacts(snapshot, folder, changes, links=links))
+    rows.extend(r for r in survey.get("supports", []) if (r["tile"], r["uid"]) not in revised)
     for lead in floors.get("leads", []) + sheets.get("leads", []):
         link = links.get((lead["tile"], lead["uid"]))
         rows.append(dict(lead, comparison=link) if link else lead)
@@ -264,6 +205,7 @@ def review_map(snapshot, folder, changes, *, workers, survey=None):
                 instances=sum(len(v.get("instances", [])) for v in snapshot.jobs.values()),
                 families=sum(len(v.get("families", [])) for v in snapshot.jobs.values()),
                 checked=survey["checked"], aerial_checked=surfaces.get("checked"),
+                road_rings=roads.get("rings"), road_checked=roads.get("checked"),
                 floor_checked=floors.get("checked"), sheet_checked=sheets.get("checked"),
                 sheet_cells=sheets.get("cells"),
                 surface_cells=surfaces.get("cells"), extent=manifest["extent_m"], findings=rows)

@@ -2,8 +2,10 @@
 from collections import Counter
 
 import numpy as np
+from shapely.affinity import affine_transform
+from shapely.geometry import Polygon, box
 
-from forms import Mesh
+from forms import prism
 
 HOUSE = 'SM_Tiger_Town_11bb'
 TRIM = 'SM_Tiger_HS_Roof_trim_A_'
@@ -16,6 +18,9 @@ SITES = ((2325.88, 2430.84), (2393.11, 2458.05), (2411.32, 2518.10),
          (5210.11, 5953.35), (6397.29, 5598.28), (2371.35, 3879.04),
          (4685.74, 6792.42))
 BOUNDS = (-22.03, -15.25, -3.0, .88, 1.0, 8.16)
+HOLE = box(-21.10, -14.27, -18.15, -9.87)
+ROOF_BOTTOM = 8.06
+ROOF_TOP = 8.13
 
 
 def _placement(parts):
@@ -44,6 +49,35 @@ def matches(slug, parts):
         return False
 
 
+def _has_expected_hole(holes):
+    return any(h.hausdorff_distance(HOLE) < .05 for h in holes)
+
+
+def _roof_plan(house):
+    facets = [f for f in house['roof_facets'] if abs(f['shade'] - .81) < .001]
+    if len(facets) != 1:
+        return None
+    rings = facets[0]['outlines']
+    if len(rings) < 2:
+        return None
+    t = np.asarray(house['transform'], dtype=float)
+    matrix = t[:4].reshape(2, 2)
+    local = [(np.asarray(ring, dtype=float) - t[4:]) @ np.linalg.inv(matrix)
+             for ring in rings]
+    holes = [Polygon(ring).buffer(0) for ring in local[1:]]
+    if not _has_expected_hole(holes):
+        return None
+    shell = Polygon(local[0]).buffer(0)
+    if not np.allclose(shell.bounds, (-22., -15.2, .84, .61), atol=.12):
+        return None
+    for hole in holes:
+        shell = shell.difference(hole)
+    if not 330 < shell.area < 350:
+        return None
+    a, b, c, d, east, south = t
+    return affine_transform(shell, (a, c, b, d, east, south))
+
+
 def build(parts, old, field):
     if not matches('taego', parts):
         return None
@@ -55,10 +89,14 @@ def build(parts, old, field):
         trims = [p['origin_height_m'] for p in parts if p['name'] == TRIM + '01']
         if not np.isfinite(height) or not np.all(np.abs(np.asarray(trims) - height - 7.91) < .15):
             return None
-        mesh = Mesh(house)
-        mesh.box((-12.0, 8.06, -13.7), (-.7, 8.13, -4.4), role='roof')
+        plan = _roof_plan(house)
+        if plan is None:
+            return None
+        faces = prism(plan, bottom=height + ROOF_BOTTOM, top=height + ROOF_TOP)
+        if not len(faces):
+            return None
         result = dict(old)
-        result['roof_0'] = np.concatenate((old.get('roof_0', np.empty((0, 3, 3), dtype='<f4')), mesh.faces('roof_0'))).astype('<f4')
+        result['roof_0'] = np.concatenate((old.get('roof_0', np.empty((0, 3, 3), dtype='<f4')), faces)).astype('<f4')
         return result
     except (KeyError, TypeError, ValueError, StopIteration):
         return None

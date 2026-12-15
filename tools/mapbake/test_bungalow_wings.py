@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 import numpy as np
 import bungalow_wings as b
+from roof_frames import _sides, layout
 
 
 def parts(origin=(0., 0.), *, angle=0., base=10., pattern=0):
@@ -47,6 +48,24 @@ def snapshot(west, east):
 
 
 class WingTests(unittest.TestCase):
+    def test_sheet_overhang_extends_the_slope_but_not_the_pillar_line(self):
+        angle = .6
+        u = np.array([np.cos(angle), np.sin(angle)])
+        west = parts((200, 300), angle=angle)[:-6]
+        for module in west[:40]:
+            pivot = np.asarray(module["transform"][4:])
+            module["outlines"] = [[pivot - .87 * u, pivot + .87 * u]]
+        roof = b.build(west, {}, None)["roof_0"]
+        uv = (roof[:, :, ::2] - [200, 300]) @ u
+        self.assertAlmostEqual(-3.84, uv.min(), delta=.001)
+        self.assertAlmostEqual(3.6292, uv.max(), delta=.001)
+        self.assertAlmostEqual(14.21, float(roof[:, :, 1].max()), delta=.001)
+        self.assertAlmostEqual(9.385, float(roof[:, :, 1].min()), delta=.01)
+        frame = layout(west, roof, "bungalow_wing")
+        side, = _sides(frame, "bungalow_wing")
+        self.assertAlmostEqual(-2.19, (frame.center - [200, 300]) @ u + side, delta=.01)
+        self.assertAlmostEqual(9.94, frame.low, delta=.001)
+
     def test_rotated_pair_preserves_walls_and_has_thickness(self):
         u = np.array([np.cos(.4), np.sin(.4)])
         v = np.array([-u[1], u[0]])

@@ -33,7 +33,11 @@ def layout(parts, roof, kind):
     points = roof.reshape(-1, 3)
     uv = points[:, ::2] @ axes.T
     center = (uv.max(0) + uv.min(0)) * .5 @ axes
-    return Frame(center, np.ptp(uv, axis=0) / 2, axes, roof, points[:, 1].min())
+    low = points[:, 1].min()
+    if kind == "bungalow_wing":
+        # Match the pillars at the first sheet row, inside the overhang.
+        low = min(p["origin_height_m"] for p in parts if p["name"] == MODULE) - .06
+    return Frame(center, np.ptp(uv, axis=0) / 2, axes, roof, low)
 
 
 def _collect(snapshot):
@@ -63,7 +67,7 @@ def _sides(frame, kind):
     if kind == "bungalow":
         return (-5.05, 5.05)
     if kind == "bungalow_wing":
-        return (-2.52,)
+        return (width - 5.82,)  # Measured from the ridge.
     if kind == "cottage":
         # Each cottage group owns a single slope or its narrow eave extension.
         return (-width + min(.95, width * .43),)

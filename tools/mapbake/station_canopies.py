@@ -3,6 +3,7 @@ import numpy as np
 from shapely.geometry import MultiPoint, box
 
 from forms import Mesh
+from pitched import _clip
 from survey import heights
 
 NAME = 'Kiki_BC_EVStation_Awning_01'
@@ -18,12 +19,11 @@ POST_CENTERS = (-3., 3.)
 POST_BASE_SOUTH = -4.56
 POST_SLOPE = 1.09 / 3.
 COLLISION_MARGIN = .05
-FOOT_PROBE = .15
 MAX_EXTENSION = 12.
 MAX_GROUND_RISE = .6
+MAX_TERRAIN_RISE = 2.1
 MAX_FOOT_SPREAD = .4
 CONTACT_CLEARANCE = .12
-SEGMENT_HEIGHT = 1.
 
 
 def _valid_transform(transform):
@@ -73,47 +73,69 @@ def _nearby(mesh, layers, top):
                           for z in (-5.0, 0.) for y in (-MAX_EXTENSION, top)])
     low, high = corners.min(axis=0), corners.max(axis=0)
     selected = []
-    for faces in layers.values():
+    for name, faces in layers.items():
+        if name == 'Ground':
+            continue
         minimum, maximum = faces.min(axis=1), faces.max(axis=1)
         hit = ((maximum >= low) & (minimum <= high)).all(axis=1)
         selected.append(faces[hit])
     return np.concatenate(selected) if selected else np.empty((0, 3, 3), dtype='<f4')
 
 
-def _foot_points(mesh):
-    offsets = [(0., 0.), (-FOOT_PROBE, -FOOT_PROBE), (-FOOT_PROBE, FOOT_PROBE),
-               (FOOT_PROBE, -FOOT_PROBE), (FOOT_PROBE, FOOT_PROBE)]
-    local = [[x+dx, 0, POST_BASE_SOUTH+dz] for x in POST_CENTERS for dx, dz in offsets]
+def _foot_points(mesh, levels=(0., 0.)):
+    edge = POST_HALF_WIDTH
+    offsets = ((0., 0.), (-edge, -edge), (-edge, edge), (edge, -edge), (edge, edge))
+    axes = [(x, POST_BASE_SOUTH + POST_SLOPE * max(low, 0.))
+            for x, low in zip(POST_CENTERS, levels)]
+    local = [[x+dx, 0, z+dz] for x, z in axes for dx, dz in offsets]
     return mesh.world(local)[:, (0, 2)]
 
 
-def _landings(mesh, faces, field):
-    points = _foot_points(mesh)
-    terrain = np.array([field.sample(x, z) for x, z in points])
-    below = faces[faces[:, :, 1].max(axis=1) <= mesh.origin[1] + MAX_GROUND_RISE]
-    surface = np.maximum(terrain, heights(below, points)).reshape(2, -1)
-    if not np.isfinite(surface).all():
-        return None
-    feet = surface.max(axis=1)
-    if np.any(np.ptp(surface, axis=1) > MAX_FOOT_SPREAD):
-        return None
-    if np.any(feet < mesh.origin[1] - MAX_EXTENSION):
-        return None
-    if np.any(feet > mesh.origin[1] + MAX_GROUND_RISE):
-        return None
-    return feet - mesh.origin[1]
+def _contact(points, ground, field):
+    # The field is a fallback at owner boundaries. The rendered surface is
+    # authoritative wherever a terrain triangle covers the foot.
+    sampled = np.array([field.sample(x, z) for x, z in points])
+    if ground is None or not len(ground):
+        return sampled
+    actual = heights(ground, points)
+    return np.where(np.isfinite(actual), actual, sampled)
 
 
-def _segment_blocked(local, x, limits):
+def _landings(mesh, faces, field, *, ground):
+    origin = mesh.origin[1]
+    below = faces[faces[:, :, 1].max(axis=1) <= origin + MAX_GROUND_RISE]
+    feet = np.zeros(2)
+    for _ in range(5):
+        # Above the placement pivot a raked post shifts horizontally.
+        points = _foot_points(mesh, feet)
+        terrain = _contact(points, ground, field)
+        surface = np.maximum(terrain, heights(below, points)).reshape(2, -1)
+        if not np.isfinite(surface).all() or np.any(np.ptp(surface, axis=1) > MAX_FOOT_SPREAD):
+            return None
+        level = surface.min(axis=1) - origin
+        if np.any(level < -MAX_EXTENSION) or np.any(level > MAX_TERRAIN_RISE):
+            return None
+        if np.max(abs(feet - level)) <= .005:
+            return level
+        feet = level
+    return None
+
+
+def _segment_blocked(local, center, limits, *, slope):
+    # Shear the leaning segment upright before clipping. A triangle with a
+    # distant high corner need not intersect the column at that height.
     low, high = limits
-    south_low = POST_BASE_SOUTH + POST_SLOPE * max(low, 0.)
-    south_high = POST_BASE_SOUTH + POST_SLOPE * max(high, 0.)
-    footprint = box(x-POST_HALF_WIDTH, south_low-POST_HALF_WIDTH,
-                    x+POST_HALF_WIDTH, south_high+POST_HALF_WIDTH)
-    possible = local[(local[:, :, 1].max(axis=1) > low) &
-                     (local[:, :, 1].min(axis=1) < high)]
-    return any(MultiPoint(face[:, (0, 2)]).convex_hull.intersects(footprint)
-               for face in possible)
+    vertices = local.copy()
+    vertices[:, :, 2] -= slope * vertices[:, :, 1]
+    ranges = ((1, low, high),
+              (0, center-POST_HALF_WIDTH, center+POST_HALF_WIDTH),
+              (2, POST_BASE_SOUTH-POST_HALF_WIDTH, POST_BASE_SOUTH+POST_HALF_WIDTH))
+    for axis, start, end in ranges:
+        vertices = _clip(vertices, vertices[:, :, axis] - start)
+        vertices = _clip(vertices, end - vertices[:, :, axis])
+        if not len(vertices):
+            return False
+    return True
 
 
 def _blocked(mesh, faces, limits):
@@ -121,10 +143,10 @@ def _blocked(mesh, faces, limits):
     local = (faces.astype(float) - mesh.origin) @ np.linalg.inv(mesh.basis)
     for x, foot in zip(POST_CENTERS, feet):
         start = foot + CONTACT_CLEARANCE
-        for low in np.arange(start, top-COLLISION_MARGIN, SEGMENT_HEIGHT):
-            high = min(low + SEGMENT_HEIGHT, top-COLLISION_MARGIN)
-            if _segment_blocked(local, x, (low, high)):
-                return True
+        if start < 0 and _segment_blocked(local, x, (start, 0), slope=0):
+            return True
+        if _segment_blocked(local, x, (max(start, 0.), top-COLLISION_MARGIN), slope=POST_SLOPE):
+            return True
     return False
 
 
@@ -156,7 +178,7 @@ def build(part, layers, field):
     if _roof_occupied(mesh, layers, top):
         return None
     nearby = _nearby(mesh, layers, top)
-    feet = _landings(mesh, nearby, field)
+    feet = _landings(mesh, nearby, field, ground=layers.get('Ground'))
     if feet is None or _blocked(mesh, nearby, (feet, top-ROOF_THICKNESS)):
         return None
     mesh.box((ROOF_LEFT, top-ROOF_THICKNESS, ROOF_FRONT),

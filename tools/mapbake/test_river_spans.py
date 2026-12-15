@@ -1,7 +1,11 @@
 import unittest
+import json
+from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
+from shapely.geometry import Polygon
+from shapely.ops import unary_union
 
 import river_spans as bridge
 
@@ -19,6 +23,50 @@ def rondo():
         part(bridge.EDGE, [-.882, .471, -.471, -.882, 3085.04, 7295.7])]
 
 
+def taego():
+    starts = [5356.11, 5396.11, 5436.10, 5476.10, 5518.92, 5558.92,
+              5598.91, 5638.91, 5678.88, 5718.88, 5758.87, 5798.87]
+    parts = [part(bridge.SPAN, [1, 0, 0, .98, x, 1738.52], 16.07) for x in starts]
+    for x, direction in [(5526.08, 1), (5508.93, -1), (5688.89, 1),
+                         (5668.89, -1), (5848.85, 1)]:
+        parts.append(part(bridge.END, [direction, 0, 0, .98 * direction, x, 1738.52], 16.07))
+    for x in (5403.72, 5507.14, 5627.49, 5760.4):
+        p = part(bridge.PIER, [1, 0, 0, 1, x, 1738.52], 16.05)
+        p['outlines'] = [[(x-2, 1733), (x+2, 1733), (x+2, 1744),
+                          (x-2, 1744), (x-2, 1733)]]
+        parts.append(p)
+    return parts
+
+
+def top_polygons(triangles, height):
+    top = triangles[np.all(np.isclose(triangles[:, :, 1], height, atol=1e-4), axis=1)]
+    return [Polygon(t[:, (0, 2)]) for t in top]
+
+
+def source_parts(tile):
+    from engine.normalize import instance_record
+
+    root = Path('target/atlas-input/taego')
+    data = json.loads((root / 'prepass.json').read_bytes())['data']
+
+    def read(name, span):
+        with (root / name).open('rb') as stream:
+            stream.seek(span[0])
+            return json.loads(stream.read(span[1]))
+
+    models = {}
+    for span in data['models']['blocks'].values():
+        models.update(read('models.pack', span))
+    job = read('jobs.pack', next(j['span'] for j in data['jobs'] if j['id'] == tile))
+    rows = dict(job['instances'])
+    return [[instance_record(rows[u], models[rows[u][0]], key=u) for u in family]
+            for family in job['families']]
+
+
+def horizontal_plan(faces, height):
+    return unary_union(top_polygons(faces, height))
+
+
 class RiverSpansTest(unittest.TestCase):
     def test_match_is_map_location_and_component_specific(self):
         parts = rondo()
@@ -28,6 +76,15 @@ class RiverSpansTest(unittest.TestCase):
         self.assertFalse(bridge.matches('rondo', brief[:-1]))
         brief.append({'name': 'unrelated', 'transform': [1, 0, 0, 1, 0, 0]})
         self.assertFalse(bridge.matches('rondo', brief))
+
+    def test_rondo_output_is_unchanged(self):
+        old = {'roof_0': np.ones((1, 3, 3))}
+        with patch.object(bridge, '_reviewed_taego', return_value=False):
+            before = bridge.build(rondo(), old, None)
+        after = bridge.build(rondo(), old, None)
+        self.assertEqual(before.keys(), after.keys())
+        for layer in before:
+            np.testing.assert_array_equal(before[layer], after[layer])
 
     def test_actual_bridge_decks_join_and_keep_open_sides(self):
         parts = rondo()
@@ -58,22 +115,34 @@ class RiverSpansTest(unittest.TestCase):
         self.assertAlmostEqual(24.71, deck[:, :, 1].max(), delta=.01)
 
     def test_taego_spans_and_source_piers(self):
-        starts = [5356.11, 5396.11, 5436.10, 5476.10, 5518.92, 5558.92,
-                  5598.91, 5638.91, 5678.88, 5718.88, 5758.87, 5798.87]
-        parts = [part(bridge.SPAN, [1, 0, 0, .98, x, 1738.52], 16.07) for x in starts]
-        for x, direction in [(5526.08, 1), (5508.93, -1), (5688.89, 1),
-                             (5668.89, -1), (5848.85, 1)]:
-            parts.append(part(bridge.END, [direction, 0, 0, .98 * direction, x, 1738.52], 16.07))
-        for x in (5403.72, 5507.14, 5627.49, 5760.4):
-            p = part(bridge.PIER, [1, 0, 0, 1, x, 1738.52], 16.05)
-            p['outlines'] = [[(x-2, 1733), (x+2, 1733), (x+2, 1744),
-                              (x-2, 1744), (x-2, 1733)]]
-            parts.append(p)
+        parts = taego()
         self.assertTrue(bridge.matches('taego', parts))
         result = bridge.build(parts, {'roof_0': np.ones((1, 3, 3))}, None)
-        self.assertEqual(204, len(result['deck_0']))
+        polygons = top_polygons(result['deck_0'], 16.19)
+        area = sum(p.area for p in polygons)
+        self.assertAlmostEqual(unary_union(polygons).area, area, delta=0.1)
         self.assertAlmostEqual(16.19, float(result['deck_0'][:, :, 1].max()), places=2)
         self.assertAlmostEqual(-2.21, float(result['wall_0'][:, :, 1].min()), places=2)
+
+    def test_duplicate_footprints_merge_and_keep_opening(self):
+        from shapely.geometry import box
+        shapes = [box(0, 0, 4, 1), box(0, 0, 4, 1), box(0, 2, 4, 3)]
+        faces = bridge._merged_prism(shapes, bottom=0, top=1)
+        polygons = top_polygons(faces, 1)
+        self.assertAlmostEqual(8, sum(p.area for p in polygons))
+        self.assertEqual(2, len(unary_union(polygons).geoms))
+
+    def test_changed_family_does_not_use_reviewed_merge(self):
+        position, rotation, height, bounds = (taego() for _ in range(4))
+        position[1]['transform'][4] += .1
+        rotation[1]['transform'][3] = .99
+        height[1]['origin_height_m'] += .01
+        bounds[1]['local_bounds_m'] = list(bounds[1]['local_bounds_m'])
+        bounds[1]['local_bounds_m'][5] += .01
+        for parts in (position, rotation, height, bounds):
+            with patch.object(
+                    bridge, '_taego_geometry', side_effect=AssertionError('unexpected merge')):
+                bridge.build(parts, {'roof_0': np.ones((1, 3, 3))}, None)
 
     def test_west_rondo_family_keeps_wood_and_connects_main_bridge(self):
         locations = [(2793.97, 7450.96), (2723.42, 7488.59), (2688.11, 7507.43),
@@ -121,6 +190,60 @@ class RiverSpansTest(unittest.TestCase):
             bridge.build(parts, {'roof_0': np.ones((1, 3, 3))}, None)
         with self.assertRaises(ValueError):
             bridge.build(rondo(), {}, None)
+
+
+class OfflineRiverSpansTest(unittest.TestCase):
+    def assert_real_walls(self, parts, outputs):
+        before, after = outputs
+        old_wall = horizontal_plan(before['wall_0'], 16.19)
+        new_wall = horizontal_plan(after['wall_0'], 15.44)
+        self.assertLess(old_wall.symmetric_difference(new_wall).area, .1)
+        self.assertEqual(2, len(new_wall.geoms))
+        self.assertAlmostEqual(new_wall.area, sum(p.area for p in top_polygons(after['wall_0'], 15.44)), delta=.1)
+        self.assertAlmostEqual(676.03, new_wall.area, delta=.1)
+        piers = [p for p in parts if p['name'] == bridge.PIER]
+        self.assertEqual(4, len(piers))
+        expected = np.concatenate([bridge._part_layers(p, None)['wall_0'] for p in piers])
+        np.testing.assert_array_equal(expected, after['wall_0'][-len(expected):])
+        for faces in after.values():
+            area = np.linalg.norm(np.cross(faces[:, 1]-faces[:, 0], faces[:, 2]-faces[:, 0]), axis=1) / 2
+            self.assertGreater(float(area.min()), .001)
+
+    def test_real_taego_family_and_current_tile(self):
+        from mesh_io import read_mesh
+
+        root = Path('target/atlas-input/taego')
+        tile = Path('dist/atlas-verified/taego/models/tiles/21_6.glb')
+        if not (root / 'prepass.json').is_file() or not tile.is_file():
+            self.skipTest('offline Taego source or verified tile missing')
+        families = source_parts('21_6')
+        parts = next(p for p in families if bridge.matches('taego', p))
+        self.assertTrue(bridge._reviewed_taego(parts))
+        old = {'roof_0': np.ones((1, 3, 3))}
+        with patch.object(bridge, '_reviewed_taego', return_value=False):
+            before = bridge.build(parts, old, None)
+        after = bridge.build(parts, old, None)
+        original = horizontal_plan(before['deck_0'], 16.19)
+        rebuilt = horizontal_plan(after['deck_0'], 16.19)
+        tile_faces = read_mesh(tile.read_bytes())['deck_0']
+        tile_plan = horizontal_plan(tile_faces, 16.19)
+        self.assertLess(original.symmetric_difference(rebuilt).area, .1)
+        self.assertLess(original.symmetric_difference(tile_plan).area, .1)
+        self.assertEqual('Polygon', rebuilt.geom_type)
+        self.assertAlmostEqual(13213.05, rebuilt.area, delta=.1)
+        self.assertAlmostEqual(rebuilt.area, sum(p.area for p in top_polygons(after['deck_0'], 16.19)), delta=.1)
+        self.assertAlmostEqual(1017.84, sum(p.area for p in top_polygons(before['deck_0'], 16.19)) - original.area, delta=.1)
+        self.assert_real_walls(parts, (before, after))
+
+    def test_real_single_end_is_not_the_reviewed_family(self):
+        root = Path('target/atlas-input/taego/prepass.json')
+        if not root.is_file():
+            self.skipTest('offline Taego source missing')
+        parts = next(p for p in source_parts('20_6') if len(p) == 1 and bridge.matches('taego', p))
+        self.assertAlmostEqual(5346.12, parts[0]['transform'][4], places=2)
+        self.assertFalse(bridge._reviewed_taego(parts))
+        result = bridge.build(parts, {'roof_0': np.ones((1, 3, 3))}, None)
+        self.assertEqual(12, len(result['deck_0']))
 
 
 if __name__ == '__main__':

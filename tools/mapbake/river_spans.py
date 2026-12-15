@@ -2,8 +2,10 @@
 from collections import Counter, defaultdict
 
 import numpy as np
+from shapely import union_all
+from shapely.geometry import Polygon
 
-from forms import Mesh
+from forms import Mesh, prism
 
 SPAN = 'SM_NE_L_CSBridge_01'
 END = 'SM_NE_L_CSBridge_01A'
@@ -32,6 +34,13 @@ DECK_THICKNESS = .75
 EDGE_WIDTH = .7
 JOINT_OVERLAP = .02
 PIER_OVERLAP = .12
+TAEGO_POSITIONS = {
+    SPAN: (5356.11, 5396.11, 5436.10, 5476.10, 5518.92, 5558.92,
+           5598.91, 5638.91, 5678.88, 5718.88, 5758.87, 5798.87),
+    END: (5508.93, 5526.08, 5668.89, 5688.89, 5848.85),
+    PIER: (5403.72, 5507.14, 5627.49, 5760.4),
+}
+TAEGO_REVERSED_ENDS = (5508.93, 5668.89)
 
 
 def _valid(part):
@@ -127,27 +136,88 @@ def _wood(part, field):
     return {'wall_0': triangles}
 
 
+def _reviewed_part(part, name, east):
+    direction = -1 if name == END and east in TAEGO_REVERSED_ENDS else 1
+    scale = 1. if name == PIER else .98
+    expected = [direction, 0, 0, direction * scale, east, 1738.52]
+    height = 16.05 if name == PIER else 16.07
+    return (np.allclose(part['transform'], expected, atol=.001, rtol=0)
+            and abs(part['origin_height_m'] - height) <= .001
+            and np.allclose(part['local_bounds_m'], BOUNDS[name], atol=.001, rtol=0))
+
+
+def _reviewed_taego(parts):
+    if Counter(p['name'] for p in parts) != FAMILIES['taego'][0]:
+        return False
+    for name, positions in TAEGO_POSITIONS.items():
+        selected = sorted((p for p in parts if p['name'] == name),
+                          key=lambda p: p['transform'][4])
+        for part, east in zip(selected, positions):
+            if not _reviewed_part(part, name, east):
+                return False
+    return True
+
+
+def _rectangle(part, left, right, *, back, front):
+    mesh = Mesh(part)
+    corners = mesh.world([(left, 0, back), (right, 0, back),
+                          (right, 0, front), (left, 0, front)])
+    return Polygon(corners[:, (0, 2)])
+
+
+def _merged_prism(shapes, *, bottom, top):
+    plan = union_all(shapes).simplify(1e-8, preserve_topology=True)
+    return prism(plan, bottom=bottom, top=top)
+
+
+def _taego_geometry(parts):
+    decks, walls = [], []
+    for part in parts:
+        if part['name'] == PIER:
+            continue
+        left, back, _, right, front, _ = part['local_bounds_m']
+        decks.append(_rectangle(part, left-JOINT_OVERLAP, right+JOINT_OVERLAP,
+                                back=back, front=front))
+        for z in (back, front-EDGE_WIDTH):
+            walls.append(_rectangle(part, left, right, back=z, front=z+EDGE_WIDTH))
+    top = 16.07 + BOUNDS[SPAN][5]
+    bottom = top - DECK_THICKNESS
+    return {'deck_0': _merged_prism(decks, bottom=bottom, top=top),
+            'wall_0': _merged_prism(walls, bottom=16.07+BOUNDS[SPAN][2], top=bottom)}
+
+
+def _part_layers(part, field):
+    name = part['name']
+    if name == WOOD:
+        return _wood(part, field)
+    if not np.allclose(part['local_bounds_m'], BOUNDS[name], atol=.03):
+        raise ValueError('unexpected source dimensions')
+    mesh = Mesh(part)
+    if name == PIER:
+        low, top = part['local_bounds_m'][2], part['local_bounds_m'][5]
+        # Source pivots differ by 2 cm; bridge the remaining 7 cm seam.
+        top += PIER_OVERLAP
+        mesh.footprint(part, top - low, top=top, role='wall')
+    else:
+        _deck(part, mesh, field)
+    return {layer: mesh.faces(layer) for layer in mesh.layers}
+
+
+def _extend_layers(layers, source):
+    for layer, faces in source.items():
+        layers[layer].append(faces)
+
+
 def build(parts, old, field):
     """Keep the wood stack independent from the carriageway."""
     if not old or not any(matches(slug, parts) for slug in FAMILIES):
         raise ValueError('unsupported bridge family')
     layers = defaultdict(list)
+    reviewed = _reviewed_taego(parts)
+    if reviewed:
+        _extend_layers(layers, _taego_geometry(parts))
     for part in parts:
-        name = part['name']
-        if name == WOOD:
-            for layer, faces in _wood(part, field).items():
-                layers[layer].append(faces)
+        if reviewed and part['name'] != PIER:
             continue
-        if not np.allclose(part['local_bounds_m'], BOUNDS[name], atol=.03):
-            raise ValueError('unexpected source dimensions')
-        mesh = Mesh(part)
-        if name == PIER:
-            low, top = part['local_bounds_m'][2], part['local_bounds_m'][5]
-            # Source pivots differ by 2 cm; bridge the remaining 7 cm seam.
-            top += PIER_OVERLAP
-            mesh.footprint(part, top - low, top=top, role='wall')
-        else:
-            _deck(part, mesh, field)
-        for layer in mesh.layers:
-            layers[layer].append(mesh.faces(layer))
+        _extend_layers(layers, _part_layers(part, field))
     return {name: np.concatenate(tris).astype('<f4') for name, tris in layers.items()}

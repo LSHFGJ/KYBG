@@ -60,6 +60,14 @@ def _split(faces, distance):
                            _clip(faces[cut], -distance[cut])])
 
 
+def clear_approaches(layers, horizons, reports):
+    if "rock_0" not in layers:
+        return
+    for (_, fresh), note in zip(horizons, reports, strict=True):
+        if note["kind"] == "snow_span":
+            layers["rock_0"] = clear_rocks(layers["rock_0"], fresh["deck_0"])
+
+
 def clear_rocks(rocks, deck):
     """Constrain inferred boulder elevations to the underside of the placed span."""
     # The first panel triangle follows the long edge and the far short edge.

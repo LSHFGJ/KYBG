@@ -2,7 +2,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
-from shapely.geometry import Polygon, box
+from shapely.geometry import Point, Polygon, box
 from shapely.ops import unary_union
 from tiled_pipeline import architecture
 from tiled_pipeline.resources import bounds, parse_key
@@ -51,7 +51,7 @@ class ParamoHallTests(unittest.TestCase):
         result = halls.build(self.parts, self.old, self.field)
         self.assertGreater(slab_area(self.old['slab_1'], base), 150)
         self.assertLess(slab_area(result['slab_1'], base), .02)
-        for name in self.old.keys() - {'slab_1'}:
+        for name in self.old.keys() - {'slab_1', 'roof_0'}:
             np.testing.assert_array_equal(self.old[name], result[name])
         self.assertGreater(len(result['slab_1']), 0)
         faces = result['slab_1']
@@ -66,6 +66,48 @@ class ParamoHallTests(unittest.TestCase):
         changed[0]['transform'] = list(changed[0]['transform'])
         changed[0]['transform'][4] += 2
         self.assertFalse(halls.matches('paramo', changed))
+
+    def test_restores_only_missing_source_roof_projection(self):
+        wall = next(p for p in self.parts if p['name'] == halls.WALL)
+        source = unary_union([Polygon(r) for f in wall['roof_facets'] for r in f['outlines']])
+        result = halls.build(self.parts, self.old, self.field)
+        previous = self.old['roof_0']
+        np.testing.assert_array_equal(previous, result['roof_0'][:len(previous)])
+        added = result['roof_0'][len(previous):]
+        top = wall['origin_height_m'] + wall['local_bounds_m'][5]
+        surface = [Polygon(face[:, (0, 2)]) for face in added
+                   if np.allclose(face[:, 1], top, atol=.01)]
+        cover = unary_union(surface)
+        self.assertGreater(cover.area, 100)
+        self.assertLess(cover.difference(source).area, .03)
+        self.assertTrue(cover.covers(Point(2118, 1035)))
+        existing = unary_union([Polygon(face[:, (0, 2)]) for face in previous
+                                if Polygon(face[:, (0, 2)]).area > 1e-5])
+        self.assertLess(cover.intersection(existing).area, .03)
+
+    def test_unsafe_roof_projection_keeps_original_roof(self):
+        changed = [dict(p) for p in self.parts]
+        wall = next(p for p in changed if p['name'] == halls.WALL)
+        wall['roof_facets'] = []
+        result = halls.build(changed, self.old, self.field)
+        np.testing.assert_array_equal(self.old['roof_0'], result['roof_0'])
+
+    def test_preserves_existing_roof_on_another_layer(self):
+        existing = np.array([[[2117., -48.4, 1034.], [2119., -48.4, 1034.],
+                              [2118., -48.4, 1036.]]], dtype='<f4')
+        old = {**self.old, 'roof_3': existing}
+        result = halls.build(self.parts, old, self.field)
+        np.testing.assert_array_equal(existing, result['roof_3'])
+        added = result['roof_0'][len(old['roof_0']):]
+        projection = unary_union([Polygon(face[:, (0, 2)]) for face in added
+                                  if Polygon(face[:, (0, 2)]).area > 1e-5])
+        self.assertLess(projection.intersection(Polygon(existing[0, :, (0, 2)].T)).area, .01)
+
+    def test_rejects_group_with_extra_iron_roofs(self):
+        mixed = self.parts + [{'name': 'SM_Chimera_Iron_Roof'}] * 30
+        self.assertFalse(halls.matches('paramo', mixed))
+        with self.assertRaises(ValueError):
+            halls.build(mixed, self.old, self.field)
 
 
 if __name__ == '__main__':

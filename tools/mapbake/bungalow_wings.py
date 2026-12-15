@@ -259,6 +259,18 @@ def _other_layers(old):
     return {k: v for k, v in old.items() if not k.startswith('roof_')}
 
 
+def _eave(modules, ridge, axis, *, run, rise):
+    # Lowest row pivots stop inside the last sheet. Follow the existing
+    # slope to the surveyed edge without moving the shared ridge.
+    sheets = [loop for part in modules for loop in part.get('outlines', ())]
+    if not sheets:
+        return run, 0.
+    width = ((ridge - np.vstack(sheets)) @ axis).max()
+    if not .7 < width - run < 1.:
+        return run, 0.
+    return width, rise * (1 - width / run)
+
+
 def build(parts, old, field):
     pattern = _pattern(parts, True)
     if pattern is None:
@@ -273,12 +285,13 @@ def build(parts, old, field):
     modules = [p for p in parts if p['name'] == M03]
     base = min(p['origin_height_m'] for p in modules)
     peak = max(p['origin_height_m'] for p in modules) - base + .24
+    width, edge = _eave(modules, ridge, u, run=width, rise=peak)
     points = _points(parts, M03, frame, heights=False)
     rows = points[np.argsort(points[:, 0])].reshape(5, 8, 2)
     length = (np.median(np.ptp(rows[:, :, 1], axis=1)) + ROOF_END_OVERHANG) / 2
     mesh = Mesh({'transform': [*u, *v, *ridge], 'origin_height_m': base})
-    mesh.panel([(-width, -.06, -length), (0, peak - .06, -length),
-                (0, peak - .06, length), (-width, -.06, length)], .06, role='roof')
+    mesh.panel([(-width, edge-.06, -length), (0, peak-.06, -length),
+                (0, peak-.06, length), (-width, edge-.06, length)], .06, role='roof')
     result = _other_layers(old)
     result['roof_0'] = mesh.faces('roof_0')
     return result

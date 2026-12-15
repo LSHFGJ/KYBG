@@ -4,7 +4,7 @@ use super::{BUDGET, LIFT, Road, detail, overview};
 use map3d_core::{Bvh, Point, Query, Segment, Source, Tile, World};
 use std::{env, fs, path::Path};
 
-fn path(name: &'static str, points: &[[f32; 3]]) -> Vec<Road> {
+pub(super) fn path(name: &'static str, points: &[[f32; 3]]) -> Vec<Road> {
     points
         .windows(2)
         .map(|pair| Road {
@@ -48,6 +48,20 @@ fn taego() -> Vec<Road> {
         &[[5695., 4241.19, 5.49], [5801., 4241.19, 5.49]],
     ));
     roads.extend(path(
+        "Medium crossing",
+        &[
+            [6071.62, 3306., 5.31],
+            [6088.73, 3300.42, 5.74],
+            [6199.96, 3264.13, 5.74],
+            [6217.08, 3258.54, 5.52],
+        ],
+    ));
+    roads.extend(taego_lower_roads());
+    roads
+}
+
+fn taego_lower_roads() -> Vec<Road> {
+    let mut roads = path(
         "Lower crossing",
         &[
             [1685.57, 3743.38, 8.25],
@@ -55,6 +69,10 @@ fn taego() -> Vec<Road> {
             [1531.18, 3853.71, 8.60],
             [1516.04, 3864.53, 8.51],
         ],
+    );
+    roads.extend(path(
+        "Lower junction",
+        &[[1677.05, 3765.45, 8.50], [1661.94, 3744.29, 8.50]],
     ));
     roads
 }
@@ -78,6 +96,23 @@ fn upper_piers_leave_the_lower_taego_crossing_open() {
             assert!(hit.is_none(), "{variant} {side} m, blocked by {hit:?}");
             let ray = Segment::eyes(local(a), local(b)).unwrap();
             assert!(far.cast(&ray, Query::default()).is_none());
+            // The retained transverse road passes under the long viaduct.
+            // A continuous railing on the lower bridge would cut it in two.
+            let across = |z: f32| {
+                [
+                    1669.49 - 0.8136 * side - 0.5814 * z,
+                    9.5 - LIFT,
+                    3754.87 + 0.5814 * side - 0.8136 * z,
+                ]
+            };
+            let (a, b) = (across(-13.), across(13.));
+            let hit = detail(&mut world, a, b);
+            assert!(
+                hit.is_none(),
+                "{variant}: lower junction {side} blocked by {hit:?}"
+            );
+            let ray = Segment::eyes(local(a), local(b)).unwrap();
+            assert!(far.cast(&ray, Query::default()).is_none());
         }
     }
 }
@@ -92,6 +127,31 @@ fn city() -> Vec<Road> {
             [7482.76, 6148.51, 2.98],
         ],
     )
+}
+
+fn western_crossings() -> Vec<Road> {
+    let mut roads = path(
+        "West viaduct",
+        &[
+            [2141.99, 6460.57, 12.60],
+            [2143.58, 6461.15, 12.69],
+            [2174.09, 6472.22, 14.43],
+            [2418.43, 6560.86, 14.43],
+            [2448.93, 6571.92, 13.03],
+            [2450.53, 6572.50, 12.96],
+        ],
+    );
+    roads.extend(path(
+        "Village crossing",
+        &[
+            [2273.71, 3782.13, 3.19],
+            [2269.56, 3797.58, 1.85],
+            [2263.09, 3821.73, 1.85],
+            [2256.62, 3845.88, 1.85],
+            [2252.47, 3861.33, 1.41],
+        ],
+    ));
+    roads
 }
 
 fn rondo() -> Vec<Road> {
@@ -132,6 +192,7 @@ fn rondo() -> Vec<Road> {
         ],
     ));
     roads.extend(city());
+    roads.extend(western_crossings());
     roads
 }
 
@@ -154,7 +215,15 @@ fn vikendi() -> Vec<Road> {
     ));
     roads.extend(path(
         "Castle",
-        &[[1594.68, 2818.22, 36.25], [1585.73, 2647.40, 36.25]],
+        &[[1594.68, 2818.22, 34.24], [1585.73, 2647.40, 34.24]],
+    ));
+    roads.extend(path(
+        "Snow road north",
+        &[[6993.06, 4882.45, 31.38], [6978.16, 4903.75, 30.97]],
+    ));
+    roads.extend(path(
+        "Snow road south",
+        &[[7041.90, 5086.39, 26.07], [7015.90, 5086.39, 26.10]],
     ));
     roads
 }

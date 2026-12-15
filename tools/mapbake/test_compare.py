@@ -50,6 +50,8 @@ class ComparisonTests(unittest.TestCase):
         write_comparison(self.source, self.revised, self.page, **options)
         html = self.page.read_text(encoding="utf-8")
         self.assertNotIn("__SCENES__", html)
+        self.assertNotIn("__STYLES__", html)
+        self.assertIn("box-sizing:border-box", html.replace(" ", ""))
         self.assertIn("<title>KYBG · Map comparison</title>", html)
         scenes, _ = json.JSONDecoder().raw_decode(html.split("const scenes = ", 1)[1])
         return scenes
@@ -86,6 +88,13 @@ class ComparisonTests(unittest.TestCase):
 
     def test_empty_site_list_does_not_load_default_locations(self):
         self.assertEqual([], self.render_sites(sites=[]))
+
+    def test_cutaway_camera_is_scoped_to_the_selected_location(self):
+        tile(self.source / self.primary, {"Ground": self.ground})
+        first = Site("Attic", (3469, 0, 3147), 40, 0, 20, (30, 30), section=True)
+        attic, yard = self.render_sites(sites=[first, SITES[0]])
+        self.assertTrue(attic["section"])
+        self.assertFalse(yard.get("section"))
 
     def test_default_overview_camera(self):
         tile(self.source / self.primary, {"Ground": self.ground})

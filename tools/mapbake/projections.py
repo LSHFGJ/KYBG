@@ -27,6 +27,8 @@ HEIGHT_ERROR = 2.5
 MIN_DETERMINANT = .10
 MAX_DECK_OFFSET = 1.
 MIN_DECK_COVER = .08
+MIN_GAP_M = 5.
+MIN_SPAN_RATIO = 1.8
 COMPANIONS = ("support", "pilla", "railing", "fence", "edge", "sidewalk", "stair",
               "abutment", "crane", "truss", "cable", "beam", "catwalk", "deco")
 
@@ -131,16 +133,54 @@ def _loc(points, field):
     return dict(x=round(float(x), 1), z=round(float(z), 1))
 
 
+def _dead_run(points, matched, step):
+    """Require several consecutive, fully missed cross sections of a long footprint."""
+    if len(matched) < 12 or matched.all():
+        return None
+    locations = np.column_stack(points).astype(float)
+    centered = locations - locations.mean(axis=0)
+    values, axes = np.linalg.eigh(centered.T @ centered)
+    if values[1] < MIN_SPAN_RATIO**2 * values[0]:
+        return None
+    along = centered @ axes[:, 1]
+    bins = np.floor(along-along.min()+.5).astype(int)
+    occupied = np.bincount(bins)
+    hits = np.bincount(bins[matched], minlength=len(occupied))
+    # An intentional opening in the source projection interrupts the run.
+    missing = (occupied > 0) & (hits == 0)
+    edges = np.flatnonzero(np.diff(np.r_[False, missing, False]))
+    if not len(edges):
+        return None
+    start, stop = max(edges.reshape(-1, 2), key=lambda p: p[1]-p[0])
+    length = float((stop-start)*step)
+    if length < MIN_GAP_M:
+        return None
+    mask = (bins >= start) & (bins < stop)
+    return length, tuple(axis[mask] for axis in points)
+
+
 def _crossing_lead(points, field, limits, *, decks):
     low, high = limits
     cells, heights = decks.query(points)
     covered = (heights >= low-MAX_DECK_OFFSET) & (heights <= high+MAX_DECK_OFFSET)
     # Another span overhead must neither mask this deck nor count as a hit.
-    count = len(np.unique(cells[covered]))
-    if count >= len(points[0]) * MIN_DECK_COVER:
-        return None
-    reason = f"Only {count} of {len(points[0])} projected cells intersect a local deck within the component height range."
-    return dict(kind="deck coverage", reason=reason, **_loc(points, field))
+    matched = np.isin(np.ravel_multi_index(points, decks.shape), cells[covered])
+    count = np.count_nonzero(matched)
+    if count < len(matched) * MIN_DECK_COVER:
+        kind = "deck coverage"
+        position = points
+        reason = (f"Only {count} of {len(matched)} projected cells intersect a local deck "
+                  "within the component height range.")
+    else:
+        gap = _dead_run(points, matched, field.step)
+        if gap is None:
+            return None
+        length, position = gap
+        kind = "deck gap"
+        reason = (f"No matching deck across about {length:g} m of consecutive sampled sections. "
+                  "Check the approach, other surface roles and intentional openings.")
+    profile = _profile(points, np.where(matched, 0., -np.inf), field.step)
+    return dict(kind=kind, reason=reason, profile=dict(profile, mode="deck"), **_loc(position, field))
 
 
 def _probe(placement, field, scan, *, decks):

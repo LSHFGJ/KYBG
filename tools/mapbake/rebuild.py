@@ -8,13 +8,17 @@ from tiled_pipeline.resources import bounds, parse_key
 
 import house_groups
 import pier_passages
+import road_grades
+import stacked_roads
 from bridges import BROKEN, COMPANIONS, DAMAGED_DECK, STAIRS, WALKWAY, WHARF, bridge, is_span
 from buildings import HALLS, rebuild_hall
 from cranes import NAMES, crane
 from floor_labels import realign
 from forms import Mesh
-from snow_spans import clear_rocks
+from revisions import EMPTY, report as _report, summarize
 from rules import SUPPORT, extras, replacement, special
+from snow_spans import clear_approaches
+from spline_links import adjusted_decks
 
 BOAT = "SM_DO_FishingBoat_01"
 DIKE = "SM_Baltic_Wharf_Dike_"
@@ -26,7 +30,6 @@ PORT_RADIUS = 180
 ROAD_PROPS = {"SM_Baltic_Uaz_452", "SM_Baltic_trench_soil_cover_04", "SM_Baltic_trench_soil_cover_05"}
 HALL_PARTS = ("SM_Baltic_Roof_Sheet_", "SM_Baltic_HS_WareHouse_01_metal",
               "Erangel_Large_Warehouse_Floor", "SM_Baltic_Wharf_Generator_")
-EMPTY = np.empty((0, 3, 3), dtype="<f4")
 
 
 def identify(names, *, near_port):
@@ -93,16 +96,6 @@ def construct(parts):
     return {k: np.concatenate(v) for k, v in layers.items()}
 
 
-def summarize(layers):
-    decks = layers.get("deck_0", EMPTY).astype(float)
-    # Top-facing deck area only. Vertical fascia and bottom faces do not count.
-    a, b, c = decks.transpose(1, 0, 2)
-    area = np.maximum(0, np.cross(b-a, c-a)[:, 1]).sum() / 2
-    return dict(deck_area_m2=round(float(area), 1),
-                slabs=sorted(int(k.split("_")[1]) for k in layers if k.startswith("slab_")),
-                top_m=round(max((float(v[:, :, 1].max()) for v in layers.values() if len(v)), default=0), 2))
-
-
 def _faces(nodes, context, *, decks=()):
     groups, field = context
     batches, _ = architecture.batches({"groups": groups, "nodes": nodes}, field)
@@ -118,8 +111,8 @@ def _faces(nodes, context, *, decks=()):
     return layers
 
 
-def _city(raw, groups, field):
-    data = dict(decks=raw.get("decks", []))
+def _city(decks, groups, field):
+    data = dict(decks=decks)
     for group in groups:
         massing.silhouette(group, data)
     model = massing.horizon(data, field)
@@ -140,25 +133,8 @@ def changes(current, original, revised):
     return result
 
 
-def _report(kind, parts, old, *, fresh):
-    vertices = np.concatenate(list(fresh.values())).reshape(-1, 3)
-    if not np.isfinite(vertices).all():
-        raise ValueError(f"non-finite replacement: {kind}")
-    low, high = vertices.min(axis=0), vertices.max(axis=0)
-    point = (low + high) / 2
-    return dict(kind=kind, uid=min(p["key"] for p in parts),
-                center_m=[round(float(point[i]), 1) for i in (0, 2)],
-                bounds_m=np.round(np.r_[low, high].astype(float), 2).tolist(),
-                models=sorted({p["name"] for p in parts}),
-                before=summarize(old), after=summarize(fresh))
-
-
 def _keep_access(group, nodes, layers):
-    """The baker attaches nearby stairs and landings to the nearest shell.
-
-    A replacement receives only the shell's parts. Do not discard attached
-    placements when it replaces the old walls and inferred floor plates.
-    """
+    """Preserve stairs and landings assigned to a shell from outside its group."""
     old, fresh = layers
     members = set(group.get("keys", ()))
     attached = set()
@@ -171,7 +147,7 @@ def _keep_access(group, nodes, layers):
     return {**fresh, **kept} if kept else fresh
 
 
-def _families(body, context, *, slug, plan):
+def _families(body, context, *, slug, plan, existing):
     groups, field = context
     pending = plan.approved.copy() if plan else {}
     for group in groups:
@@ -182,7 +158,8 @@ def _families(body, context, *, slug, plan):
             continue
         nodes = [n for n in body["nodes"] if n["group"] == group["id"]]
         old = _faces(nodes, ([group], field))
-        fresh = replacement(kind, parts, old, field=field, fallback=construct, group=group)
+        fresh = replacement(kind, parts, old, field=field, fallback=construct,
+                            group=group, existing=existing)
         if plan:
             fresh = plan.support(kind, parts, fresh)
         if scheduled and not fresh:
@@ -194,9 +171,9 @@ def _families(body, context, *, slug, plan):
         raise ValueError("missing scheduled roof groups")
 
 
-def _modified(body, context, independent, *, slug, plan=None):
+def _modified(body, context, independent, *, slug, plan=None, existing=None):
     removed, reports, additions, horizons = set(), [], defaultdict(list), []
-    for group, kind, old, fresh in _families(body, context, slug=slug, plan=plan):
+    for group, kind, old, fresh in _families(body, context, slug=slug, plan=plan, existing=existing):
         if kind != "overview_roof":
             if not changes(old, old, fresh):
                 continue
@@ -215,14 +192,15 @@ def _modified(body, context, independent, *, slug, plan=None):
     return removed, reports, additions, horizons
 
 
-def _far(raw, context, horizons, *, label, overview):
+def _far(decks, context, horizons, *, label, overview):
     groups, field = context
     hidden = {uid for uid, _ in horizons}
     keep = [g for g in groups if g["id"] not in hidden]
-    city = [_city(raw, keep, field)]
+    original, revised = decks
+    city = [_city(revised, keep, field)]
     for _, layers in horizons:
         city.extend(layers.values())
-    return changes(overview, {label: _city(raw, groups, field)}, {label: np.concatenate(city)})
+    return changes(overview, {label: _city(original, groups, field)}, {label: np.concatenate(city)})
 
 
 def _apply_houses(body, context, edits, *, plan):
@@ -253,48 +231,57 @@ def _apply_houses(body, context, edits, *, plan):
 
 
 def _apply_piers(instances, nodes, edits, *, piers, context):
-    if not piers:
+    parts, fitted, kind = pier_passages.profiles(instances, edits, piers)
+    if not parts:
         return nodes
     _, reports, additions, horizons = edits
-    retained, selected = pier_passages.split(nodes, piers)
-    parts = {p["key"]: p for p in instances if p["key"] in piers}
+    retained, selected = pier_passages.split(nodes, parts)
     walls = []
     for node in selected:
-        part = parts[node["audit"]["source"]]
-        if pier_passages.crosses(part):
-            walls.append(pier_passages.opening(part))
-        else:
-            walls.append(_faces([node], context)["wall_0"])
+        key = node["audit"]["source"]
+        walls.append(fitted[key] if key in fitted else _faces([node], context)["wall_0"])
     fresh = {"wall_0": np.concatenate(walls)}
     additions["wall_0"].append(fresh["wall_0"])
     horizons.append((None, fresh))
-    reports.append(_report("bridge_piers", list(parts.values()), _faces(selected, context), fresh=fresh))
+    reports.append(_report(kind, list(parts.values()), _faces(selected, context), fresh=fresh))
     return retained
 
 
-def rebuild(key, raw, *, field, models, current, overview, slug="erangel", plan=None, piers=()):
+def _roads(key, decks, context, *, edits, crossing, grades):
+    revised = adjusted_decks(decks, context, edits)
+    if crossing and key == stacked_roads.OWNER:
+        revised = crossing.relocate(edits, _report)
+    if not grades:
+        return revised
+    if revised is not decks:
+        raise ValueError("two rules own the same source roads")
+    return road_grades.apply(decks, grades, edits, report=_report)
+
+
+def rebuild(key, raw, *, field, models, current, overview, slug="erangel",
+            plan=None, piers=(), crossing=None, grades=None):
     data = architecture.realize(raw, models, bounds(parse_key(key), field.origin))
     body = architecture.geometry(data, field)
     groups, nodes = body["groups"], body["nodes"]
     context = groups, field
     independent = extras(slug, data["instances"], raw.get("families", []))
-    edits = _modified(body, context, independent, slug=slug, plan=plan)
+    source = crossing.sources(key, current) if crossing else current
+    edits = _modified(body, context, independent, slug=slug, plan=plan, existing=source)
     removed, reports, additions, horizons = edits
     if plan:
         _apply_houses(body, context, edits, plan=plan)
     retained = _apply_piers(data["instances"], nodes, edits, piers=piers, context=context)
+    decks = raw.get("decks", [])
+    revised = _roads(key, decks, context, edits=edits, crossing=crossing, grades=grades)
     if not horizons:
         return {}, {}, []
-    far = _far(raw, context, horizons, label="City_" + key, overview=overview)
+    far = _far((decks, revised), context, horizons, label="City_" + key, overview=overview)
     if not removed and not additions:
         return {}, far, reports
     retained = [n for n in retained if n["group"] not in removed]
-    decks = raw.get("decks", [])
-    new = _faces(retained, context, decks=decks)
+    new = _faces(retained, context, decks=revised)
     for name, faces in additions.items():
         new[name] = np.concatenate([new.get(name, EMPTY), *faces])
-    if slug == "vikendi" and "rock_0" in new:
-        for (_, layers), note in zip(horizons, reports, strict=True):
-            if note["kind"] == "snow_span":
-                new["rock_0"] = clear_rocks(new["rock_0"], layers["deck_0"])
+    if slug == "vikendi":
+        clear_approaches(new, horizons, reports)
     return changes(current, _faces(nodes, context, decks=decks), new), far, reports

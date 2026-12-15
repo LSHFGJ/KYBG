@@ -7,6 +7,7 @@ from shapely.geometry import Polygon
 from forms import prism
 import long_spans
 import minor_crossings as lower
+import wide_columns
 
 NAME = "SM_Tiger_Bridge_Big_Pillar_02"
 BOUNDS = (-3.17, -17.36, -60.64, 5.33, 17.36, -7.11)
@@ -67,6 +68,18 @@ def split(nodes, uids):
     if found != Counter(set(uids)):
         raise ValueError("missing or duplicate independent pier")
     return keep, selected
+
+
+def profiles(instances, edits, piers):
+    """Only alter independent supports after their corresponding decks were built."""
+    _, reports, _, horizons = edits
+    fitted = wide_columns.for_spans(instances, reports, horizons)
+    keys = set(piers) | fitted.keys()
+    parts = {p["key"]: p for p in instances if p["key"] in keys}
+    for key in piers:
+        if crosses(parts[key]):
+            fitted[key] = opening(parts[key])
+    return parts, fitted, "bridge_piers" if piers else "fork_columns"
 
 
 def _on_span(part):

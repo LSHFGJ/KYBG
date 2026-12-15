@@ -7,6 +7,7 @@ from shapely.geometry import Polygon
 SHED = 'SM_Summerland_Shed_01'
 BOUNDS = [-1.46, -2.08, -3.3, 1.5, 1.37, 4.34]
 THICKNESS = .08
+HEIGHT_TOLERANCE = .02
 
 
 def matches(slug, parts):
@@ -56,10 +57,26 @@ def shed_cap(part):
         return None
 
 
+def _supported(part, old, field):
+    try:
+        walls = np.concatenate([np.asarray(v).reshape(-1, 3) for k, v in old.items()
+                                if k.startswith('wall_') and len(v)])
+        top = float(part['origin_height_m']) + BOUNDS[5]
+        if not np.isfinite(walls).all() or abs(walls[:, 1].max() - top) > HEIGHT_TOLERANCE:
+            return False
+        polygon = _projection(part)
+        point = polygon.representative_point()
+        points = list(polygon.exterior.coords) + [(point.x, point.y)]
+        ground = [float(field.sample(x, y, raw=False)) for x, y in points]
+        return bool(np.isfinite(ground).all() and max(ground) < top - THICKNESS)
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return False
+
+
 def build(parts, old, field):
     if not matches('karakin', parts) or any(k.startswith('roof_') and len(v) for k, v in old.items()):
         return None
     if not any(k.startswith('wall_') and len(v) for k, v in old.items()):
         return None
     cap = shed_cap(parts[0])
-    return {**old, **cap} if cap else None
+    return {**old, **cap} if cap and _supported(parts[0], old, field) else None

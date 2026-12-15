@@ -6,7 +6,14 @@ from lucerne_spans import AXES
 from mesh_io import read_mesh
 from survey import EMPTY, heights
 
-SPAN_TYPES = {"town_span", "lucerne_span", "city_span", "minor_span"}
+SPAN_TYPES = {
+    "town_span", "lucerne_span", "city_span", "minor_span",
+    "mid_span", "short_span", "west_span", "village_span",
+    "castle_span", "forklift_span", "outer_span", "north_span",
+    "construction_span", "work_span", "wide_span", "causeway", "urban_span",
+    "canal_span", "curve_span", "east_span", "winter_span", "junction_span",
+    "channel_span",
+}
 CONTACT_M = .35
 DROP_M = .25
 # The three measured flights are up to 2.72 m long and 4.58 m wide.

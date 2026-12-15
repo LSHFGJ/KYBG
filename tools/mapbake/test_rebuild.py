@@ -5,9 +5,28 @@ import numpy as np
 
 from house_groups import Plan
 from rebuild import _modified, changes, identify, summarize
+from rules import replacement, special
 
 
 class RebuildTests(unittest.TestCase):
+    def test_standalone_quay_cranes_are_separate_from_the_lighthouse(self):
+        import quay_cranes
+        base, top, *_ = quay_cranes.PAIRS[0]
+        parts = [dict(name=quay_cranes.BASE, transform=base),
+                 dict(name=quay_cranes.TOP, transform=top)]
+        self.assertEqual("quay_crane", special("taego", parts))
+        self.assertIsNone(special("taego", [*parts, dict(name="unrelated")]))
+
+    def test_palace_roof_checks_the_whole_tile_for_existing_coverage(self):
+        from test_tile_roofs import fixture
+        parts, old = fixture()
+        kind = special("taego", parts)
+        self.assertEqual("palace_roof", kind)
+        result = replacement(kind, parts, old, field=None, fallback=None, existing=old)
+        self.assertIn("roof_0", result)
+        self.assertIsNone(replacement(kind, parts, old, field=None, fallback=None,
+                                      existing=result))
+
     @patch("rebuild.classify", return_value="seawall")
     @patch("rebuild.replacement")
     @patch("rebuild._faces")

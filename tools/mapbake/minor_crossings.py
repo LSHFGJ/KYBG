@@ -1,5 +1,6 @@
 """Open the surveyed Taego 22_16 bridge while leaving its separate piers intact."""
 import numpy as np
+from deck_joints import footprint, transverse
 from forms import Mesh
 
 END = 'SM_Tiger_Bridge_Small_01'
@@ -22,6 +23,8 @@ ROTATED_FRAMES = [
         (1626.36, 3785.69), (1610.49, 3797.02), (1594.63, 3808.36),
         (1578.76, 3819.7), (1562.9, 3831.03), (1547.03, 3842.37))]]
 ROTATED_HEIGHT = 8.6
+ROAD_HEIGHT = 8.50
+WEST_ROAD_HEIGHT = 8.40
 ROTATED_STATIONS = (-14.52, *(19.5*i for i in range(10)), 194.37)
 
 HEIGHT = 5.49
@@ -93,12 +96,12 @@ def _structure(mesh):
             mesh.box((a, 1.45, z), (b, 6.95, z+.46))
 
 
-def build(parts, old, field):
+def build(parts, old, field, *, existing=None):
     if not old or field is None or not matches('taego', parts):
         return None
     try:
         if _matches_frames(parts, ROTATED_FRAMES):
-            return _rotated_build(parts, field)
+            return _rotated_build(parts, field, existing)
         if any(abs(float(p['origin_height_m'])-HEIGHT) > .03 or
                not np.allclose(p['local_bounds_m'], BOUNDS[p['name']], atol=.03, rtol=0)
                for p in parts):
@@ -130,26 +133,56 @@ def _rotated_banks(mesh, field):
     return banks
 
 
-def _rotated_deck(mesh, banks):
+def _junction(mesh, banks, cuts, *, start, end, height):
+    left, right = banks
+    offsets = [-WIDTH, 0., WIDTH]
+    for first, second in zip(cuts, cuts[1:]):
+        z, a, b = first
+        w, c, d = second
+        h, k = np.interp([z, w], offsets, left)
+        u, v = np.interp([z, w], offsets, right)
+        mesh.panel([(start, h-DEPTH, z), (a, height-DEPTH, z),
+                    (c, height-DEPTH, w), (start, k-DEPTH, w)], DEPTH, role='deck')
+        mesh.panel([(b, height-DEPTH, z), (end, u-DEPTH, z),
+                    (end, v-DEPTH, w), (d, height-DEPTH, w)], DEPTH, role='deck')
+
+
+def _rotated_deck(mesh, banks, cuts):
+    east, west = cuts
+    level = [ROTATED_HEIGHT]*3
+    _junction(mesh, (banks[0], level), east, start=-14.52, end=19.5, height=ROAD_HEIGHT)
+    _junction(mesh, (level, banks[1]), west, start=156., end=194.37, height=WEST_ROAD_HEIGHT)
+    start = 2 if east else 0
+    stop = len(ROTATED_STATIONS) - (3 if west else 1)
     for i, (left, right) in enumerate(zip((-WIDTH, 0.), (0., WIDTH))):
         low = [banks[0][i], *([ROTATED_HEIGHT] * 10), banks[1][i]]
         high = [banks[0][i+1], *([ROTATED_HEIGHT] * 10), banks[1][i+1]]
-        for j, (a, b) in enumerate(zip(ROTATED_STATIONS, ROTATED_STATIONS[1:])):
+        for j in range(start, stop):
+            a, b = ROTATED_STATIONS[j:j+2]
             mesh.panel([(a, low[j]-DEPTH, left), (b, low[j+1]-DEPTH, left),
                         (b, high[j+1]-DEPTH, right), (a, high[j]-DEPTH, right)],
                        DEPTH, role='deck')
 
 
-def _rotated_structure(mesh):
+def _opening(cuts, fallback):
+    if not cuts:
+        return fallback, fallback
+    return min(x for _, x, _ in cuts)-.1, max(x for _, _, x in cuts)+.1
+
+
+def _rotated_structure(mesh, cuts):
+    # Keep the full width of both skew streets clear between the abutments.
+    left, start = _opening(cuts[0], 0.)
+    end, right = _opening(cuts[1], 175.5)
     for x in (19.5*i for i in range(8)):
         mesh.box((x-1., 6.59, -3.88), (x+1., ROTATED_HEIGHT-DEPTH, 3.88))
     for z in (-4.61, 4.15):
-        mesh.box((0., ROTATED_HEIGHT-DEPTH, z), (175.5, 9.91, z+.46))
-        for a, b in ((-14.52, 0.), (175.5, 194.37)):
+        mesh.box((start, ROTATED_HEIGHT-DEPTH, z), (end, 9.91, z+.46))
+        for a, b in ((-14.52, left), (right, 194.37)):
             mesh.box((a, 4.56, z), (b, 10.06, z+.46))
 
 
-def _rotated_build(parts, field):
+def _rotated_build(parts, field, existing):
     if any(abs(float(p['origin_height_m'])-ROTATED_HEIGHT) > .03 or
            not np.allclose(p['local_bounds_m'], BOUNDS[p['name']], atol=.03, rtol=0)
            for p in parts):
@@ -159,6 +192,9 @@ def _rotated_build(parts, field):
     banks = _rotated_banks(mesh, field)
     if banks is None:
         return None
-    _rotated_deck(mesh, banks)
-    _rotated_structure(mesh)
+    road = footprint(existing, ROAD_HEIGHT, mesh=mesh)
+    west = footprint(existing, WEST_ROAD_HEIGHT, mesh=mesh)
+    cuts = transverse(road, WIDTH), transverse(west, WIDTH, offset=167.)
+    _rotated_deck(mesh, banks, cuts)
+    _rotated_structure(mesh, cuts)
     return {name: mesh.faces(name) for name in mesh.layers}

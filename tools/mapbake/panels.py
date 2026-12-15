@@ -13,10 +13,13 @@ import delta_spans
 import elevated_plates
 import farm_frames
 import garage_frames
+import large_eaves
+import medium_wings
 import ropeway
 import shack_panels
 import shed_sheets
 import station_canopies
+import stay_towers
 import storehouse_caps
 import strip_awnings
 import trailer_shells
@@ -67,8 +70,9 @@ for slug in cargo_shelters.MAPS:
 ASSEMBLIES = {
     "deston": [("shed_frame", shed_sheets)],
     "taego": [("storehouse", storehouse_caps)],
-    "sanhok": [("shack_sheet", shack_panels)],
-    "rondo": [("woodhouse", woodhouse_roofs)],
+    "sanhok": [("shack_sheet", shack_panels), ("medium_panels", medium_wings),
+               ("town_sheet", large_eaves)],
+    "rondo": [("woodhouse", woodhouse_roofs), ("stay_tower", stay_towers)],
 }
 
 

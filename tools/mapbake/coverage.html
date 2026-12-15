@@ -1,5 +1,4 @@
-<!doctype html>
-<html lang="en"><head>
+<!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>KYBG · Structure review</title>
 <style>
@@ -8,7 +7,7 @@ body {margin:0;background:#edf1f3;color:#183141;font:14px/1.45 system-ui,sans-se
 main {max-width:1460px;margin:auto;padding:clamp(12px,2vw,32px)}
 header,nav,footer,.bar,#surface>div {display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 header,footer,.bar {justify-content:space-between}
-h1,h2,p {margin:0;overflow-wrap:anywhere}
+h1,h2,h3,p {margin:0;overflow-wrap:anywhere}
 h1 {letter-spacing:-.04em;font-size:clamp(23px,2vw,30px)}
 h1 span,a,.revised,.slab {color:#066f66}
 h2 {font-size:16px}
@@ -33,8 +32,7 @@ button:hover:enabled {background:#edf7f6} button:disabled {opacity:.45;cursor:de
 #profile {max-width:100%;height:auto;image-rendering:pixelated}
 #key {flex:1;min-width:min(100%,170px);line-height:1.7;margin-block:8px}
 #key span {display:block;border-left:12px solid;padding-left:8px}
-.legend {font-size:13px}
-.review {color:#994d00} .context {color:#536d83}
+.legend {font-size:13px} .review {color:#994d00} .context {color:#536d83}
 .counts span {white-space:nowrap}
 #details:not([hidden]) {margin-top:14px;display:grid;grid-template-columns:minmax(0,1fr);gap:5px;overflow-wrap:anywhere}
 #comparison {padding:7px 12px;border-radius:6px;background:#086e65;color:white;text-decoration:none;font-weight:600}
@@ -54,8 +52,7 @@ div.row {color:#496171;font-weight:600;background:#f3f6f8;border:0}
   .row {font-size:12px;gap:5px;padding-inline:5px;grid-template-columns:5ch 1fr 1.5fr 8ch}
 }
 </style></head>
-<body><main>
-<header>
+<body><main><header>
   <div><h1><span>KYBG</span> · Structure review</h1>
   <p>Review marks candidates for inspection. Revisions are approximate. These findings do not establish ground truth.</p>
   <p>Context includes equipment, lower storeys and possible foundations. Floor checks compare broad slabs with source cuts.</p></div>
@@ -85,10 +82,9 @@ div.row {color:#496171;font-weight:600;background:#f3f6f8;border:0}
           <svg id="levels" aria-label="Measured slab tops and source cuts in metres"></svg></div>
       </div>
       <div id="surface" hidden>
-        <strong id="resolution"></strong>
-        <div><canvas id="profile" aria-label="Model height relative to the offline surface"></canvas><div id="key"></div></div>
-        <p class="legend">The reference is the offline surface height. In-game heights may differ.</p>
-      </div>
+        <h3 id="deckTitle" hidden>Bridge deck samples</h3><strong id="resolution"></strong>
+        <div><canvas id="profile" role="img" aria-describedby="profileNote key"></canvas><div id="key"></div></div>
+        <p class="legend" id="profileNote"></p></div>
     </div>
   </section>
   <section>
@@ -158,13 +154,15 @@ plot.onclick = event => {
 };
 const linkOK = path => typeof path === "string" && /^(?:[a-zA-Z0-9_-]+\/)*compare\.html(?:#\d+)?$/.test(path);
 const maxSide = 256, previewSize = 256;
-const palette = {"=":["#218477","Within 2.5 m"],"+":["#da622c","Above reference"],
+const surfaceKey = {"=":["#218477","Within 2.5 m"],"+":["#da622c","Above reference"],
   "-":["#3873cf","Below reference"],x:["#3b284a","No building face"],".":["#dce5eb","Outside or insufficient data"]};
-const validSide = n => Number.isInteger(n) && n > 0 && n <= maxSide;
-function showProfile({width,height,step,cells} = {}) {
+const deckKey = {"=":["#218477","Deck within structure height range"],x:["#3b284a","No matching deck"],
+  ".":["#dce5eb","Outside sample area"]};
+function showProfile({mode,width,height,step,cells} = {}) {
   $("surface").hidden = true;
-  if (!validSide(width) || !validSide(height) || !Number.isFinite(step) || step <= 0 ||
-      typeof cells !== "string" || cells.length !== width * height || /[^.=+x-]/.test(cells)) return;
+  const deck = mode === "deck", palette = deck ? deckKey : surfaceKey;
+  if (![width,height].every(n => Number.isInteger(n) && n > 0 && n <= maxSide) || !Number.isFinite(step) || step <= 0 ||
+      typeof cells !== "string" || cells.length !== width * height || ![...cells].every(c => Object.hasOwn(palette,c))) return;
   const canvas = $("profile"), brush = canvas.getContext("2d"), counts = {};
   Object.assign(canvas,{width,height});
   canvas.style.width = `${previewSize * width / Math.max(width,height)}px`;
@@ -176,10 +174,13 @@ function showProfile({width,height,step,cells} = {}) {
   }
   $("key").replaceChildren(...Object.entries(palette).map(([code,[color,label]]) => {
     const line = Object.assign(document.createElement("span"),{textContent:`${label} · ${format(counts[code] || 0)}`});
-    line.style.borderColor = color;
-    return line;
+    line.style.borderColor = color; return line;
   }));
+  $("deckTitle").hidden = !deck;
   $("resolution").textContent = `↑ North · ${width} × ${height} cells · ${step} m per cell`;
+  canvas.setAttribute("aria-label",deck ? $("deckTitle").textContent : "Model height relative to the offline surface");
+  $("profileNote").textContent = deck ? "Sampling only. Verify in game whether the bridge is passable."
+    : "The reference is the offline surface height. In-game heights may differ.";
   $("surface").hidden = false;
 }
 function mark(tag,attrs,label = "") {
@@ -210,8 +211,7 @@ function showFloors({kind,plates_m:plates,cuts_m:cuts,unmatched_m:missing} = {})
       mark("text",{x:cut?"100%":"0%",y:label,class:color,"text-anchor":cut?"end":"start"},(unmatched?"◆ ":"")+level.toFixed(2));
     });
   }
-  track(plates,false);
-  track(cuts,true);
+  track(plates,false); track(cuts,true);
   $("floors").hidden = false;
   chart.parentElement.scrollTop = 0;
 }
@@ -282,7 +282,8 @@ function switchMap() {
     `${format(current.families)} families`, `${format(current.instances)} instances`, `${format(current.checked)} roof checks`,
     Number.isInteger(current.sheet_checked) ? `${format(current.sheet_checked)} sheet checks` : "",
     Number.isInteger(current.floor_checked) ? `${format(current.floor_checked)} floor checks` : "",
-    Number.isInteger(current.aerial_checked) ? `${format(current.aerial_checked)} surface checks` : ""
+    Number.isInteger(current.aerial_checked) ? `${format(current.aerial_checked)} surface checks` : "",
+    current.road_checked ? `${format(current.road_checked)} shared road edges` : ""
   ].filter(Boolean).join("   ·   ") : "No maps available.";
   reset();
 }
@@ -296,5 +297,4 @@ $("prev").onclick = () => choose((Math.floor(selected/pageSize)-1)*pageSize);
 $("next").onclick = () => choose((Math.floor(selected/pageSize)+1)*pageSize);
 window.addEventListener("resize",draw);
 switchMap();
-</script>
-</body></html>
+</script></body></html>

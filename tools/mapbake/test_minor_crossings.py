@@ -1,5 +1,9 @@
 import unittest
 import numpy as np
+from shapely.geometry import Polygon
+
+from forms import prism
+from survey import heights
 import minor_crossings as crossing
 
 
@@ -63,14 +67,56 @@ class CrossingTests(unittest.TestCase):
         self.assertIsNone(crossing.build(parts(), {'wall_0': np.ones((1, 3, 3))}, High()))
 
 
-if __name__ == '__main__':
-    unittest.main()
-
 class RotatedCrossingTests(unittest.TestCase):
     def group(self):
         return [{'name': name, 'transform': list(frame), 'origin_height_m': 8.6,
                  'local_bounds_m': crossing.BOUNDS[name]}
                 for name, frame in crossing.ROTATED_FRAMES]
+
+    def test_lower_junction_is_open_across_the_existing_transverse_road(self):
+        frame = np.array([crossing.ROTATED_AXIS, crossing.ROTATED_SIDE])
+        origin = np.asarray(crossing.ROTATED_ORIGIN)
+        outline = np.array([[-7., -7.], [16.6, -7.], [18., 7.], [-5.6, 7.]])
+        road = prism(Polygon(outline @ frame + origin), bottom=8.12, top=8.5)
+        class Bank:
+            def sample(self, x, z):
+                return 8.24
+        new = crossing.build(self.group(), {"wall_0": road}, Bank(), existing=road)
+        points = np.array([[x, z] for x in (-4., 0., 5., 16.) for z in (-4.4, -2., 2., 4.4)])
+        points = points @ frame + origin
+        self.assertTrue(np.all(heights(new["wall_0"], points) < 8.5))
+        self.assertFalse(np.any(np.isfinite(heights(new["deck_0"], points))))
+        decks = np.concatenate([road, new["deck_0"]])
+        for z in (-3.9, 0., 3.9):
+            track = np.array([(x, z) for x in np.linspace(-14., 25., 1001)])
+            surface = heights(decks, track @ frame + origin)
+            self.assertTrue(np.all(surface > 8.2))
+            self.assertLess(np.abs(np.diff(surface)).max(), .02)
+
+    def test_both_cross_streets_cut_the_lower_rails_and_deck(self):
+        frame = np.array([crossing.ROTATED_AXIS, crossing.ROTATED_SIDE])
+        origin = np.asarray(crossing.ROTATED_ORIGIN)
+        strips = []
+        for start, height in [(-7., 8.5), (160., 8.4)]:
+            outline = np.array([[start, -7], [start+23, -7], [start+25, 7], [start+2, 7]])
+            strips.append(prism(Polygon(outline @ frame + origin), bottom=height-.38, top=height))
+
+        class Bank:
+            def sample(self, x, z):
+                return 8.24
+
+        retained = np.concatenate(strips)
+        result = crossing.build(self.group(), {"wall_0": retained}, Bank(), existing=retained)
+        xz = np.array([[x, z] for x in (164., 172., 182.) for z in (-4.4, 0., 4.4)])
+        probes = xz @ frame + origin
+        self.assertTrue(np.all(heights(result["wall_0"], probes) < 8.4))
+        self.assertFalse(np.isfinite(heights(result["deck_0"], probes)).any())
+        deck = np.concatenate([retained, result["deck_0"]])
+        for z in (-4., 0., 4.):
+            line = np.array([(x, z) for x in np.arange(150., 194., .03)])
+            profile = heights(deck, line @ frame + origin)
+            self.assertTrue(np.isfinite(profile).all())
+            self.assertLess(np.max(abs(np.diff(profile))), .01)
 
     def test_real_group_deck_connects_banks_and_keeps_pier_gaps(self):
         class Banks:

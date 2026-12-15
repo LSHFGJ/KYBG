@@ -13,12 +13,15 @@ class WorkflowTests(unittest.TestCase):
         manifest = dict(slug="sanhok", source_stats={}, extent_m=[0, 256])
         snap = SimpleNamespace(slug="sanhok", manifest=manifest, jobs={}, tiles={}, source=None)
         lead = dict(kind="sheet coverage", tile="0_1", uid="panel", status="review")
-        survey = dict(checked=0, leads=[], sheets=dict(checked=17, cells=12, leads=[lead]))
+        step = dict(kind="road step", tile="2_3", uid="road", status="review")
+        survey = dict(checked=0, leads=[], sheets=dict(checked=17, cells=12, leads=[lead]),
+                      roads=dict(rings=6, checked=3, leads=[step]))
         with TemporaryDirectory() as root:
             folder = Path(root)
             (folder / "inspection.json").write_text("[]")
             data = review_map(snap, folder, {}, workers=1, survey=survey)
-            self.assertEqual([lead], data["findings"])
+            self.assertCountEqual([step, lead], data["findings"])
+            self.assertEqual((6, 3), (data["road_rings"], data["road_checked"]))
             self.assertEqual((17, 12), (data["sheet_checked"], data["sheet_cells"]))
 
     def test_ancillary_placements_do_not_hide_buildings_in_the_review_queue(self):
@@ -108,6 +111,14 @@ class WorkflowTests(unittest.TestCase):
         for row in rows:
             path, anchor = row["comparison"].split("#")
             self.assertEqual("7_8", pages[path.removeprefix("rondo/")][int(anchor)].owner)
+
+    def test_slab_repairs_open_in_section_without_hiding_other_silhouettes(self):
+        note = dict(center_m=[20.3, 30.1], models=["shop"], uid="b/0",
+                    bounds_m=[1, 2, 3, 4, 5, 6], before={"slabs": [0, 1]},
+                    after={"slabs": [0], "deck_area_m2": 0})
+        kinds = ["attic_floor", "commercial_attic", "shared_slab", "port", "gable", "winter_span"]
+        _, pages = _rows("vikendi", {"2_3": [dict(note, kind=k) for k in kinds]})
+        self.assertEqual([True]*3+[False]*3, [s.section for s in pages["2_3_0/compare.html"]])
 
     def test_coverage_injection_cannot_close_the_script(self):
         with TemporaryDirectory() as root:

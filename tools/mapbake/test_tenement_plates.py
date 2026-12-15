@@ -56,6 +56,24 @@ def top_shape(faces, height):
 
 
 class TenementPlatesTest(unittest.TestCase):
+    def test_corner_supports_do_not_fill_lower_openings(self):
+        parts, old, _ = fixture()
+        x, z = parts[0]['transform'][4:]
+        top = 15.72
+        corners = [(x+dx, z+dz) for dx in (-9.05, 9.05) for dz in (-14.75, 14.75)]
+        old['wall_0'] = np.array([[[a, top, b], [a+.01, top, b],
+                                   [a, top-1, b]] for a, b in corners], dtype='<f4')
+        old['wall_1'] = np.empty((0, 3, 3), dtype='<f4')
+        old['roof_1'] = prism(box(x-9.5, z-15.15, x+9.5, z+15.15),
+                              bottom=19.61, top=19.93)
+        result = plates.build(parts, old, None)
+        self.assertEqual(48, len(result['wall_1']))
+        self.assertGreaterEqual(float(result['wall_1'][:, :, 1].min()), top-.001)
+        self.assertAlmostEqual(19.61, float(result['wall_1'][:, :, 1].max()), places=2)
+        self.assertIs(old['wall_0'], result['wall_0'])
+        old['wall_0'] = old['wall_0'][:-1]
+        self.assertEqual(0, len(plates.build(parts, old, None)['wall_1']))
+
     def test_rotated_instance_with_different_height(self):
         parts, old, footprint = fixture()
         source = np.array([630.84, 533.53])

@@ -3,56 +3,7 @@
 <head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>KYBG · Map comparison</title>
-<style>
-* {box-sizing:border-box}
-body {margin:0;background:#edf1f3;color:#183141;font:14px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
-main {max-width:1800px;margin:auto;padding:clamp(12px,1.8vw,32px)}
-header,nav,footer,.group {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px}
-h1 {margin:0;font-size:clamp(22px,2.2vw,30px);letter-spacing:-.04em;line-height:1.2}
-h1 span {color:#066f66}
-.group {flex-wrap:nowrap;border:1px solid #cbd5db;background:#f2f5f6;border-radius:9px;padding:3px;gap:2px}
-#places {max-width:100%;background:white}
-button,select {font:inherit;font-weight:560;color:inherit;cursor:pointer;background:transparent;border:0;border-radius:6px;padding:7px 12px;min-height:36px}
-select {min-width:0;max-width:min(48vw,490px);text-overflow:ellipsis;border-inline:1px solid #dae2e6;border-radius:0}
-button {min-width:36px}
-#out,#in,#prev,#next {font:500 19px/1 system-ui;padding:6px}
-button:hover,select:hover {background:#dce7ea}
-button:focus-visible,select:focus-visible {outline:3px solid #3899ee;outline-offset:-3px}
-button[aria-pressed=true] {background:#086e65;color:white}
-button:disabled {opacity:.45;cursor:default}
-section {margin:14px 0 10px;overflow:hidden;border:1px solid #d1dbe0;border-radius:13px;background:white}
-nav {padding:10px 14px;justify-content:flex-end}
-nav .group:first-child {margin-right:auto}
-figure {position:relative;margin:0;background:#1a2a36;user-select:none}
-canvas {display:block;width:100%;height:clamp(clamp(370px,36vw,630px),100svh - 226px,900px);cursor:grab;touch-action:none}
-canvas:active {cursor:grabbing}
-figcaption {position:absolute;inset:0;display:grid;grid-template-columns:1fr 1fr;pointer-events:none}
-figcaption div {padding:14px}
-figcaption div+div {border-left:2px solid #d7e0e6}
-b {display:inline-block;background:#0b1926e6;border:1px solid #ffffff40;padding:4px 11px;color:white;border-radius:6px;font-size:13px;font-weight:600}
-footer {padding:10px 14px;color:#496171;font-size:13px}
-output {color:#142c38;font-weight:600}
-p {margin:0 4px;overflow-wrap:anywhere;color:#425967}
-#error {position:absolute;inset:45% 5% auto;text-align:center;color:white}
-@media(max-width:720px){
-  main {padding:10px}
-  section {margin-top:10px}
-  nav,footer {padding:7px;gap:5px;justify-content:space-between}
-  button,select {padding:6px 8px;font-size:13px}
-  #places {width:100%}
-  select {flex:1;max-width:none}
-}
-@media(max-width:550px){
-  canvas {height:clamp(max(400px,138vw),68svh,760px)}
-  figcaption {grid-template-columns:1fr;grid-template-rows:1fr 1fr}
-  figcaption div {padding:8px}
-  figcaption div+div {border-left:0;border-top:2px solid #d7e0e6}
-  b {font-size:12px;padding:3px 8px}
-  nav .group:first-child {width:100%}
-  nav .group button {flex:1}
-  nav .group {flex:auto}
-}
-</style>
+<style>__STYLES__</style>
 </head>
 <body><main>
 <header>
@@ -69,6 +20,12 @@ p {margin:0 4px;overflow-wrap:anywhere;color:#425967}
       <button id="top">Top</button><button id="front">Front</button></div>
     <div class="group" role="group" aria-label="Tools">
       <button id="roofs" aria-pressed="false">Hide roofs</button><button id="pan" aria-pressed="false">Pan</button>
+    </div>
+    <div class="group cut" role="group" aria-label="Vertical section">
+      <button id="section" aria-pressed="false">Section</button>
+      <input id="offset" type="range" min="-0.5" max="0.5" step="0.001" value="0" disabled
+             aria-label="Section offset from center" title="Slide right toward the camera">
+      <output id="distance" for="offset"></output>
     </div>
     <div class="group" role="group" aria-label="Zoom and reset">
       <button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button>
@@ -87,22 +44,28 @@ p {margin:0 4px;overflow-wrap:anywhere;color:#425967}
 "use strict";
 const scenes = __SCENES__;
 const $ = id => document.getElementById(id);
-const canvas = $("view"), gl = canvas.getContext("webgl",{alpha:false,antialias:true,depth:true});
+const canvas = $("view");
+const gl = canvas.getContext("webgl",{alpha:false,antialias:true,depth:true,preserveDrawingBuffer:true});
 const stacked = matchMedia("(max-width:550px)");
 const colors = {
   water:[.08,.31,.40], ground:[.38,.49,.41], yard:[.70,.65,.56], rock:[.45,.49,.50],
   wall:[1,.95,.84], slab:[.80,.83,.81], roof:[.46,.69,.86], stair:[.86,.78,.64],
   balcony:[.92,.88,.80], deck:[.44,.50,.53]
 };
+const accents = {slab:[1,.54,.06], deck:[.05,.91,1]}, minAccentLight = .82;
+const offset = $("offset");
 const sky = [.10,.165,.215], degrees = Math.PI/180, views = {angle:31,top:90,front:0};
 const zoomStep = 1.25, minZoom = .25, maxZoom = 32, maxDensity = 2;
 const vertex = `
 attribute vec3 point, normal;
-uniform vec3 right, up, eye, tint, sky;
+uniform vec3 right, up, eye, sky, plane;
+uniform vec4 tint;
 uniform vec2 scale, pan;
 uniform float radius;
 varying lowp vec3 shade;
+varying mediump float cut;
 void main() {
+  cut = dot(point.xz,plane.xy) - plane.z;
   vec2 screen = vec2(dot(point,right),dot(point,up));
   float depth = -dot(point,eye);
   gl_Position = vec4((screen+pan)*scale,depth/radius,1.0);
@@ -110,13 +73,17 @@ void main() {
   vec3 sun = normalize(-0.85*right + vec3(0.0,0.82,0.0) + 0.55*eye);
   float diffuse = max(0.0,dot(face,sun));
   float light = min(0.96,0.29 + 0.51*diffuse + 0.35*dot(face,eye));
-  vec3 lit = mix(vec3(0.01,0.035,0.075),tint,light);
+  vec3 lit = mix(vec3(0.01,0.035,0.075),tint.rgb,max(light,tint.a));
   shade = mix(lit,sky,0.12*smoothstep(0.05,0.75,depth));
 }`;
 const fragment = `
 precision mediump float;
 varying lowp vec3 shade;
-void main() { gl_FragColor = vec4(shade,1.0); }`;
+varying mediump float cut;
+void main() {
+  if (cut > 0.0) discard;
+  gl_FragColor = vec4(shade,1.0);
+}`;
 let scene, layers = [], radius, yaw, pitch, zoom, pan, drag, hidden = false, panning = false;
 const u = {};
 function program() {
@@ -133,7 +100,8 @@ function program() {
   gl.linkProgram(id);
   if (!gl.getProgramParameter(id,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(id));
   gl.useProgram(id);
-  for (const name of ["right","up","eye","tint","sky","scale","pan","radius"]) u[name]=gl.getUniformLocation(id,name);
+  const uniforms = ["right","up","eye","tint","sky","scale","pan","radius","plane"];
+  for (const name of uniforms) u[name]=gl.getUniformLocation(id,name);
   gl.uniform3fv(u.sky,sky);
   gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1);
   gl.enable(gl.DEPTH_TEST);
@@ -186,7 +154,8 @@ function upload(data) {
 function drawLayer(meshes) {
   for (const {role,buffer,count} of meshes) {
     if (hidden && role==="roof") continue;
-    gl.uniform3fv(u.tint,colors[role]);
+    const accent = !offset.disabled && accents[role];
+    gl.uniform4f(u.tint,...(accent || colors[role]),accent ? minAccentLight : 0);
     gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
     gl.vertexAttribPointer(0,axes,gl.FLOAT,false,stride*bytes,0);
     gl.vertexAttribPointer(1,axes,gl.FLOAT,false,stride*bytes,axes*bytes);
@@ -201,6 +170,9 @@ function draw() {
   gl.uniform3f(u.right,c,0,-s);
   gl.uniform3f(u.up,-s*b,a,-c*b);
   gl.uniform3f(u.eye,s*a,b,c*a);
+  // Keep the plane vertical even when looking straight down.
+  if (offset.disabled) gl.uniform3f(u.plane,0,0,0);
+  else gl.uniform3f(u.plane,s,c,Number(offset.value));
   gl.uniform2f(u.scale,2*zoom,2*zoom*w/h);
   gl.uniform2fv(u.pan,pan);
   gl.uniform1f(u.radius,radius*1.01);
@@ -214,28 +186,51 @@ function draw() {
 function resize() {
   const density = Math.min(devicePixelRatio,maxDensity);
   const even = n => 2*Math.max(1,Math.round(n*density/2));
-  canvas.width=even(canvas.clientWidth);
-  canvas.height=even(canvas.clientHeight);
+  const w=even(canvas.clientWidth), h=even(canvas.clientHeight);
+  if (canvas.width!==w) canvas.width=w;
+  if (canvas.height!==h) canvas.height=h;
   draw();
 }
 function mark(view) {
   for (const id of Object.keys(views)) $(id).setAttribute("aria-pressed",id===view);
 }
 function preset(view) {
-  yaw=scene.yaw;
+  yaw=scene.yaw ?? 0;
   pitch=view==="angle" ? scene.pitch ?? views.angle : views[view];
   pan=view==="angle" && scene.pan ? [...scene.pan] : [0,0];
   mark(view);
   draw();
 }
-function reset() { zoom=scene.zoom ?? 1; preset("angle"); }
+function showDistance() {
+  const label = offset.disabled ? "Off" : (Number(offset.value)*scene.width).toFixed(2)+" m";
+  $("distance").textContent=label;
+  offset.setAttribute("aria-valuetext",label);
+}
+function setSection(enabled) {
+  offset.disabled=!enabled;
+  $("section").setAttribute("aria-pressed",enabled);
+  showDistance();
+}
+function reset() {
+  zoom=scene.zoom ?? 1;
+  offset.value="0";
+  setSection(Boolean(scene.section));
+  preset("angle");
+}
 function loadHash() {
   const index = /^#\d+$/.test(location.hash) ? Number(location.hash.slice(1)) : 0;
   load(index < scenes.length ? index : 0);
 }
+function navigate(delta) {
+  const index = ($("place").selectedIndex+delta+scenes.length)%scenes.length;
+  location.hash="#"+index;
+  load(index);
+}
 function load(index) {
-  $("place").selectedIndex=(index+scenes.length)%scenes.length;
-  scene=scenes[$("place").selectedIndex];
+  $("place").selectedIndex=index;
+  // Local navigation draws immediately, before the queued hashchange.
+  if (scene===scenes[index]) return;
+  scene=scenes[index];
   $("note").textContent=scene.note;
   for (const layer of layers) for (const mesh of layer) gl.deleteBuffer(mesh.buffer);
   layers=[]; radius=1;
@@ -273,12 +268,14 @@ async function start() {
   program();
   for (const item of scenes) await prepare(item);
   for (const item of scenes) $("place").append(new Option(item.title));
-  $("place").onchange=()=>load($("place").selectedIndex);
-  $("prev").onclick=()=>load($("place").selectedIndex-1);
-  $("next").onclick=()=>load($("place").selectedIndex+1);
+  $("place").onchange=()=>navigate(0);
+  $("prev").onclick=()=>navigate(-1);
+  $("next").onclick=()=>navigate(1);
   $("prev").disabled=$("next").disabled=scenes.length<2;
   for (const id of Object.keys(views)) $(id).onclick=()=>preset(id);
   $("reset").onclick=reset;
+  $("section").onclick=()=>{ setSection(offset.disabled); draw(); };
+  offset.oninput=()=>{ showDistance(); draw(); };
   $("roofs").onclick=()=>{ hidden=!hidden; $("roofs").setAttribute("aria-pressed",hidden); draw(); };
   $("pan").onclick=()=>{ panning=!panning; $("pan").setAttribute("aria-pressed",panning); };
   $("in").onclick=()=>magnify(zoomStep);
