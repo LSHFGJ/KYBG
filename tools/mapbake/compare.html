@@ -1,7 +1,6 @@
 <!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
+<head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>KYBG · Map comparison</title>
 <style>
@@ -84,8 +83,7 @@ p {margin:0 4px;overflow-wrap:anywhere;color:#425967}
   <footer><span>Drag to rotate · Scroll to zoom · Shift + drag to pan</span><output id="scale"></output></footer>
 </section>
 <p id="note"></p>
-</main>
-<script>
+</main><script>
 "use strict";
 const scenes = __SCENES__;
 const $ = id => document.getElementById(id);
@@ -118,8 +116,7 @@ void main() {
 const fragment = `
 precision mediump float;
 varying lowp vec3 shade;
-void main() { gl_FragColor = vec4(shade,1.0); }
-`;
+void main() { gl_FragColor = vec4(shade,1.0); }`;
 let scene, layers = [], radius, yaw, pitch, zoom, pan, drag, hidden = false, panning = false;
 const u = {};
 function program() {
@@ -132,26 +129,32 @@ function program() {
     gl.attachShader(id,shader);
     gl.deleteShader(shader);
   }
-  gl.bindAttribLocation(id,0,"point");
-  gl.bindAttribLocation(id,1,"normal");
+  gl.bindAttribLocation(id,0,"point"); gl.bindAttribLocation(id,1,"normal");
   gl.linkProgram(id);
   if (!gl.getProgramParameter(id,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(id));
   gl.useProgram(id);
   for (const name of ["right","up","eye","tint","sky","scale","pan","radius"]) u[name]=gl.getUniformLocation(id,name);
   gl.uniform3fv(u.sky,sky);
-  gl.enableVertexAttribArray(0);
-  gl.enableVertexAttribArray(1);
+  gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1);
   gl.enable(gl.DEPTH_TEST);
   gl.disable(gl.CULL_FACE);
   gl.clearColor(...sky,1);
 }
 const axes = 3, triangle = 9, stride = 6, bytes = Float32Array.BYTES_PER_ELEMENT;
-function unpack(encoded) {
-  const binary = atob(encoded);
-  if (binary.length%(triangle*bytes)) throw Error("Incomplete triangle data.");
-  const data = new DataView(new ArrayBuffer(binary.length));
-  for (let i=0;i<binary.length;i++) data.setUint8(i,binary.charCodeAt(i));
-  const xyz = new Float32Array(binary.length/bytes);
+async function decode(block) {
+  const binary = atob(block.deflate ?? block), raw = new Uint8Array(binary.length);
+  for (let i=0;i<binary.length;i++) raw[i]=binary.charCodeAt(i);
+  if (!block.deflate) return new DataView(raw.buffer);
+  const stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate"));
+  return new DataView(await new Response(stream).arrayBuffer());
+}
+async function prepare({before,after}) {
+  for (const role in before) before[role] = await decode(before[role]);
+  for (const role in after) after[role] = after[role]===null ? before[role] : await decode(after[role]);
+}
+function unpack(data) {
+  if (data.byteLength%(triangle*bytes)) throw Error("Incomplete triangle data.");
+  const xyz = new Float32Array(data.byteLength/bytes);
   for (let i=0;i<xyz.length;i++) xyz[i]=(data.getFloat32(i*bytes,true)-scene.center[i%axes])/scene.width;
   return xyz;
 }
@@ -225,17 +228,17 @@ function preset(view) {
   mark(view);
   draw();
 }
-function reset() {
-  zoom=scene.zoom ?? 1;
-  preset("angle");
+function reset() { zoom=scene.zoom ?? 1; preset("angle"); }
+function loadHash() {
+  const index = /^#\d+$/.test(location.hash) ? Number(location.hash.slice(1)) : 0;
+  load(index < scenes.length ? index : 0);
 }
 function load(index) {
   $("place").selectedIndex=(index+scenes.length)%scenes.length;
   scene=scenes[$("place").selectedIndex];
   $("note").textContent=scene.note;
   for (const layer of layers) for (const mesh of layer) gl.deleteBuffer(mesh.buffer);
-  layers=[];
-  radius=1;
+  layers=[]; radius=1;
   layers=[upload(scene.before),upload(scene.after)];
   $("roofs").disabled=!scene.before.roof && !scene.after.roof;
   reset();
@@ -264,10 +267,11 @@ function move(event) {
   }
   draw();
 }
-function start() {
+async function start() {
   if (!gl) throw Error("WebGL is unavailable. Enable hardware acceleration to compare models.");
   if (!scenes.length) throw Error("No locations available.");
   program();
+  for (const item of scenes) await prepare(item);
   for (const item of scenes) $("place").append(new Option(item.title));
   $("place").onchange=()=>load($("place").selectedIndex);
   $("prev").onclick=()=>load($("place").selectedIndex-1);
@@ -288,11 +292,9 @@ function start() {
   };
   canvas.onpointermove=move;
   canvas.onlostpointercapture=()=>{ drag=null; };
-  const initial = /^#\d+$/.test(location.hash) ? Number(location.hash.slice(1)) : 0;
-  resize(); load(initial < scenes.length ? initial : 0);
+  window.addEventListener("hashchange",loadHash);
+  resize(); loadHash();
   new ResizeObserver(resize).observe(canvas);
 }
-try { start(); } catch (error) { $("error").textContent=error.message; }
-</script>
-</body>
-</html>
+start().catch(error=>{ $("error").textContent=error.message; });
+</script></body></html>

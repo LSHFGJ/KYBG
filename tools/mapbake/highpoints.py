@@ -7,6 +7,7 @@ PARALLEL = 1e-9
 EDGE = 1e-7
 BATCH_PIXELS = 131072
 STRUCTURES = {"roof", "deck", "slab", "balcony", "wall", "stair"}
+LEVEL_VARIATION_M = .05
 
 
 def _ranges(count):
@@ -54,6 +55,7 @@ class SurfaceScan:
         self.top = np.full(field.surface.shape, -np.inf, dtype="<f4")
         self.decks = np.full_like(self.top, -np.inf)
         self.roofs = np.full_like(self.top, -np.inf)
+        self.slabs = []
 
     def add(self, layers):
         for name, faces in layers.items():
@@ -62,6 +64,11 @@ class SurfaceScan:
                 continue
             target = {"deck": self.decks, "roof": self.roofs}.get(role)
             xz = (faces[:, :, ::2] - self.origin)/self.step
+            if role == "slab":
+                level = np.ptp(faces[:, :, 1], axis=1) < LEVEL_VARIATION_M
+                for where, values in _sample(xz[level], faces[level, :, 1], self.top.shape):
+                    cells = np.ravel_multi_index(where, self.top.shape)
+                    self.slabs.append((cells, values.astype("<f4")))
             for where, values in _sample(xz, faces[:, :, 1], self.top.shape):
                 np.maximum.at(self.top, where, values)
                 if target is not None:

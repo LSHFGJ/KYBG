@@ -14,6 +14,17 @@ UP = np.array([0., 1., 0.])
 EAST = np.array([1., 0., 0.])
 
 
+def prism(plan, *, bottom, top):
+    """Extrude a cut footprint, preserving disconnected regions and holes."""
+    solid = Solid()
+    extrude(solid, plan, bottom=bottom, top=top)
+    if not solid.indices:
+        return np.empty((0, 3, 3), dtype="<f4")
+    faces = np.asarray(solid.positions, dtype="<f4")[solid.indices].reshape(-1, 3, 3)
+    a, b, c = faces.transpose(1, 0, 2)
+    return faces[np.any(np.cross(b-a, c-a) != 0, axis=1)]
+
+
 class Mesh:
     def __init__(self, part):
         a, b, c, d, east, south = part["transform"]

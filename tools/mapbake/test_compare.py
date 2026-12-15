@@ -4,6 +4,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+import zlib
 
 import numpy as np
 
@@ -26,6 +27,10 @@ def tile(path, nodes):
 def triangles(layer, name):
     raw = base64.b64decode(layer[name], validate=True)
     return np.frombuffer(raw, dtype="<f4").reshape(-1, 3, 3)
+
+
+def inflate(block):
+    return zlib.decompress(base64.b64decode(block["deflate"], validate=True))
 
 
 class ComparisonTests(unittest.TestCase):
@@ -87,6 +92,42 @@ class ComparisonTests(unittest.TestCase):
         scene = self.render()
         self.assertEqual([-0.025, 0.045], scene["pan"])
         self.assertEqual(1.12, scene["zoom"])
+
+    def test_large_unchanged_roles_share_one_lossless_block(self):
+        values = np.repeat(self.ground, 128, axis=0)
+        values[:, 0, 1] = np.arange(len(values)) * .125
+        tile(self.source / self.primary, {"Ground": values, "roof_1": values})
+        tile(self.revised / self.primary, {"Ground": values, "deck_0": values})
+        scene = self.render()
+        before, after = scene["before"], scene["after"]
+        self.assertEqual(values.tobytes(), inflate(before["ground"]))
+        self.assertLess(len(before["ground"]["deflate"]), values.nbytes)
+        self.assertIsNone(after["ground"])
+        self.assertNotIn("roof", after)
+        self.assertEqual(values.tobytes(), inflate(after["deck"]))
+        self.assertNotIn("same geometry", scene["note"])
+
+    def test_shared_roles_are_local_to_each_crop(self):
+        values = np.repeat(self.ground, 6, axis=0)
+        values[3:, :, 0] += 45
+        tile(self.source / self.primary, {"Ground": values})
+        narrow = Site("Small", SITES[0].center, width=20, yaw=0, pitch=30, reach=(6, 6))
+        scenes = self.render_sites(sites=[SITES[0], narrow], sea_level=None)
+        for scene, expected in zip(scenes, [values, values[:3]], strict=True):
+            self.assertIn("same geometry", scene["note"])
+            self.assertEqual(expected.tobytes(), inflate(scene["before"]["ground"]))
+            self.assertIsNone(scene["after"]["ground"])
+
+    def test_signed_zero_changes_are_not_aliased(self):
+        values = np.repeat(self.ground, 3, axis=0)
+        revised = values.copy()
+        revised[1, 0, 1] = -0.0
+        tile(self.source / self.primary, {"Ground": values})
+        tile(self.revised / self.primary, {"Ground": revised})
+        scene = self.render()
+        self.assertNotIn("same geometry", scene["note"])
+        self.assertEqual(values.tobytes(), inflate(scene["before"]["ground"]))
+        self.assertEqual(revised.tobytes(), inflate(scene["after"]["ground"]))
 
     def test_replacement_removes_old_nodes_and_keeps_neighbor(self):
         roof = self.ground + [0, 8, 0]

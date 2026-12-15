@@ -6,15 +6,17 @@ from pathlib import Path
 
 import numpy as np
 
+import house_groups
 from bake import OVERVIEW, write_json
 from mesh_io import read_mesh, replace_mesh
 from rebuild import rebuild
 
 
 # Each worker inherits the same read-only input, including the height grids.
-def _init(snapshot, overview, output):
-    global _snapshot, _overview, _output
-    _snapshot, _overview, _output = snapshot, overview, output
+def _init(inputs, overview, output):
+    global _snapshot, _plans, _overview, _output
+    _snapshot, _plans = inputs
+    _overview, _output = overview, output
 
 
 def _replace(blob, layers):
@@ -33,17 +35,19 @@ def _tile(key):
     try:
         blob = s.detail(key)
         near, far, notes = rebuild(key, s.jobs[key], field=s.field, models=s.models,
-                                   current=read_mesh(blob), overview=_overview, slug=s.slug)
+                                   current=read_mesh(blob), overview=_overview, slug=s.slug,
+                                   plan=_plans.get(key))
         if near:
             (_output / (key + ".glb")).write_bytes(_replace(blob, near))
-        return key, far, notes
+        return key, far, notes, bool(near)
     except Exception as exc:
         raise ValueError(f"{s.slug}/{key}: {exc}") from exc
 
 
 def regenerate(snapshot, output: Path, *, workers):
     findings = snapshot.inspect()
-    keys = {f["tile"] for f in findings if f["proposal"]}
+    plans = house_groups.schedule(snapshot)
+    keys = {f["tile"] for f in findings if f["proposal"]} | plans.keys()
     # Start expensive tiles first and merge in a stable order.
     ordered = sorted(keys, key=lambda k: (-snapshot.tiles[k]["mesh_seconds"], k))
     print(snapshot.slug, len(keys), Counter(n["proposal"] for n in findings), flush=True)
@@ -52,12 +56,13 @@ def regenerate(snapshot, output: Path, *, workers):
     write_json(output / "inspection.json", findings)
     overview = read_mesh(snapshot.overview)
     updates, changes = {}, {}
-    args = snapshot, overview, tiles
+    args = (snapshot, plans), overview, tiles
     with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("fork"),
                              initializer=_init, initargs=args) as pool:
-        for key, far, reports in pool.map(_tile, ordered):
-            if reports:
-                updates.update(far)
+        for key, far, reports, changed in pool.map(_tile, ordered):
+            # A neighbouring owner may only retire the old roof fragments.
+            updates.update(far)
+            if reports or changed or far:
                 changes[key] = reports
     if updates:
         (tiles.parent / OVERVIEW).write_bytes(_replace(snapshot.overview, updates))

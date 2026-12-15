@@ -1,14 +1,32 @@
-"""Restore explicit, thin placements discarded before family construction."""
+"""Restore surveyed placements discarded before family construction."""
 from collections import defaultdict
+from dataclasses import dataclass
+from math import dist
+
 import numpy as np
 from engine.normalize import instance_record
+from shapely import polygons, union_all
+from shapely.geometry import Polygon
 
+import cargo_shelters
+import delta_spans
+import elevated_plates
+import farm_frames
+import garage_frames
+import ropeway
+import shack_panels
+import station_canopies
+import strip_awnings
+import trailer_shells
+import viaduct
+import woodhouse_roofs
 from batch import _replace
 from bake import OVERVIEW
-from forms import Mesh
+from forms import Mesh, prism
 from mesh_io import read_mesh
+from neighbours import Neighbours
 from rebuild import EMPTY, _report
-from survey import absent, samples
+from survey import SURFACE_BAND, absent, samples
 
 FLOOR = "SM_Chimera_Local_Warehouse_01_Floor"
 PLANKS = "HM_DES_Dock_Walkway_Boards_01"
@@ -23,14 +41,74 @@ TEMPLATES = {
 }
 FLOOR_DEPTH = .22
 MAX_DEPTH = .4
+DOCK_PRECISION_M = .002
+PIVOT_DISTANCE = .15
+
+# Only exact names on the surveyed map may use the standalone path.
+RESTORERS = {
+    (slug, name): (kind, module.restore)
+    for slug, kind, module in (
+        ("deston", "delta_span", delta_spans),
+        ("deston", "trailer", trailer_shells),
+        ("rondo", "farm_frame", farm_frames),
+        ("haven", "girder", viaduct),
+        ("haven", "high_platform", elevated_plates),
+        ("vikendi", "ropeway", ropeway),
+    )
+    for name in module.EXTRA_NAMES
+}
+RESTORERS["deston", station_canopies.NAME] = ("canopy", station_canopies.build)
+RESTORERS["miramar", strip_awnings.NAME] = ("awning", strip_awnings.restore)
+for slug in cargo_shelters.MAPS:
+    RESTORERS[slug, "Heaven_Trailer_01"] = ("cargo", cargo_shelters.restore)
+
+ASSEMBLIES = {
+    "sanhok": [("shack_sheet", shack_panels)],
+    "rondo": [("woodhouse", woodhouse_roofs)],
+}
+
+
+@dataclass
+class Candidate:
+    parts: list
+    rule: tuple | None = None
+    points: np.ndarray | None = None
+    multiple: bool = False
+
+
+def _assemblies(snapshot):
+    grouped = defaultdict(list)
+    for kind, module in ASSEMBLIES.get(snapshot.slug, ()):
+        for owner, parts in module.collect(snapshot):
+            grouped[owner].append(Candidate(parts, (kind, module.restore), multiple=True))
+    return grouped
+
+
+def _garages(parts):
+    parts = [p for p in parts if np.isfinite(p["transform"]).all()]
+    while parts:
+        pivot = parts[0]["transform"][4:]
+        group = [p for p in parts if dist(p["transform"][4:], pivot) < PIVOT_DISTANCE]
+        keys = {p["key"] for p in group}
+        parts = [p for p in parts if p["key"] not in keys]
+        if garage_frames.matches_pair(group):
+            yield Candidate(group, ("garage", garage_frames.restore), multiple=True)
 
 
 def _panels(snapshot, raw):
     grouped = {u for family in raw.get("families", []) for u in family}
+    garage = []
     for uid, row in raw.get("instances", []):
+        if uid in grouped:
+            continue
         model = snapshot.models[row[0]]
-        if uid not in grouped and snapshot.slug in TEMPLATES.get(model["name"], ()):
-            yield instance_record(row, model, key=uid), samples(model, row)
+        if snapshot.slug == "rondo" and model["name"] in garage_frames.EXTRA_NAMES:
+            garage.append(instance_record(row, model, key=uid))
+            continue
+        rule = RESTORERS.get((snapshot.slug, model["name"]))
+        if rule or snapshot.slug in TEMPLATES.get(model["name"], ()):
+            yield Candidate([instance_record(row, model, key=uid)], rule, samples(model, row))
+    yield from _garages(garage)
 
 
 def _panel(part):
@@ -52,20 +130,73 @@ def _panel(part):
     return "board", "deck_0", mesh.faces("deck_0")
 
 
-def _restore(candidates, blob):
-    mesh = read_mesh(blob)
-    additions, reports = defaultdict(list), []
-    for part, points in candidates:
-        if not absent(mesh, points, part["vertical_bounds_m"][1]):
+def _covered(board, layers, top):
+    low, high = np.array(board.bounds).reshape(2, 2)
+    pieces = []
+    for name, faces in layers.items():
+        if not name.startswith(("deck_", "slab_", "roof_", "wall_", "stair_")):
             continue
+        height = faces[:, :, 1]
+        flat = np.max(np.abs(height - top), axis=1) < SURFACE_BAND
+        # A supporting pier just below the deck is not a competing surface.
+        if name.startswith("wall_"):
+            flat &= height.max(1) >= top - DOCK_PRECISION_M
+        near = faces[flat & (np.ptp(height, axis=1) < SURFACE_BAND)]
+        points = near[:, :, ::2]
+        inside = np.all((points.max(1) >= low) & (points.min(1) <= high), axis=1)
+        if not np.any(inside):
+            continue
+        pieces.extend(g for g in polygons(points[inside]) if g.area > 0)
+    return union_all(pieces)
+
+
+def _dock(part, layers):
+    a, b, c, d, _, _ = part["transform"]
+    bottom, top = part["vertical_bounds_m"]
+    if not .2 < abs(a*d-b*c) < 3 or not 0 < top-bottom <= MAX_DEPTH:
+        return None
+    board = max((Polygon(r) for r in part["outlines"]), key=lambda p: p.area)
+    # Adjacent boards often overlap at one end. Clip only their shared area.
+    missing = board.difference(_covered(board, layers, top), grid_size=DOCK_PRECISION_M)
+    faces = prism(missing, bottom=bottom, top=top)
+    return {"deck_0": faces} if len(faces) else None
+
+
+def _addition(candidate, mesh, field):
+    part = candidate.parts[0]
+    if candidate.rule:
+        kind, restore = candidate.rule
+        return kind, restore(candidate.parts if candidate.multiple else part, mesh, field)
+    if part["name"].endswith("_Dock_A"):
+        return "board", _dock(part, mesh)
+    if absent(mesh, candidate.points, part["vertical_bounds_m"][1]):
         panel = _panel(part)
-        if not panel:
+        if panel:
+            kind, name, faces = panel
+            return kind, {name: faces}
+    return None, None
+
+
+def _restore(candidates, blob, *, field, nearby=None):
+    mesh = read_mesh(blob)
+    context = mesh.copy()
+    for name, faces in (nearby or {}).items():
+        context[name] = np.concatenate([mesh.get(name, EMPTY), faces])
+    updated, reports, additions = {}, [], []
+    for candidate in candidates:
+        kind, fresh = _addition(candidate, context, field)
+        if not fresh:
             continue
-        kind, name, faces = panel
-        additions[name].append(faces)
-        reports.append(_report(kind, [part], {}, fresh={name: faces}))
-        mesh[name] = np.concatenate([mesh.get(name, EMPTY), faces])
-    return {k: mesh[k] for k in additions}, reports, [f for group in additions.values() for f in group]
+        note = _report(kind, candidate.parts, {}, fresh=fresh)
+        note["uid"] = candidate.parts[0]["key"]
+        reports.append(note)
+        for name, faces in fresh.items():
+            # Subsequent placements must check both baked and newly added faces.
+            mesh[name] = np.concatenate([mesh.get(name, EMPTY), faces])
+            context[name] = np.concatenate([context.get(name, EMPTY), faces])
+            updated[name] = mesh[name]
+            additions.append(faces)
+    return updated, reports, additions
 
 
 def complete(snapshot, revised, changes):
@@ -73,16 +204,21 @@ def complete(snapshot, revised, changes):
     original = path.read_bytes() if path.exists() else snapshot.overview
     overview = read_mesh(original)
     updates = {}
+    cells = None
+    groups = _assemblies(snapshot)
     for key, raw in sorted(snapshot.jobs.items()):
-        candidates = list(_panels(snapshot, raw))
+        candidates = [*_panels(snapshot, raw), *groups[key]]
         if not candidates:
             continue
-        detail = revised / "tiles" / (key + ".glb")
-        blob = detail.read_bytes() if detail.exists() else snapshot.detail(key)
-        layers, notes, faces = _restore(candidates, blob)
+        if cells is None:
+            cells = Neighbours(snapshot, revised)
+        nearby = cells.around(key, [p for c in candidates for p in c.parts])
+        blob = cells.blob(key)
+        layers, notes, faces = _restore(candidates, blob, field=snapshot.field, nearby=nearby)
         if not layers:
             continue
-        detail.write_bytes(_replace(blob, layers))
+        (cells.tiles / (key + ".glb")).write_bytes(_replace(blob, layers))
+        cells.include(key, faces)
         changes.setdefault(key, []).extend(notes)
         label = "City_" + key
         updates[label] = np.concatenate([overview.get(label, EMPTY), *faces])

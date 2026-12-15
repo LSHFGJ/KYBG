@@ -1,22 +1,51 @@
 """Whitelist the map and family together. Never replace arbitrary neighbours."""
 from collections import Counter
 
+import apartment_caps
+import castle_spans
 import city_cranes
+import city_spans
 import dam_complex
+import delta_spans
 import desert_caps
 import desert_halls
 import desert_spans
+import desert_storeys
 import dock_complex
 import dock_frames
+import east_quay
+import factory_caps
+import farm_sheds
+import frost_halls
+import hangar_roofs
+import harbor_cranes
+import industrial_halls
 import jungle_spans
 import karakin_forms
+import long_spans
+import lucerne_spans
+import mill_plates
+import minor_crossings
 import pitched
 import plant_houses
+import porch_floors
 import port_slabs
+import prison_sheds
+import residential_rows
 import river_spans
+import rural_houses
+import shack_lintels
 import shelf_halls
+import shipyard_quay
+import silo_caps
 import snow_spans
+import storage_roofs
+import tent_roofs
+import tiger_frames
+import town_caps
+import town_spans
 import volcano_halls
+import winter_glass
 import yard_frames
 
 from bridges import STAIRS
@@ -27,9 +56,24 @@ COMPONENTS = {"desert_span": desert_spans, "jungle_span": jungle_spans,
               "gantry": yard_frames, "dock_crane": dock_frames}
 REPAIRS = {"panel_roof": desert_halls, "greenhouse": plant_houses,
            "shelf_floor": shelf_halls, "tower_crane": city_cranes, "gable": pitched}
-COMPLEXES = {"harbour": dock_complex, "seawall": karakin_forms, "dam": dam_complex, "shed": desert_caps,
-             "shared_slab": volcano_halls,
-             "river_span": river_spans, "port": port_slabs, "snow_span": snow_spans}
+COMPLEXES = {
+    "harbour": dock_complex, "seawall": karakin_forms, "dam": dam_complex, "shed": desert_caps,
+    "shared_slab": volcano_halls, "port": port_slabs, "quay": shipyard_quay,
+    "river_span": river_spans, "snow_span": snow_spans, "long_span": long_spans,
+    "minor_span": minor_crossings, "castle_span": castle_spans, "east_quay": east_quay,
+    "prison": prison_sheds,
+    "town_span": town_spans, "lucerne_span": lucerne_spans, "delta_span": delta_spans,
+    "city_span": city_spans,
+    "tiger_crane": tiger_frames, "harbor_crane": harbor_cranes, "apartment": apartment_caps,
+    "farm_shed": farm_sheds, "silos": silo_caps, "glass_panels": winter_glass,
+    "rural_house": rural_houses, "hangar": hangar_roofs, "tent": tent_roofs,
+    "town_roof": town_caps, "mill_floor": mill_plates, "desert_floor": desert_storeys,
+    "snow_hall": frost_halls, "porch": porch_floors, "shack": shack_lintels,
+    "storage_roof": storage_roofs,
+}
+# These repairs must also account for doors, fixtures and adjacent details.
+WITH_GROUP = {"row_roof": residential_rows, "industrial_halls": industrial_halls,
+              "factory": factory_caps}
 SUPPORT = {"miramar": "desert_span", "sanhok": "jungle_span"}
 WAREHOUSE = "SM_Chimera_Local_Warehouse_01"
 PANELS = {WAREHOUSE: 1, WAREHOUSE+"_Roof": 1, WAREHOUSE+"_Roof_01": 16,
@@ -41,7 +85,7 @@ def special(slug, parts):
         return "overview_roof"
     if slug == "erangel" and _hall(parts):
         return "warehouse"
-    for group in (COMPONENTS, REPAIRS, COMPLEXES):
+    for group in (WITH_GROUP, COMPONENTS, COMPLEXES, REPAIRS):
         for key, template in group.items():
             if template.matches(slug, parts):
                 return key
@@ -66,7 +110,7 @@ def extras(slug, instances, families):
     return [p for p in instances if match(p["name"]) and p["key"] not in grouped]
 
 
-def replacement(kind, parts, old, *, field, fallback):
+def replacement(kind, parts, old, *, field, fallback, group=None):
     if kind == "overview_roof":
         return old if any(k.startswith("roof_") for k in old) else None
     if kind in ("desert_span", "jungle_span"):
@@ -77,4 +121,6 @@ def replacement(kind, parts, old, *, field, fallback):
         return REPAIRS[kind].build(parts, old)
     if kind in COMPLEXES:
         return COMPLEXES[kind].build(parts, old, field)
+    if kind in WITH_GROUP:
+        return WITH_GROUP[kind].build(parts, old, field, group=group)
     return fallback(parts)

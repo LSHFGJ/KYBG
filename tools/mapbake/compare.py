@@ -6,6 +6,7 @@ from itertools import product
 import json
 from pathlib import Path
 import struct
+import zlib
 
 import numpy as np
 
@@ -16,6 +17,8 @@ from mesh_io import read_mesh
 TEMPLATE = Path(__file__).with_suffix(".html")
 ANCHOR = "__SCENES__"
 SEA_LEVEL = -2.2
+# Single faces and quads (including water) need no decompression stream.
+INLINE_TRIANGLES = 2
 # Include nearby owners of geometry extending across a tile boundary.
 OWNER_MARGIN = 64
 ROLES = {"ground", "wall", "slab", "roof", "stair", "balcony", "yard", "rock", "deck"}
@@ -86,7 +89,9 @@ def encode(parts):
     xyz = np.concatenate(parts).astype("<f4", copy=False)
     if not np.isfinite(xyz).all():
         raise ValueError("Non-finite comparison geometry")
-    return b64encode(xyz.tobytes()).decode("ascii")
+    if len(xyz) <= INLINE_TRIANGLES:
+        return b64encode(xyz.tobytes()).decode("ascii")
+    return {"deflate": b64encode(zlib.compress(xyz.tobytes())).decode("ascii")}
 
 
 def _files(bounds, origin, site):
@@ -123,6 +128,10 @@ def scene(site, source, revised, *, sea_level, origin):
     note = f"E {x} m · S {z} m · Approximate models with a shared camera."
     if before == after:
         note += " Both views contain the same geometry."
+    # A null block reuses this crop's original role. Absent keys remain deletions.
+    for role, block in after.items():
+        if isinstance(block, dict) and block == before.get(role):
+            after[role] = None
     return {"title": site.title, "note": note, "center": site.center, "width": site.width,
             "yaw": site.yaw, "pitch": site.pitch, "before": before, "after": after}
 

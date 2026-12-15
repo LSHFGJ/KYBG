@@ -6,6 +6,7 @@ from tiled_pipeline import architecture, massing
 from tiled_pipeline.export import indexed
 from tiled_pipeline.resources import bounds, parse_key
 
+import house_groups
 from bridges import BROKEN, COMPANIONS, DAMAGED_DECK, STAIRS, WALKWAY, WHARF, bridge, is_span
 from buildings import HALLS, rebuild_hall
 from cranes import NAMES, crane
@@ -160,7 +161,7 @@ def _modified(body, context, independent, *, slug):
             continue
         nodes = [n for n in body["nodes"] if n["group"] == group["id"]]
         old = _faces(nodes, ([group], field))
-        fresh = replacement(kind, parts, old, field=field, fallback=construct)
+        fresh = replacement(kind, parts, old, field=field, fallback=construct, group=group)
         if not fresh:
             continue
         if kind != "overview_roof":
@@ -191,14 +192,44 @@ def _far(raw, context, horizons, *, label, overview):
     return changes(overview, {label: _city(raw, groups, field)}, {label: np.concatenate(city)})
 
 
-def rebuild(key, raw, *, field, models, current, overview, slug="erangel"):
+def _apply_houses(body, context, edits, *, plan):
+    removed, reports, additions, horizons = edits
+    groups, field = context
+    indexed = {frozenset(p["key"] for p in g["parts"]): g for g in groups}
+    for anchor, house in plan.houses.items():
+        group = indexed[frozenset([anchor])]
+        nodes = [n for n in body["nodes"] if n["group"] == group["id"]]
+        old = _faces(nodes, ([group], field))
+        fresh = house_groups.replace(house, old)
+        for name, faces in fresh.items():
+            additions[name].append(faces)
+        removed.add(group["id"])
+        horizons.append((group["id"], fresh))
+        reports.append(dict(_report("village", house[0], old, fresh=fresh), uid=anchor))
+    for members, base in plan.retired.items():
+        group = indexed[members]
+        if group["id"] in removed:
+            raise ValueError("overlapping house repairs")
+        removed.add(group["id"])
+        nodes = [n for n in body["nodes"] if n["group"] == group["id"]]
+        old = _faces(nodes, ([group], field))
+        walls = house_groups.lower_walls(base, old)
+        for name, faces in walls.items():
+            additions[name].append(faces)
+        horizons.append((group["id"], walls))
+
+
+def rebuild(key, raw, *, field, models, current, overview, slug="erangel", plan=None):
     data = architecture.realize(raw, models, bounds(parse_key(key), field.origin))
     body = architecture.geometry(data, field)
     groups, nodes = body["groups"], body["nodes"]
     context = groups, field
     independent = extras(slug, data["instances"], raw.get("families", []))
-    removed, reports, additions, horizons = _modified(body, context, independent, slug=slug)
-    if not reports:
+    edits = _modified(body, context, independent, slug=slug)
+    removed, reports, additions, horizons = edits
+    if plan:
+        _apply_houses(body, context, edits, plan=plan)
+    if not horizons:
         return {}, {}, []
     far = _far(raw, context, horizons, label="City_" + key, overview=overview)
     if not removed and not additions:
@@ -208,8 +239,8 @@ def rebuild(key, raw, *, field, models, current, overview, slug="erangel"):
     new = _faces(retained, context, decks=decks)
     for name, faces in additions.items():
         new[name] = np.concatenate([new.get(name, EMPTY), *faces])
-    if "rock_0" in new:
-        for _, layers in horizons:
-            if slug == "vikendi" and "deck_0" in layers:
+    if slug == "vikendi" and "rock_0" in new:
+        for (_, layers), note in zip(horizons, reports, strict=True):
+            if note["kind"] == "snow_span":
                 new["rock_0"] = clear_rocks(new["rock_0"], layers["deck_0"])
     return changes(current, _faces(nodes, context, decks=decks), new), far, reports
