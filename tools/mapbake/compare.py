@@ -1,4 +1,4 @@
-"""Build an offline Erangel comparison from original and replacement detail tiles."""
+"""Build an offline map comparison from original and replacement detail tiles."""
 from base64 import b64encode
 from collections import defaultdict
 from dataclasses import dataclass
@@ -30,6 +30,8 @@ class Site:
     pitch: int
     # Horizontal crop radii in world axes, independent of camera rotation.
     reach: tuple[int, int]
+    owner: str | None = None
+    overview: bool = False
 
     def bounds(self):
         x, _, z = self.center
@@ -49,8 +51,9 @@ SITES = (
 )
 
 
-def tile_range(low, high):
-    return range((low - OWNER_MARGIN) // TILE_SIZE, (high + OWNER_MARGIN) // TILE_SIZE + 1)
+def tile_range(low, high, origin):
+    return range((low - origin - OWNER_MARGIN) // TILE_SIZE,
+                 (high - origin + OWNER_MARGIN) // TILE_SIZE + 1)
 
 
 def nearby(path, bounds):
@@ -60,7 +63,8 @@ def nearby(path, bounds):
     except (struct.error, KeyError, ValueError) as exc:
         raise ValueError(f"Cannot read comparison tile {path}: {exc}") from exc
     for name, triangles in mesh.items():
-        role = name.partition("_")[0].lower()
+        prefix = name.partition("_")[0].lower()
+        role = {"city": "wall", "low": "ground"}.get(prefix, prefix)
         if role not in ROLES:
             continue
         # Keep long spans crossing the crop even if all three vertices are outside.
@@ -71,10 +75,10 @@ def nearby(path, bounds):
             yield role, triangles[keep]
 
 
-def water(bounds):
+def water(bounds, sea_level):
     west, north, east, south = bounds
-    nw, ne = (west, SEA_LEVEL, north), (east, SEA_LEVEL, north)
-    sw, se = (west, SEA_LEVEL, south), (east, SEA_LEVEL, south)
+    nw, ne = (west, sea_level, north), (east, sea_level, north)
+    sw, se = (west, sea_level, south), (east, sea_level, south)
     return np.array([[nw, sw, se], [nw, se, ne]], dtype="<f4")
 
 
@@ -85,11 +89,19 @@ def encode(parts):
     return b64encode(xyz.tobytes()).decode("ascii")
 
 
-def layers(source, revised, bounds):
-    before, after = defaultdict(list), defaultdict(list)
+def _files(bounds, origin, site):
+    if site and site.overview:
+        return [Path("overview_terrain.glb")]
     west, north, east, south = bounds
-    for x, z in product(tile_range(west, east), tile_range(north, south)):
-        tile = Path("tiles") / f"{x}_{z}.glb"
+    cells = set(product(tile_range(west, east, origin), tile_range(north, south, origin)))
+    if site and site.owner:
+        cells.add(tuple(map(int, site.owner.split("_"))))
+    return [Path("tiles") / f"{x}_{z}.glb" for x, z in sorted(cells)]
+
+
+def layers(source, revised, bounds, *, sea_level, origin, site=None):
+    before, after = defaultdict(list), defaultdict(list)
+    for tile in _files(bounds, origin, site):
         original, replacement = source / tile, revised / tile
         parts = list(nearby(original, bounds)) if original.is_file() else []
         for role, values in parts:
@@ -100,12 +112,13 @@ def layers(source, revised, bounds):
             after[role].append(values)
     if not before:
         raise ValueError(f"No original geometry within {bounds}")
-    before["water"] = after["water"] = [water(bounds)]
+    if sea_level is not None:
+        before["water"] = after["water"] = [water(bounds, sea_level)]
     return [{role: encode(parts) for role, parts in groups.items()} for groups in (before, after)]
 
 
-def scene(site, source, revised):
-    before, after = layers(source, revised, site.bounds())
+def scene(site, source, revised, *, sea_level, origin):
+    before, after = layers(source, revised, site.bounds(), sea_level=sea_level, origin=origin, site=site)
     x, _, z = site.center
     note = f"E {x} m · S {z} m · Approximate models with a shared camera."
     if before == after:
@@ -114,13 +127,18 @@ def scene(site, source, revised):
             "yaw": site.yaw, "pitch": site.pitch, "before": before, "after": after}
 
 
-def write_comparison(source: Path, revised: Path, output: Path) -> None:
-    """Write a self-contained HTML file without changing either tile directory."""
+def write_comparison(source: Path, revised: Path, output: Path, *, sites=None,
+                     sea_level: float | None = SEA_LEVEL, origin: int = 0) -> None:
+    """Compare ordered world-space sites. The tile origin applies to both axes."""
     template = TEMPLATE.read_text(encoding="utf-8")
     if template.count(ANCHOR) != 1:
         raise ValueError("Expected one comparison data placeholder")
     prefix, suffix = template.split(ANCHOR)
-    views = [scene(site, source, revised) for site in SITES]
+    locations = SITES if sites is None else sites
+    views = [scene(site, source, revised, sea_level=sea_level, origin=origin) for site in locations]
+    if sites is None and views:
+        # The original Boatyard overview has a hand-tuned camera.
+        views[0].update(pan=[-0.025, 0.045], zoom=1.12)
     with output.open("x", encoding="utf-8") as page:
         page.write(prefix)
         for chunk in json.JSONEncoder(separators=(",", ":"), allow_nan=False).iterencode(views):

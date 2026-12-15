@@ -1,0 +1,255 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KYBG · Structure review</title>
+<style>
+* {box-sizing:border-box}
+body {margin:0;background:#edf1f3;color:#183141;font:14px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+main {max-width:1460px;margin:auto;padding:clamp(12px,2vw,32px)}
+header,nav,footer,.bar {display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+header,footer,.bar {justify-content:space-between}
+h1,h2,p {margin:0;overflow-wrap:anywhere}
+h1 {letter-spacing:-.04em;font-size:clamp(23px,2vw,30px)}
+h1 span,a {color:#066f66}
+h2 {font-size:16px}
+p,footer,label,#stats {color:#496171}
+section,nav {min-width:0;padding:16px;border:1px solid #d1dbe0;border-radius:12px;background:white}
+nav {margin:16px 0;align-items:end}
+label {flex:1;min-width:125px;font-size:13px;font-weight:600}
+label:last-of-type {flex:2;min-width:170px}
+button,input,select {font:500 14px system-ui;color:inherit;background:white;border:1px solid #bbcbd3;border-radius:6px;padding:8px;min-height:37px}
+input,select {display:block;width:100%;margin-top:4px;color:#183141}
+button,select {cursor:pointer}
+button:hover:enabled {background:#edf7f6}
+button:disabled {opacity:.45;cursor:default}
+:focus-visible {outline:3px solid #398ae9;outline-offset:-3px}
+#stats {width:100%;overflow-wrap:anywhere}
+.layout {display:grid;grid-template-columns: minmax(0, .9fr) minmax(0,1.1fr);gap:16px;align-items:start}
+canvas {width:100%;aspect-ratio:1;display:block;background:#192c38;border-radius:7px;margin-top:12px;cursor:crosshair}
+.legend {font-size:13px;color:#496171}
+.review {color:#994d00}
+.revised {color:#066f66}
+#details {margin-top:14px;display:grid;gap:5px;overflow-wrap:anywhere}
+#details[hidden] {display:none}
+a {justify-self:start;font-weight:600}
+#rows {margin:12px 0}
+.row {display:grid;grid-template-columns:5ch 1fr 2fr 9ch;gap:10px;text-align:left;align-items:center;
+  width:100%;font-size:13px;overflow-wrap:anywhere;border:0;border-top:1px solid #e2eaef;border-radius:0;padding:11px 8px}
+.row span {min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.row span:last-child {text-align:right}
+.row[aria-current=true],.row[aria-current=true]:hover {background:#dff3ef;box-shadow:inset 3px 0 #086e65}
+div.row {color:#496171;font-weight:600;background:#f3f6f8;border:0}
+#empty {text-align:center;padding:36px 0}
+@media(max-width:800px){
+  .layout {grid-template-columns:1fr}
+  canvas {max-width:480px;margin-inline:auto}
+  section,nav {padding:10px}
+  .row {font-size:12px;gap:5px;padding-inline:5px;grid-template-columns:5ch 1fr 1.5fr 8ch}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1><span>KYBG</span> · Structure review</h1>
+  <p>Review marks candidates for inspection. Revisions are approximate. Neither status establishes ground truth.</p></div>
+  <strong id="total"></strong>
+</header>
+<nav aria-label="Coverage filters">
+  <label>Map<select id="map"></select></label>
+  <label>Category<select id="kind"></select></label>
+  <label>Status<select id="status">
+    <option value="">All statuses</option><option value="review">Review</option><option value="revised">Revised</option>
+  </select></label>
+  <label>Model<input id="search" type="search" placeholder="Search model names"></label>
+  <button id="reset">Clear filters</button>
+  <strong id="stats"></strong>
+</nav>
+<div class="layout">
+  <section>
+    <div class="bar"><h2>World coordinates</h2><span class="legend">↑ North · X east · Z south · metres</span></div>
+    <canvas id="plot" aria-label="Filtered locations. Use the findings list to select a point."></canvas>
+    <div id="details" aria-live="polite" hidden>
+      <h2 id="model"></h2>
+      <strong id="position"></strong>
+      <p id="reason"></p>
+      <a id="comparison" target="_blank" rel="noopener noreferrer" hidden>Open comparison ↗</a>
+    </div>
+  </section>
+  <section>
+    <div class="bar">
+      <h2 id="count" aria-live="polite"></h2>
+      <strong><span class="review" id="review"></span> · <span class="revised" id="revised"></span></strong>
+    </div>
+    <div id="rows"></div>
+    <p id="empty" hidden></p>
+    <footer><button id="prev">Previous</button><span id="page"></span><button id="next">Next</button></footer>
+  </section>
+</div>
+</main>
+<script>
+"use strict";
+// The generator must escape literal less-than signs in the embedded JSON.
+const maps=__COVERAGE__;
+const $ = id => document.getElementById(id);
+const format = number => number.toLocaleString("en-US");
+const pageSize = 12, margin = 26, gridSteps = 8, hitRadius = 12;
+const dot = 4, ringRadius = 8, labelGap = 9;
+const plot = $("plot"), ctx = plot.getContext("2d");
+const colors = {review:"#ffb456", revised:"#49d7bf"};
+let current, shown = [], selected = -1, scale, centerX, centerZ;
+
+function point(item) {
+  return [plot.clientWidth / 2 + (item.x - centerX) * scale,
+          plot.clientHeight / 2 + (item.z - centerZ) * scale];
+}
+function drawGrid() {
+  const [west,north,east,south] = current.extent;
+  centerX = (east + west) / 2;
+  centerZ = (south + north) / 2;
+  scale = Math.min((plot.clientWidth - margin * 2) / (east - west),
+                   (plot.clientHeight - margin * 2) / (south - north));
+  const [left,top] = point({x:west,z:north});
+  const [right,bottom] = point({x:east,z:south});
+  ctx.strokeStyle = "#3c505d";
+  ctx.beginPath();
+  for (let i = 0; i <= gridSteps; i++) {
+    const x = left + (right-left) * i/gridSteps, y = top + (bottom-top) * i/gridSteps;
+    ctx.moveTo(x,top);
+    ctx.lineTo(x,bottom);
+    ctx.moveTo(left,y);
+    ctx.lineTo(right,y);
+  }
+  ctx.stroke();
+  ctx.fillStyle = "#cfdee5";
+  ctx.font = "12px system-ui";
+  ctx.fillText(`X ${format(west)} · Z ${format(north)}`,left,top-labelGap);
+  ctx.textAlign = "right";
+  ctx.textBaseline = "top";
+  ctx.fillText(`X ${format(east)} · Z ${format(south)}`,right,bottom+labelGap);
+}
+function draw() {
+  const ratio = window.devicePixelRatio || 1;
+  plot.width = plot.clientWidth * ratio;
+  plot.height = plot.clientHeight * ratio;
+  ctx.scale(ratio,ratio);
+  if (!current) return;
+  drawGrid();
+  for (const item of shown) {
+    const [x,y] = point(item);
+    ctx.fillStyle = colors[item.status];
+    ctx.fillRect(x-dot/2,y-dot/2,dot,dot);
+  }
+  if (selected < 0) return;
+  const [x,y] = point(shown[selected]);
+  ctx.beginPath();
+  ctx.arc(x,y,ringRadius,0,2*Math.PI);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "white";
+  ctx.stroke();
+}
+plot.onclick = event => {
+  const box = plot.getBoundingClientRect();
+  let best = hitRadius, index = -1;
+  shown.forEach((item,i) => {
+    const [x,y] = point(item);
+    const distance = Math.hypot(event.clientX-box.left-x,event.clientY-box.top-y);
+    if (distance < best) {best = distance; index = i}
+  });
+  if (index >= 0) choose(index);
+};
+function linkOK(path) {
+  return typeof path === "string" && /^(?:[a-zA-Z0-9_-]+\/)*compare\.html(?:#\d+)?$/.test(path);
+}
+function details(item) {
+  const link = $("comparison");
+  link.removeAttribute("href");
+  link.hidden = true;
+  $("details").hidden = !item;
+  if (!item) return;
+  $("model").textContent = item.model;
+  $("position").textContent = `${item.kind} · ${item.status} · Tile ${item.tile} · X ${format(item.x)} m · Z ${format(item.z)} m`;
+  $("reason").textContent = item.reason;
+  if (linkOK(item.comparison)) {
+    link.href = item.comparison;
+    link.hidden = false;
+  }
+}
+function row(values,index) {
+  const line = document.createElement(index == null ? "div" : "button");
+  line.className = "row";
+  for (const value of values) {
+    const cell = document.createElement("span");
+    cell.title = cell.textContent = value;
+    line.append(cell);
+  }
+  if (index != null) {
+    line.setAttribute("aria-current",index === selected);
+    line.lastElementChild.className = shown[index].status;
+    line.onclick = () => choose(index,true);
+  }
+  return line;
+}
+function choose(index,focusRow = false) {
+  selected = index;
+  const start = Math.floor(Math.max(index,0) / pageSize) * pageSize;
+  const end = Math.min(start + pageSize,shown.length);
+  $("rows").replaceChildren(row(["Tile","Category","Model","Status"]));
+  for (let i = start; i < end; i++) {
+    const item = shown[i];
+    const line = row([item.tile,item.kind,item.model,item.status],i);
+    $("rows").append(line);
+    if (focusRow && i === selected) line.focus({preventScroll:true});
+  }
+  $("prev").disabled = !start;
+  $("next").disabled = end === shown.length;
+  $("page").textContent = end ? `${format(start+1)}–${format(end)} of ${format(shown.length)}` : "";
+  details(shown[index]);
+  draw();
+}
+function filter() {
+  const query = $("search").value.trim().toLowerCase();
+  const kind = $("kind").value, status = $("status").value;
+  const items = current?.findings ?? [];
+  shown = items.filter(item => (!kind || kind === item.kind) && (!status || status === item.status)
+    && item.model.toLowerCase().includes(query));
+  const revised = shown.filter(item => item.status === "revised").length;
+  $("count").textContent = `Findings · ${format(shown.length)} of ${format(items.length)}`;
+  $("review").textContent = `● ${format(shown.length-revised)} review`;
+  $("revised").textContent = `● ${format(revised)} revised`;
+  $("empty").hidden = !!shown.length;
+  $("empty").textContent = items.length ? "No matches. Try clearing the filters." : "No findings recorded.";
+  choose(shown.length ? 0 : -1);
+}
+function reset() {
+  $("kind").value = $("status").value = $("search").value = "";
+  filter();
+}
+function switchMap() {
+  current = maps[Number($("map").value)];
+  const kinds = new Map();
+  for (const {kind} of current?.findings ?? []) kinds.set(kind,(kinds.get(kind) || 0)+1);
+  $("kind").replaceChildren(new Option("All categories",""));
+  for (const kind of [...kinds.keys()].sort()) $("kind").append(new Option(`${kind} (${format(kinds.get(kind))})`,kind));
+  $("stats").textContent = current ? [
+    `${format(current.tiles)} tiles`, `${format(current.changed_tiles)} changed tiles`,
+    `${format(current.families)} families`, `${format(current.instances)} instances`,
+    `${format(current.checked)} roof checks`
+  ].join("   ·   ") : "No maps available.";
+  reset();
+}
+const total = maps.reduce((sum,map) => sum + map.findings.length,0);
+$("total").textContent = `${maps.length} maps · ${format(total)} findings`;
+maps.forEach((map,i) => $("map").append(new Option(`${map.slug} (${format(map.findings.length)})`,String(i))));
+$("map").onchange = switchMap;
+$("kind").onchange = $("status").onchange = $("search").oninput = filter;
+$("reset").onclick = reset;
+$("prev").onclick = () => choose((Math.floor(selected/pageSize)-1)*pageSize);
+$("next").onclick = () => choose((Math.floor(selected/pageSize)+1)*pageSize);
+window.addEventListener("resize",draw);
+switchMap();
+</script>
+</body>
+</html>

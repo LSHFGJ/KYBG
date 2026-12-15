@@ -1,0 +1,117 @@
+"""Miramar bridge frames reconstructed from the source placements and DSM."""
+from collections import defaultdict
+
+import numpy as np
+
+from forms import Mesh
+
+SPAN_LENGTH = {"Desert_Bridge_01": 67.50, "Desert_Bridge_02": 67.50,
+               "Desert_Bridge_03": 33.75}
+SPLICE = "Desert_Bridge_Splice"
+SUPPORT = "Desert_Bridge_Support"
+ROAD = 2.10  # Ramp DSM: placement height + approximately 2.1 m.
+ROAD_BOTTOM = 1.35
+WIDTH = 26.22
+FRAME_TOP = 17.90
+PANEL = 16.875
+APPROACH_OVERLAP = .5
+FOOTING = .5
+# World road elevations inferred independently at each bridge's approach.
+SITES = ((1340, 1400, 5900, 6320, 29.95),
+         (3610, 3670, 6800, 7120, 3.36),
+         (2530, 2590, 6990, 7150, -8.84))
+
+
+def _valid_transform(part):
+    try:
+        t = np.asarray(part["transform"], dtype=float)
+        if t.shape != (6,) or not np.isfinite(t).all():
+            return False
+        matrix = t[:4].reshape(2, 2)
+        return bool(np.allclose(matrix @ matrix.T, np.eye(2), atol=.015)
+                    and abs(abs(np.linalg.det(matrix)) - 1) < .015)
+    except (KeyError, TypeError, ValueError):
+        return False
+
+
+def matches(slug, parts):
+    """Only replace complete bridge-only families with unscaled placements."""
+    if slug != "miramar" or not parts:
+        return False
+    names = [p.get("name") for p in parts]
+    return (any(n in SPAN_LENGTH for n in names)
+            and all(n in SPAN_LENGTH or n == SPLICE for n in names)
+            and all(_valid_transform(p) for p in parts))
+
+
+def belongs(name):
+    """The caller must restrict independent instances to Miramar."""
+    return name == SUPPORT
+
+
+def _frame(part, mesh):
+    length = SPAN_LENGTH[part["name"]]
+    mesh.box((0, ROAD_BOTTOM, -APPROACH_OVERLAP),
+             (WIDTH, ROAD, length + APPROACH_OVERLAP), role="deck")
+    steps = round(length / PANEL)
+    for x in (.55, WIDTH - .55):
+        mesh.beam((x, ROAD, 0), (x, ROAD, length), .35)
+        mesh.beam((x, FRAME_TOP, 0), (x, FRAME_TOP, length), .45)
+        for i in range(steps + 1):
+            z = length * i / steps
+            mesh.beam((x, ROAD, z), (x, FRAME_TOP, z), .4)
+            if i < steps:
+                end = length * (i + 1) / steps
+                mesh.beam((x, ROAD, z), (x, FRAME_TOP, end), .25)
+                mesh.beam((x, FRAME_TOP, z), (x, ROAD, end), .25)
+    for i in range(steps + 1):
+        z = length * i / steps
+        mesh.beam((.55, FRAME_TOP, z), (WIDTH - .55, FRAME_TOP, z), .4)
+
+
+def _splice(mesh):
+    # The source outline contains two separated side fittings, not a cross-wall.
+    for x in (.5, 25.7):
+        mesh.box((x - .35, 15.59, -1.0), (x + .35, 17.55, 1.0))
+
+
+def _support(part, mesh, field):
+    east, south = part["transform"][4:]
+    heights = [top for x0, x1, z0, z1, top in SITES
+               if x0 <= east <= x1 and z0 <= south <= z1]
+    if len(heights) != 1:
+        raise ValueError("support outside reviewed Miramar bridges")
+    top = heights[0] - part["origin_height_m"] - .2
+    if top <= 2:
+        raise ValueError("support base is above the bridge")
+    # Two piers and a cap preserve the opening visible in the plan projection.
+    for x in (-18.8, -3.3):
+        base = 0.
+        if field is not None:
+            corners = mesh.world([(x+dx, 0, z) for dx in (-1.5, 1.5) for z in (1.5, 6.4)])
+            ground = min(field.sample(e, s) for e, _, s in corners)
+            base = min(base, ground - mesh.origin[1] - FOOTING)
+        mesh.box((x - 1.5, base, 1.5), (x + 1.5, top - 1, 6.4))
+    mesh.box((-20, top - 1, .5), (0, top, 7.4))
+
+
+def build(parts, *, field=None):
+    layers = defaultdict(list)
+    for part in parts:
+        name = part["name"]
+        if not _valid_transform(part):
+            raise ValueError("invalid bridge transform")
+        mesh = Mesh(part)
+        if name in SPAN_LENGTH:
+            _frame(part, mesh)
+        elif name == SPLICE:
+            _splice(mesh)
+        elif name == SUPPORT:
+            _support(part, mesh, field)
+        else:
+            raise ValueError("unknown bridge component")
+        for key in mesh.layers:
+            layers[key].append(mesh.faces(key))
+    if not layers:
+        raise ValueError("empty bridge group")
+    return {key: np.concatenate(values).astype("<f4") for key, values in layers.items()}

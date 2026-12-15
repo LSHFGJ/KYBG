@@ -11,7 +11,7 @@ struct Road {
     name: &'static str,
     start: [f32; 2],
     end: [f32; 2],
-    height: f32,
+    height: [f32; 2],
 }
 
 // Interior approach points in world metres. The damaged western span is
@@ -21,70 +21,70 @@ const ROADS: [Road; 10] = [
         name: "Georgopol",
         start: [1625.5, 2260.],
         end: [1531., 2709.],
-        height: 10.1,
+        height: [10.1; 2],
     },
     Road {
         name: "West river",
         start: [2348., 2600.],
         end: [2310., 2657.],
-        height: 9.75,
+        height: [9.75; 2],
     },
     Road {
         name: "East river",
         start: [2759., 2649.],
         end: [2717., 2701.],
-        height: 11.3,
+        height: [11.3; 2],
     },
     Road {
         name: "Ruins",
         start: [3186., 2794.],
         end: [3247., 2833.],
-        height: 7.,
+        height: [7.; 2],
     },
     Road {
         name: "Boatyard",
         start: [3430., 2947.],
         end: [3484., 2989.],
-        height: 4.95,
+        height: [4.95; 2],
     },
     Road {
         name: "West island",
         start: [3366., 5485.],
         end: [3712., 5897.],
-        height: 14.25,
+        height: [14.25; 2],
     },
     Road {
         name: "Rozhok",
         start: [4065., 2627.],
         end: [4087., 2702.],
-        height: 9.,
+        height: [9.; 2],
     },
     Road {
         name: "School river",
         start: [4453., 2697.],
         end: [4460., 2779.],
-        height: 10.1,
+        height: [10.1; 2],
     },
     Road {
         name: "North river",
         start: [4648., 2382.],
         end: [4713., 2399.],
-        height: 11.8,
+        height: [11.8; 2],
     },
     Road {
         name: "East island",
         start: [5518., 5329.],
         end: [5518., 5791.],
-        height: 13.45,
+        height: [13.45; 2],
     },
 ];
 
 fn detail(world: &mut World, from: Point, to: Point) -> Option<Hit> {
-    let request = WorldRay {
-        from,
-        to,
-        query: Query::default(),
-    };
+    cast(world, (from, to), Query::default())
+}
+
+fn cast(world: &mut World, (from, to): (Point, Point), query: Query) -> Option<Hit> {
+    let request = WorldRay { from, to, query };
     let mut loaded = BTreeSet::new();
     loop {
         match world.query_ray_world(request) {
@@ -114,10 +114,24 @@ fn check(world: &mut World, far: &Bvh, road: &Road) -> usize {
     let mut misses = [0; 2];
     for i in 0..=count {
         let t = i as f32 / count as f32;
-        let p = |offset: f32| [x + t * dx, road.height + offset - LIFT, z + t * dz];
+        let height = road.height[0] + (road.height[1] - road.height[0]) * t;
+        let p = |offset: f32| [x + t * dx, height + offset - LIFT, z + t * dz];
         let (from, to) = (p(2.), p(-2.));
-        let deck = detail(world, from, to)
+        // A placed vehicle can cover a complete deck. Test its surface
+        // separately on the two Miramar centres with parked trucks.
+        let query = if road.name == "Miramar truck" {
+            Query {
+                roles: 1 << DECK,
+                floor: None,
+            }
+        } else {
+            Query::default()
+        };
+        let deck = cast(world, (from, to), query)
             .is_some_and(|hit| hit.role == DECK && (hit.metres - 2.).abs() < TOLERANCE);
+        if !deck && misses[0] < 2 {
+            eprintln!("deck failure {from:?} {:?}", detail(world, from, to));
+        }
         misses[0] += usize::from(!deck);
         misses[1] += usize::from(!overview(far, from, to));
     }
@@ -142,6 +156,67 @@ fn road_spans_connect_in_both_views() {
         let mut world = World::open(Source::new(root, "erangel", variant), BUDGET).unwrap();
         for road in &ROADS {
             failed += check(&mut world, &far, road);
+        }
+    }
+    assert_eq!(0, failed);
+}
+
+// Interior lane endpoints exclude the sloped approaches and damaged sides.
+// Measured in the same world-metre frame as the Erangel paths.
+fn other_spans(slug: &str) -> Vec<Road> {
+    let lane = |start, end, height| Road {
+        name: "crossing",
+        start,
+        end,
+        height,
+    };
+    match slug {
+        "sanhok" => vec![
+            lane([1738.47, 1275.41], [1538.50, 1257.93], [10.30; 2]),
+            lane([1049.70, 2472.83], [915.61, 2240.69], [9.60; 2]),
+            lane([1777.50, 1847.09], [1588.69, 1778.90], [7.15; 2]),
+            lane([1662.05, 2550.94], [1771.06, 2474.56], [9.35; 2]),
+            lane([2453.25, 3187.78], [2339.78, 3257.35], [8.76; 2]),
+        ],
+        "miramar" => vec![
+            Road {
+                name: "Miramar truck",
+                ..lane([1378.20, 6393.39], [1350.06, 5890.36], [29.95; 2])
+            },
+            lane([2558.70, 6980.40], [2556.58, 7180.06], [-8.84; 2]),
+            Road {
+                name: "Miramar truck",
+                ..lane([3637.12, 6796.16], [3653.10, 7130.85], [3.36; 2])
+            },
+        ],
+        "rondo" => vec![lane([3083.30, 7296.63], [2936.83, 7374.77], [24.71; 2])],
+        "taego" => vec![lane([5846.87, 1738.52], [5358.08, 1738.52], [16.19; 2])],
+        "vikendi" => vec![
+            lane([1864.16, 3500.96], [1897.20, 3509.82], [51.59, 51.49]),
+            lane([2162.02, 6301.44], [2132.26, 6318.34], [47.84, 47.66]),
+            lane([2200.90, 6372.80], [2206.56, 6406.54], [48.63, 47.05]),
+            lane([5728.44, 7027.99], [5716.88, 7060.21], [40.67, 39.79]),
+            lane([5963.47, 6722.01], [5996.03, 6711.51], [37.23, 38.12]),
+        ],
+        _ => panic!("unexpected map {slug}"),
+    }
+}
+
+#[test]
+#[ignore = "requires a local ten-map preview from tools/mapbake"]
+fn atlas_crossings_connect_in_both_views() {
+    let root = env::var_os("KYBG_MAP3D_DIR").expect("set KYBG_MAP3D_DIR to the preview pack");
+    let root = Path::new(&root);
+    let mut failed = 0;
+    for slug in ["sanhok", "miramar", "rondo", "taego", "vikendi"] {
+        for variant in ["exact_zstd", "zstd"] {
+            let bytes = fs::read(root.join(variant).join(slug).join("overview.ktile")).unwrap();
+            let far = Bvh::new(Tile::decode(&bytes).unwrap());
+            let mut world = World::open(Source::new(root, slug, variant), BUDGET).unwrap();
+            for road in other_spans(slug) {
+                print!("{slug} {variant} {:?} ", road.start);
+                failed += check(&mut world, &far, &road);
+            }
         }
     }
     assert_eq!(0, failed);

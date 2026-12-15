@@ -6,8 +6,8 @@ import re
 from tiled_pipeline import checkpoints, packed_map
 from tiled_pipeline.model_blocks import read_slice
 
-from bridges import STAIRS
 from rebuild import classify
+from rules import SUPPORT, extras
 
 
 def tile_name(key):
@@ -30,10 +30,10 @@ def _suspicions(names, has_deck):
     return checks
 
 
-def review(parts, *, has_deck):
+def review(parts, *, has_deck, slug="erangel", extra=False):
     """Flag source conflicts for review. Only known groups get a rebuild proposal."""
     checks = _suspicions({p["name"].lower() for p in parts}, has_deck)
-    kind = classify(parts)
+    kind = SUPPORT.get(slug, "walkway") if extra else classify(parts, slug=slug)
     if not checks and not kind:
         return None
     xs, zs = zip(*(p["transform"][4:] for p in parts))
@@ -41,14 +41,15 @@ def review(parts, *, has_deck):
                 pivots_m=[min(xs), min(zs), max(xs), max(zs)])
 
 
-def _families(raw, models):
-    instances = {uid: dict(name=models[row[0]]["name"], transform=row[1:7])
+def families(raw, models, slug):
+    instances = {uid: dict(name=models[row[0]]["name"], transform=row[1:7], key=uid,
+                           model=row[0], height=row[7])
                  for uid, row in raw.get("instances", [])}
     for family in raw.get("families", []):
-        yield [instances[uid] for uid in family]
-    stairs = [part for part in instances.values() if part["name"] in STAIRS]
-    if stairs:
-        yield stairs
+        yield [instances[uid] for uid in family], False
+    independent = extras(slug, instances.values(), raw.get("families", []))
+    if independent:
+        yield independent, True
 
 
 class Snapshot:
@@ -58,6 +59,7 @@ class Snapshot:
         if data is None:
             raise ValueError("incomplete or inconsistent bake checkpoint")
         manifest = json.loads((source / "manifest.json").read_bytes())
+        self.manifest = manifest
         self.slug = manifest["slug"]
         self.source = source
         self.tiles = {tile_name(t["id"]): t for t in manifest["tiles"]}
@@ -82,8 +84,8 @@ class Snapshot:
         results = []
         for key, raw in sorted(self.jobs.items()):
             deck = bool(self.tiles[key]["node_counts"].get("deck"))
-            for family in _families(raw, self.models):
-                note = review(family, has_deck=deck)
+            for family, extra in families(raw, self.models, self.slug):
+                note = review(family, has_deck=deck, slug=self.slug, extra=extra)
                 if note:
-                    results.append(dict(tile=key, **note))
+                    results.append(dict(tile=key, uid=min(p["key"] for p in family), **note))
         return results

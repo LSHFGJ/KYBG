@@ -51,16 +51,18 @@ def _row(meta):
     return {k: meta[k] for k in ("name", "slug", "origin", "bounds", "source_sha256")}
 
 
-def _pack_tile(revised, root, key):
+def _pack_tile(revised, root, key, *, slug=SLUG, variants=VARIANTS):
     source = (revised / "tiles" / (key + ".glb")).read_bytes()
     raw, info, _, residuals = pack_tiles.bake(source)
-    name = SLUG + "/" + key + ".ktile"
-    for variant, payload in zip(VARIANTS, (raw + residuals, raw), strict=True):
-        tile = framing.packet(payload, framing.ZSTD)
+    name = slug + "/" + key + ".ktile"
+    for variant in variants:
+        payload = raw + residuals if variant.startswith("exact") else raw
+        codec = framing.ZSTD if variant.endswith("zstd") else framing.ZLIB
+        tile = framing.packet(payload, codec)
         if framing.unpack(tile) != payload:
             raise ValueError(f"invalid roundtrip for {key}")
         (root / variant / name).write_bytes(tile)
-    return dict(slug=SLUG, name=name, source_sha256=sha256(source).hexdigest(),
+    return dict(slug=slug, name=name, source_sha256=sha256(source).hexdigest(),
                 origin=info["origin"], bounds=info["bounds"])
 
 

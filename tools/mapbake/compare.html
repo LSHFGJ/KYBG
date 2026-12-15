@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Erangel · Map comparison</title>
+<title>KYBG · Map comparison</title>
 <style>
 * {box-sizing:border-box}
 body {margin:0;background:#edf1f3;color:#183141;font:14px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
@@ -57,7 +57,7 @@ p {margin:0 4px;overflow-wrap:anywhere;color:#425967}
 </head>
 <body><main>
 <header>
-  <h1><span>Erangel</span> map comparison</h1>
+  <h1><span>KYBG</span> map comparison</h1>
   <div class="group" id="places">
     <button id="prev" aria-label="Previous location">←</button>
     <select id="place" aria-label="Location"></select>
@@ -221,12 +221,12 @@ function mark(view) {
 function preset(view) {
   yaw=scene.yaw;
   pitch=view==="angle" ? scene.pitch ?? views.angle : views[view];
-  pan=scene===scenes[0] && view==="angle" ? [-.025,.045] : [0,0];
+  pan=view==="angle" && scene.pan ? [...scene.pan] : [0,0];
   mark(view);
   draw();
 }
 function reset() {
-  zoom=scene===scenes[0] ? 1.12 : 1;
+  zoom=scene.zoom ?? 1;
   preset("angle");
 }
 function load(index) {
@@ -288,7 +288,8 @@ function start() {
   };
   canvas.onpointermove=move;
   canvas.onlostpointercapture=()=>{ drag=null; };
-  resize(); load(0);
+  const initial = /^#\d+$/.test(location.hash) ? Number(location.hash.slice(1)) : 0;
+  resize(); load(initial < scenes.length ? initial : 0);
   new ResizeObserver(resize).observe(canvas);
 }
 try { start(); } catch (error) { $("error").textContent=error.message; }

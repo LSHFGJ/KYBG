@@ -10,6 +10,8 @@ from bridges import BROKEN, COMPANIONS, DAMAGED_DECK, STAIRS, WALKWAY, WHARF, br
 from buildings import HALLS, rebuild_hall
 from cranes import NAMES, crane
 from forms import Mesh
+from snow_spans import clear_rocks
+from rules import SUPPORT, extras, replacement, special
 
 BOAT = "SM_DO_FishingBoat_01"
 DIKE = "SM_Baltic_Wharf_Dike_"
@@ -47,7 +49,10 @@ def _port(names):
     return "crane" if names & NAMES.keys() else None
 
 
-def classify(parts):
+def classify(parts, *, slug="erangel"):
+    kind = special(slug, parts)
+    if kind or slug != "erangel":
+        return kind
     near = any(np.linalg.norm(np.subtract(p["transform"][4:], PORT)) < PORT_RADIUS for p in parts)
     return identify({p["name"] for p in parts}, near_port=near)
 
@@ -95,9 +100,13 @@ def summarize(layers):
                 top_m=round(max((float(v[:, :, 1].max()) for v in layers.values() if len(v)), default=0), 2))
 
 
-def _faces(nodes, context):
+def _faces(nodes, context, *, decks=()):
     groups, field = context
     batches, _ = architecture.batches({"groups": groups, "nodes": nodes}, field)
+    if decks:
+        spline = massing.deck_mesh({"decks": decks}, field)
+        if spline.indices:
+            batches[("deck", 0)].append(np.asarray(spline.positions, dtype="<f4")[spline.indices])
     layers = {}
     for (role, level), faces in batches.items():
         mesh = indexed(faces)
@@ -128,47 +137,79 @@ def changes(current, original, revised):
     return result
 
 
-def _modified(body, context, stairs):
-    removed, reports, additions = set(), [], defaultdict(list)
-    for group in body["groups"]:
+def _report(kind, parts, old, *, fresh):
+    vertices = np.concatenate(list(fresh.values())).reshape(-1, 3)
+    if not np.isfinite(vertices).all():
+        raise ValueError(f"non-finite replacement: {kind}")
+    low, high = vertices.min(axis=0), vertices.max(axis=0)
+    point = (low + high) / 2
+    return dict(kind=kind, uid=min(p["key"] for p in parts),
+                center_m=[round(float(point[i]), 1) for i in (0, 2)],
+                bounds_m=np.round(np.r_[low, high].astype(float), 2).tolist(),
+                models=sorted({p["name"] for p in parts}),
+                before=summarize(old), after=summarize(fresh))
+
+
+def _modified(body, context, independent, *, slug):
+    removed, reports, additions, horizons = set(), [], defaultdict(list), []
+    groups, field = context
+    for group in groups:
         parts = group["parts"]
-        kind = classify(parts)
+        kind = classify(parts, slug=slug)
         if kind is None:
             continue
-        fresh = construct(parts)
-        old = _faces([n for n in body["nodes"] if n["group"] == group["id"]], context)
-        point = group["plan"].centroid
-        reports.append(dict(kind=kind, center_m=[round(point.x, 1), round(point.y, 1)],
-                            models=sorted({p["name"] for p in parts}),
-                            before=summarize(old), after=summarize(fresh)))
-        removed.add(group["id"])
+        nodes = [n for n in body["nodes"] if n["group"] == group["id"]]
+        old = _faces(nodes, ([group], field))
+        fresh = replacement(kind, parts, old, field=field, fallback=construct)
+        if not fresh:
+            continue
+        if kind != "overview_roof":
+            if not changes(old, old, fresh):
+                continue
+            removed.add(group["id"])
+            for name, faces in fresh.items():
+                additions[name].append(faces)
+        horizons.append((group["id"], fresh))
+        reports.append(_report(kind, parts, old, fresh=fresh))
+    if independent:
+        kind = SUPPORT.get(slug, "walkway")
+        fresh = replacement(kind, independent, {}, field=field, fallback=construct)
         for name, faces in fresh.items():
             additions[name].append(faces)
-    if stairs:
-        fresh = construct(stairs)
-        for name, faces in fresh.items():
-            additions[name].append(faces)
-        reports.append(dict(kind="walkway", models=sorted({p["name"] for p in stairs}),
-                            before=summarize({}), after=summarize(fresh)))
-    return removed, reports, additions
+        horizons.append((None, fresh))
+        reports.append(_report(kind, independent, {}, fresh=fresh))
+    return removed, reports, additions, horizons
 
 
-def rebuild(key, raw, *, field, models, current, overview):
+def _far(raw, context, horizons, *, label, overview):
+    groups, field = context
+    hidden = {uid for uid, _ in horizons}
+    keep = [g for g in groups if g["id"] not in hidden]
+    city = [_city(raw, keep, field)]
+    for _, layers in horizons:
+        city.extend(layers.values())
+    return changes(overview, {label: _city(raw, groups, field)}, {label: np.concatenate(city)})
+
+
+def rebuild(key, raw, *, field, models, current, overview, slug="erangel"):
     data = architecture.realize(raw, models, bounds(parse_key(key), field.origin))
     body = architecture.geometry(data, field)
     groups, nodes = body["groups"], body["nodes"]
     context = groups, field
-    stairs = [p for p in data["instances"] if p["name"] in STAIRS]
-    removed, reports, additions = _modified(body, context, stairs)
+    independent = extras(slug, data["instances"], raw.get("families", []))
+    removed, reports, additions, horizons = _modified(body, context, independent, slug=slug)
     if not reports:
-        raise ValueError(f"no matching group in {key}")
-    keep = [g for g in groups if g["id"] not in removed]
+        return {}, {}, []
+    far = _far(raw, context, horizons, label="City_" + key, overview=overview)
+    if not removed and not additions:
+        return {}, far, reports
     retained = [n for n in nodes if n["group"] not in removed]
-    new = _faces(retained, context)
-    city = [_city(raw, keep, field)]
+    decks = raw.get("decks", [])
+    new = _faces(retained, context, decks=decks)
     for name, faces in additions.items():
         new[name] = np.concatenate([new.get(name, EMPTY), *faces])
-        city.extend(faces)
-    label = "City_" + key
-    far = changes(overview, {label: _city(raw, groups, field)}, {label: np.concatenate(city)})
-    return changes(current, _faces(nodes, context), new), far, reports
+    if "rock_0" in new:
+        for _, layers in horizons:
+            if slug == "vikendi" and "deck_0" in layers:
+                new["rock_0"] = clear_rocks(new["rock_0"], layers["deck_0"])
+    return changes(current, _faces(nodes, context, decks=decks), new), far, reports
