@@ -4,11 +4,12 @@ from functools import partial
 import json
 import math
 import multiprocessing
+import re
 from pathlib import Path
 
 from bake import write_json
 from compare import Site, write_comparison
-from survey import inspect_tiles
+from survey import ABOVE, inspect_tiles
 
 PAGE_SIZE = 8
 ANCHOR = "__COVERAGE__"
@@ -96,6 +97,56 @@ def _unresolved(manifest, proposals, revised):
                    reason="Missing model reference in the original source inventory.")
 
 
+# The source's "building" label includes equipment and individual floor modules.
+# Keep their probe readings available without treating them as whole buildings.
+COMPONENT = re.compile(
+    r"(?:^|_)(?:(?:gantry)?crane(?:big)?|ramp|ditch|levee|stair(?:case|s)?|balcony|"
+    r"billboard|trailer|breakwater|paperlamp|farmirrigator|swampbus|cablecar_support)"
+    r"[0-9]*(?:_|$)", re.I)
+STOREY = re.compile(r"(.+)_([0-9]+)F(_.*)?$", re.I)
+
+
+def _lower_storeys(job, models):
+    rows = dict(job.get("instances", []))
+    for group in job.get("families", []):
+        levels = []
+        for uid in group:
+            row = rows[uid]
+            model = models[row[0]]
+            match = STOREY.fullmatch(model["name"])
+            if match:
+                levels.append((uid, match[1], int(match[2]), row, row[7] + model["bbox"][5]))
+        for uid, name, floor, row, top in levels:
+            if any(other == name and level > floor and peak > top + 2
+                   and math.dist(row[5:7], upper[5:7]) < .1
+                   and math.dist(row[1:5], upper[1:5]) < .05
+                   for _, other, level, upper, peak in levels):
+                yield uid
+
+
+def _context_note(snapshot, lower, lead):
+    tile, name = lead["tile"], lead["model"]
+    if COMPONENT.search(name):
+        return "The component projection alone cannot establish a building roof height."
+    if not STOREY.fullmatch(name) or not lead["reason"].startswith(ABOVE):
+        return None
+    if tile not in lower:
+        lower[tile] = set(_lower_storeys(snapshot.jobs[tile], snapshot.models))
+    if lead["uid"] in lower[tile]:
+        return "An aligned upper storey shares this footprint."
+    return None
+
+
+def roof_findings(snapshot, leads):
+    lower = {}
+    for lead in leads:
+        note = _context_note(snapshot, lower, lead)
+        if note:
+            yield dict(lead, kind="component sample", status="context", reason=note+" "+lead["reason"])
+        else:
+            yield lead
+
+
 def review_map(snapshot, folder, changes, *, workers, survey=None):
     manifest = snapshot.manifest
     rows, pages = _rows(snapshot.slug, changes)
@@ -106,7 +157,7 @@ def review_map(snapshot, folder, changes, *, workers, survey=None):
         count, leads = inspect_tiles(snapshot, folder / "models")
         survey = dict(checked=count, leads=leads)
         write_json(folder / "samples.json", survey)
-    rows.extend(survey["leads"])
+    rows.extend(roof_findings(snapshot, survey["leads"]))
     job = partial(_page, source=snapshot.source, folder=folder,
                   manifest={k: manifest.get(k) for k in ("sea_level_m", "extent_m")})
     with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("fork")) as pool:

@@ -31,9 +31,12 @@ canvas {width:100%;aspect-ratio:1;display:block;background:#192c38;border-radius
 .legend {font-size:13px;color:#496171}
 .review {color:#994d00}
 .revised {color:#066f66}
+.context {color:#536d83}
+.counts span {white-space:nowrap}
 #details {margin-top:14px;display:grid;gap:5px;overflow-wrap:anywhere}
 #details[hidden] {display:none}
-a {justify-self:start;font-weight:600}
+#comparison {padding:7px 12px;border-radius:6px;background:#086e65;color:white;text-decoration:none;font-weight:600}
+#comparison:hover {background:#075951}
 #rows {margin:12px 0}
 .row {display:grid;grid-template-columns:5ch 1fr 2fr 9ch;gap:10px;text-align:left;align-items:center;
   width:100%;font-size:13px;overflow-wrap:anywhere;border:0;border-top:1px solid #e2eaef;border-radius:0;padding:11px 8px}
@@ -54,7 +57,8 @@ div.row {color:#496171;font-weight:600;background:#f3f6f8;border:0}
 <main>
 <header>
   <div><h1><span>KYBG</span> · Structure review</h1>
-  <p>Review marks candidates for inspection. Revisions are approximate. Neither status establishes ground truth.</p></div>
+  <p>Review marks candidates for inspection. Revisions are approximate. These findings do not establish ground truth.</p>
+  <p>Context keeps probes over equipment and lower storeys separate from the building review.</p></div>
   <strong id="total"></strong>
 </header>
 <nav aria-label="Coverage filters">
@@ -62,6 +66,7 @@ div.row {color:#496171;font-weight:600;background:#f3f6f8;border:0}
   <label>Category<select id="kind"></select></label>
   <label>Status<select id="status">
     <option value="">All statuses</option><option value="review">Review</option><option value="revised">Revised</option>
+    <option value="context">Context</option>
   </select></label>
   <label>Model<input id="search" type="search" placeholder="Search model names"></label>
   <button id="reset">Clear filters</button>
@@ -69,19 +74,22 @@ div.row {color:#496171;font-weight:600;background:#f3f6f8;border:0}
 </nav>
 <div class="layout">
   <section>
-    <div class="bar"><h2>World coordinates</h2><span class="legend">↑ North · X east · Z south · metres</span></div>
+    <div class="bar">
+      <h2>World coordinates</h2>
+      <a id="comparison" target="_blank" rel="noopener noreferrer" hidden>Open comparison ↗</a>
+    </div>
+    <span class="legend">↑ North · X east · Z south · metres</span>
     <canvas id="plot" aria-label="Filtered locations. Use the findings list to select a point."></canvas>
     <div id="details" aria-live="polite" hidden>
       <h2 id="model"></h2>
       <strong id="position"></strong>
       <p id="reason"></p>
-      <a id="comparison" target="_blank" rel="noopener noreferrer" hidden>Open comparison ↗</a>
     </div>
   </section>
   <section>
     <div class="bar">
       <h2 id="count" aria-live="polite"></h2>
-      <strong><span class="review" id="review"></span> · <span class="revised" id="revised"></span></strong>
+      <strong class="counts"><span class="review" id="review"></span> · <span class="revised" id="revised"></span> · <span class="context" id="context"></span></strong>
     </div>
     <div id="rows"></div>
     <p id="empty" hidden></p>
@@ -98,7 +106,7 @@ const format = number => number.toLocaleString("en-US");
 const pageSize = 12, margin = 26, gridSteps = 8, hitRadius = 12;
 const dot = 4, ringRadius = 8, labelGap = 9;
 const plot = $("plot"), ctx = plot.getContext("2d");
-const colors = {review:"#ffb456", revised:"#49d7bf"};
+const colors = {review:"#ffb456", revised:"#49d7bf", context:"#96afc4"};
 let current, shown = [], selected = -1, scale, centerX, centerZ;
 
 function point(item) {
@@ -215,10 +223,10 @@ function filter() {
   const items = current?.findings ?? [];
   shown = items.filter(item => (!kind || kind === item.kind) && (!status || status === item.status)
     && item.model.toLowerCase().includes(query));
-  const revised = shown.filter(item => item.status === "revised").length;
+  const counts = {review:0, revised:0, context:0};
+  for (const item of shown) counts[item.status]++;
   $("count").textContent = `Findings · ${format(shown.length)} of ${format(items.length)}`;
-  $("review").textContent = `● ${format(shown.length-revised)} review`;
-  $("revised").textContent = `● ${format(revised)} revised`;
+  for (const key of Object.keys(colors)) $(key).textContent = `● ${format(counts[key])} ${key}`;
   $("empty").hidden = !!shown.length;
   $("empty").textContent = items.length ? "No matches. Try clearing the filters." : "No findings recorded.";
   choose(shown.length ? 0 : -1);

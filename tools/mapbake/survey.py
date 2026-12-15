@@ -9,6 +9,7 @@ PROBES = np.array([[.5, .5], [.28, .28], [.72, .28], [.28, .72], [.72, .72]])
 MIN_FOOTPRINT = 45
 MIN_RISE = 3
 CONFLICT = 4
+ABOVE = "Roof samples above source peak"
 SURFACE_BAND = .25
 EPS = 1e-6
 
@@ -51,7 +52,7 @@ def check_roof(values, peak):
         return "No roof hit at five interior samples in the owner tile."
     high = values[np.isfinite(values)] - peak
     if np.count_nonzero(high >= CONFLICT) > len(values)/2:
-        return f"Roof samples above source peak by a median {np.median(high):.1f} m."
+        return f"{ABOVE} by a median {np.median(high):.1f} m."
     if np.count_nonzero(high <= -CONFLICT) > len(values)/2:
         return f"Roof samples below source peak by a median {-np.median(high):.1f} m."
     return None
