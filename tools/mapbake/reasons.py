@@ -1,5 +1,6 @@
 """Short explanations attached to verified revisions in the review index."""
 REASONS = {
+    "chapel": "Separated the spire from the pitched nave roof and limited two upper plates to the stair end.",
     "coastal_roof": "Trimmed unsupported extensions above the pier using roof outlines and local heights.",
     "lumber_floor": "Confined machine-height platforms to the sawmill equipment.",
     "city_row": "Recovered the low roof beside the taller houses in this row.",
@@ -34,7 +35,7 @@ REASONS = {
     "lower_road": "Moved a road from the viaduct to the shared elevation of both adjoining ends.",
     "board": "Restored a thin deck placement with no matching surface at the sampled points.",
     "floor": "Recovered the placed warehouse floor under the existing shell.",
-    "overview_roof": "Reused the pitched detail mesh in the distant view.",
+    "overview_roof": "Reused the existing roof or dome geometry in the distant view.",
     "shared_slab": "Clipped the neighbouring warehouse floor and checked its projected upper roof.",
     "market_roof": "Added a flat approximation over the confirmed roof area, keeping uncertain openings clear.",
     "coal_roof": "Completed the mine roof within its projected sheets, retaining the existing openings.",

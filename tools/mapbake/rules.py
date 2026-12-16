@@ -14,6 +14,7 @@ import canal_spans
 import cottage_roofs
 import castle_spans
 import channel_spans
+import chapels
 import city_cranes
 import city_spans
 import coastal_roofs
@@ -164,6 +165,7 @@ COMPLEXES = {
 PLANNED = {"bungalow_wing": bungalow_wings}
 # These repairs must also account for doors, fixtures and adjacent details.
 WITH_GROUP = {
+    "chapel": chapels,
     "baltic_floor": baltic_sheds,
     "snow_floor": snow_residences,
     "commercial_attic": commercial_attics,
@@ -177,8 +179,14 @@ PANELS = {WAREHOUSE: 1, WAREHOUSE+"_Roof": 1, WAREHOUSE+"_Roof_01": 16,
           WAREHOUSE+"_Roof_02": 8, WAREHOUSE+"_Roof_03": 4}
 
 
+def _overview_group(slug, parts):
+    if slug == "erangel":
+        return chapels.dome(parts)
+    return slug == "paramo" and Counter(p["name"] for p in parts) == PANELS
+
+
 def special(slug, parts):
-    if slug == "paramo" and Counter(p["name"] for p in parts) == PANELS:
+    if _overview_group(slug, parts):
         return "overview_roof"
     if slug == "erangel" and _hall(parts):
         return "warehouse"
@@ -219,9 +227,15 @@ def _complex(kind, parts, old, *, field, existing):
     return build(parts, old, field)
 
 
+def _overview_detail(parts, old):
+    if chapels.dome(parts):
+        return old if old.keys() == {"wall_0", "slab_0"} else None
+    return old if any(k.startswith("roof_") for k in old) else None
+
+
 def replacement(kind, parts, old, *, field, fallback, group=None, existing=None):
     if kind == "overview_roof":
-        return old if any(k.startswith("roof_") for k in old) else None
+        return _overview_detail(parts, old)
     if kind in ("desert_span", "jungle_span"):
         return COMPONENTS[kind].build(parts, field=field)
     if kind in COMPONENTS:

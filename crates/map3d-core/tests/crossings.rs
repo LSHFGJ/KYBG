@@ -7,6 +7,8 @@ mod approaches;
 mod boardwalks;
 #[path = "crossings/buildings.rs"]
 mod buildings;
+#[path = "crossings/churches.rs"]
+mod churches;
 #[path = "crossings/junctions.rs"]
 mod junctions;
 #[path = "crossings/routes.rs"]
