@@ -68,8 +68,11 @@ def _mixed_layout(parts, body):
         return False
     t = np.asarray(body['transform'][:4]).reshape(2, 2)
     other = np.asarray(base[:4]).reshape(2, 2)
-    return (np.allclose(t, -other, atol=.002)
-            and np.allclose(_local(body, base[4:]), [4.65, 5.9], atol=.15))
+    offset = _local(body, base[4:])
+    return ((np.allclose(t, -other, atol=.002)
+             and np.allclose(offset, [4.65, 5.9], atol=.15))
+            or (np.allclose(t, other, atol=.002)
+                and np.allclose(offset, [-11.16, -9.37], atol=.15)))
 
 
 def matches(slug, parts):

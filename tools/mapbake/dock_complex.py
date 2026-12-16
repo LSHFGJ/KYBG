@@ -13,6 +13,7 @@ from tiled_pipeline.export import indexed
 
 from cranes import crane
 from forms import Mesh
+from warehouse_pads import relabel
 
 DOCK = 'Dock_Blockout'
 SHIP = 'SM_DES_Ship_Tango'
@@ -29,16 +30,18 @@ COUNTS = {DOCK: 1, SHIP: 1, BASE: 2, TOP: 2, GANTRY: 1, WHEELS: 2,
           'Savage_ShipRampSmall': 2}
 
 
+def _in_dock(part):
+    t = part['transform']
+    return (len(t) == 6 and all(map(math.isfinite, t))
+            and 3240 < t[4] < 3370 and 3350 < t[5] < 3570)
+
+
 def matches(slug, parts):
     if slug != 'sanhok' or Counter(p.get('name') for p in parts) != COUNTS:
         return False
     try:
-        for part in parts:
-            t = part['transform']
-            if len(t) != 6 or not all(math.isfinite(v) for v in t):
-                return False
-            if not (3240 < t[4] < 3370 and 3350 < t[5] < 3570):
-                return False
+        if not all(map(_in_dock, parts)):
+            return False
         dock = next(p for p in parts if p['name'] == DOCK)
         return math.dist(dock['transform'][4:], (3329.86, 3478.87)) < .1
     except (TypeError, ValueError, KeyError):
@@ -98,21 +101,26 @@ def _industrial(part):
     return {name: mesh.faces(name) for name in mesh.layers}
 
 
+def _structures(parts, field):
+    equipment = {DOCK, BASE, TOP, GANTRY, WHEELS}
+    yield _engine([p for p in parts if p['name'] not in equipment | {SHIP}], field)
+    yield _engine([p for p in parts if p['name'] == SHIP], field)
+    for p in parts:
+        if p['name'] in equipment:
+            yield _dock(p) if p['name'] == DOCK else _industrial(p)
+
+
 def build(parts, old, field):
     if not matches('sanhok', parts):
         raise ValueError('unsupported dock group')
     if not isinstance(old, dict) or not old:
         raise ValueError('missing old group layers')
     layers = defaultdict(list)
-    regular = [p for p in parts if p['name'] not in {DOCK, SHIP, BASE, TOP, GANTRY, WHEELS}]
-    isolated = [p for p in parts if p['name'] == SHIP]
-    outputs = [_engine(regular, field), _engine(isolated, field)]
-    outputs += [_dock(p) if p['name'] == DOCK else _industrial(p)
-                for p in parts if p['name'] in {DOCK, BASE, TOP, GANTRY, WHEELS}]
-    for output in outputs:
+    for output in _structures(parts, field):
         for name, faces in output.items():
             if len(faces):
                 layers[name].append(faces)
     if not layers:
         raise ValueError('empty dock reconstruction')
-    return {name: np.concatenate(items).astype('<f4') for name, items in layers.items()}
+    result = {name: np.concatenate(items).astype('<f4') for name, items in layers.items()}
+    return relabel(parts, result)

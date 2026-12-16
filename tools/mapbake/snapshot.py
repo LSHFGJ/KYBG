@@ -16,6 +16,13 @@ def tile_name(key):
     return key
 
 
+def _warehouse_checks(names):
+    if any("boat" in n or "generator" in n for n in names):
+        yield "mixed_warehouse"
+    if any("roof_sheet" in n for n in names):
+        yield "check_roof_pitch"
+
+
 def _suspicions(names, has_deck):
     checks = []
     if not has_deck and any("bridge" in n for n in names):
@@ -23,10 +30,7 @@ def _suspicions(names, has_deck):
     if any("crane" in n for n in names):
         checks.append("crane_as_building")
     if any("warehouse" in n for n in names):
-        if any("boat" in n or "generator" in n for n in names):
-            checks.append("mixed_warehouse")
-        if any("roof_sheet" in n for n in names):
-            checks.append("check_roof_pitch")
+        checks.extend(_warehouse_checks(names))
     return checks
 
 
@@ -43,7 +47,8 @@ def review(parts, *, has_deck, slug="erangel", extra=False):
 
 def families(raw, models, slug):
     instances = {uid: dict(name=models[row[0]]["name"], transform=row[1:7], key=uid,
-                           model=row[0], origin_height_m=row[7])
+                           model=row[0], origin_height_m=row[7],
+                           local_bounds_m=models[row[0]].get("bbox"))
                  for uid, row in raw.get("instances", [])}
     for family in raw.get("families", []):
         yield [instances[uid] for uid in family], False

@@ -11,6 +11,8 @@ mod buildings;
 mod junctions;
 #[path = "crossings/routes.rs"]
 mod routes;
+#[path = "crossings/sites.rs"]
+mod sites;
 
 const DECK: u16 = 8;
 const LIFT: f32 = 1.4;

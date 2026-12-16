@@ -6,6 +6,23 @@ from floor_labels import realign
 
 
 class LabelTests(unittest.TestCase):
+    def test_shed_keeps_the_roof_on_the_remaining_ground_floor(self):
+        old = {k: v for k, v in self.old.items() if k.endswith(("_0", "_1"))}
+        old["roof_1"] = self.old["roof_3"]
+        fresh = {k: v for k, v in old.items() if k != "slab_1"}
+        result = realign("baltic_floor", old, fresh)
+        self.assertIs(old["roof_1"], result["roof_0"])
+        self.assertEqual(2, len(result["wall_0"]))
+
+    def test_two_spurious_factory_floors_use_one_remaining_storey(self):
+        levels = ("wall_2", "wall_3", "wall_4", "roof_4", "slab_2", "slab_3", "slab_4")
+        old = {k: np.full((1, 3, 3), i) for i, k in enumerate(levels)}
+        fresh = {k: v for k, v in old.items() if k not in ("slab_3", "slab_4")}
+        fixed = realign("beam_floor", old, fresh)
+        self.assertEqual({"wall_2", "roof_2", "slab_2"}, fixed.keys())
+        np.testing.assert_array_equal(old["roof_4"], fixed["roof_2"])
+        self.assertEqual(3, len(fixed["wall_2"]))
+
     def setUp(self):
         self.old = {k: np.full((1, 3, 3), i, dtype="<f4") for i, k in enumerate(
             ["wall_0", "slab_0", "slab_1", "wall_1", "slab_2", "wall_2",

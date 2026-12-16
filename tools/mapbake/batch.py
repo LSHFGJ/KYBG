@@ -93,6 +93,10 @@ def _boardwalks(snapshot, tiles, changes, *, overview, updates):
 
 
 def _rebuild_tiles(ordered, args, workers):
+    # Derive support plans from the actual work list, including partial bakes.
+    inputs, _, _ = args
+    snapshot, plans, *_ = inputs
+    house_groups.include_frames(snapshot, plans, ordered)
     updates, changes = {}, {}
     with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("fork"),
                              initializer=_init, initargs=args) as pool:
@@ -112,7 +116,6 @@ def regenerate(snapshot, output: Path, *, workers):
     grades = road_grades.prepare(snapshot, overview)
     keys = {f["tile"] for f in findings if f["proposal"]} | plans.keys() | piers.keys()
     keys.update(grades)
-    house_groups.include_frames(snapshot, plans, keys)
     # Start expensive tiles first and merge in a stable order.
     ordered = sorted(keys, key=lambda k: (-snapshot.tiles[k]["mesh_seconds"], k))
     print(snapshot.slug, len(keys), Counter(n["proposal"] for n in findings), flush=True)

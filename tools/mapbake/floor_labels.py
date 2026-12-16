@@ -7,7 +7,7 @@ import numpy as np
 # Only these rules remove an entire storey generated from a neighbouring prop.
 # Split plates, mezzanines, stairs and underground levels retain their numbering.
 FULL_PLATES = {
-    "alpine_floor", "attic_floor", "courtyard_floor", "desert_floor",
+    "alpine_floor", "attic_floor", "baltic_floor", "beam_floor", "courtyard_floor", "desert_floor",
     "mill_floor", "shelf_floor", "warehouse_floor", "winter_floor",
 }
 

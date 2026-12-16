@@ -1,9 +1,12 @@
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 
+import batch
 from forms import Mesh
+from house_groups import Plan
 from roof_frames import BEAM, MODULE, FrameIndex, layout
 from survey import heights
 
@@ -23,6 +26,20 @@ class FlatSurvey(FrameIndex):
 
     def ground(self, points):
         return np.zeros(len(points)), np.zeros(len(points), dtype=bool)
+
+
+class DispatchTests(unittest.TestCase):
+    def test_partial_batch_includes_roof_frames_for_every_dispatched_owner(self):
+        snapshot = SimpleNamespace(slug="sanhok", models={}, jobs={})
+        approved = Plan()
+        plans = {"4_12": approved}
+        args = ((snapshot, plans, {}, {}, {}), {}, None)
+        with patch.object(batch, "ProcessPoolExecutor") as executor:
+            executor.return_value.__enter__.return_value.map.return_value = []
+            batch._rebuild_tiles(["4_12", "7_6"], args, 1)
+        self.assertIs(approved, plans["4_12"])
+        self.assertIsInstance(approved.frames, FrameIndex)
+        self.assertIs(approved.frames, plans["7_6"].frames)
 
 
 class SupportTests(unittest.TestCase):

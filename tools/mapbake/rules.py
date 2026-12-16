@@ -4,20 +4,26 @@ from collections import Counter
 import adjacent_floors
 import alpine_plates
 import apartment_caps
+import baltic_sheds
+import base_utilities
 import breakwater
 import bungalow_roofs
 import bungalow_wings
+import canal_decks
 import canal_spans
 import cottage_roofs
 import castle_spans
 import channel_spans
 import city_cranes
 import city_spans
+import coastal_roofs
 import coal_roofs
 import coil_plates
 import commercial_attics
+import commercial_roofs
 import construction_spans
 import courtyard_plates
+import courtyard_tops
 import curve_spans
 import dam_complex
 import delta_spans
@@ -35,10 +41,12 @@ import farm_sheds
 import field_tents
 import forklift_spans
 import frost_halls
+import frost_lumber
 import garden_spans
 import gym_tops
 import hangar_roofs
 import harbor_cranes
+import haven_caps
 import industrial_halls
 import joined_bungalows
 import junction_spans
@@ -73,12 +81,15 @@ import ship_parts
 import ship_platforms
 import shipyard_plates
 import shipyard_quay
+import shipyard_roofs
 import short_spans
 import silo_caps
+import snow_residences
 import snow_spans
 import solar_landings
 import steel_plates
 import storage_roofs
+import tank_yards
 import tenement_plates
 import tent_roofs
 import thatched_roofs
@@ -87,9 +98,12 @@ import tile_roofs
 import town_caps
 import town_spans
 import training_roofs
+import tunnel_caps
 import urban_spans
+import village_eaves
 import village_spans
 import volcano_halls
+import warehouse_pads
 import west_spans
 import wide_spans
 import winter_attics
@@ -108,6 +122,11 @@ COMPONENTS = {"desert_span": desert_spans, "jungle_span": jungle_spans,
 REPAIRS = {"panel_roof": desert_halls, "greenhouse": plant_houses,
            "shelf_floor": shelf_halls, "tower_crane": city_cranes, "gable": pitched}
 COMPLEXES = {
+    "warehouse_pad": warehouse_pads, "tank_yard": tank_yards,
+    "coastal_roof": coastal_roofs, "lumber_floor": frost_lumber,
+    "city_row": commercial_roofs, "utility_roof": base_utilities,
+    "bank_span": canal_decks, "beam_floor": haven_caps, "palace_wing": courtyard_tops,
+    "tunnel_cap": tunnel_caps, "village_eaves": village_eaves,
     "quarry_span": quarry_spans, "sales_floor": sales_plates, "gym_roof": gym_tops,
     "solar_floor": solar_landings, "commercial_floor": desert_commercial,
     "coil_plate": coil_plates, "ship_platform": ship_platforms, "mine_roof": mine_roofs,
@@ -145,6 +164,8 @@ COMPLEXES = {
 PLANNED = {"bungalow_wing": bungalow_wings}
 # These repairs must also account for doors, fixtures and adjacent details.
 WITH_GROUP = {
+    "baltic_floor": baltic_sheds,
+    "snow_floor": snow_residences,
     "commercial_attic": commercial_attics,
     "row_roof": residential_rows, "industrial_halls": industrial_halls,
     "factory": factory_caps, "ship_part": ship_parts,
@@ -188,6 +209,9 @@ def extras(slug, instances, families):
 
 def _complex(kind, parts, old, *, field, existing):
     build = COMPLEXES[kind].build
+    if kind == "ship_platform":
+        lower = build(parts, old, field)
+        return (shipyard_roofs.build(parts, lower, field) or lower) if lower else None
     if kind == "palace_roof":
         return build(parts, old, field, existing=existing)
     if kind in ("minor_span", "curve_span", "urban_span"):

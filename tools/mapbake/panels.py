@@ -23,6 +23,7 @@ import stay_towers
 import storehouse_caps
 import strip_awnings
 import trailer_shells
+import tropical_sheets
 import viaduct
 import woodhouse_roofs
 from batch import _replace
@@ -72,7 +73,7 @@ ASSEMBLIES = {
     "deston": [("shed_frame", shed_sheets)],
     "taego": [("storehouse", storehouse_caps)],
     "sanhok": [("shack_sheet", shack_panels), ("medium_panels", medium_wings),
-               ("town_sheet", large_eaves)],
+               ("town_sheet", large_eaves), ("dock_sheet", tropical_sheets)],
     "rondo": [("woodhouse", woodhouse_roofs), ("stay_tower", stay_towers)],
 }
 

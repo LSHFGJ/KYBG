@@ -50,7 +50,7 @@ class ResidentialRowsTest(unittest.TestCase):
         cls.mixed, cls.mixed_old = isolate(raw, models, cls.field, uid='21_9/b/1251')
         cls.row, cls.row_old = isolate(raw, models, cls.field, uid='21_9/b/1256')
         cls.single, cls.single_old = isolate(raw, models, cls.field, uid='21_9/b/1035')
-        cls.exception, _ = isolate(raw, models, cls.field, uid='21_9/b/2403')
+        cls.exception, cls.exception_old = isolate(raw, models, cls.field, uid='21_9/b/2403')
 
     def test_matching_is_conservative(self):
         for group in (self.mixed, self.row):
@@ -61,7 +61,25 @@ class ResidentialRowsTest(unittest.TestCase):
             self.assertFalse(rows.matches('erangel', parts[:missing_roof] + parts[missing_roof + 1:]))
             self.assertFalse(rows.matches('erangel', parts + [{'name': 'unknown', 'transform': [1, 0, 0, 1, 0, 0]}]))
         self.assertFalse(rows.matches('erangel', self.single['parts']))
-        self.assertFalse(rows.matches('erangel', self.exception['parts']))
+
+    def test_separate_commercial_roof_is_preserved(self):
+        self.assertTrue(rows.matches('erangel', self.exception['parts']))
+        self.assertNotIn('roof_0', self.exception_old)
+        out = rows.build(self.exception['parts'], self.exception_old, self.field)
+        self.assertIsNotNone(out)
+        for name, faces in self.exception_old.items():
+            np.testing.assert_array_equal(faces, out[name])
+        body = next(p for p in self.exception['parts'] if p['name'] == rows.BODY)
+        self.check_roof(out['roof_0'], [body])
+        self.assertGreater(self.projection(out['roof_0'], body).area, 40)
+        single = next(p for p in self.single['parts'] if p['name'] == rows.BODY)
+        reference = self.projection(self.single_old['roof_0'], single)
+        self.assertLess(reference.difference(self.projection(out['roof_0'], body)).area, 2.5)
+        parts = copy.deepcopy(self.exception['parts'])
+        for part in parts:
+            if part['name'] in rows.COMMERCIAL:
+                part['transform'][4] += 2
+        self.assertFalse(rows.matches('erangel', parts))
 
     def test_mixed_recovers_missing_roof_without_changing_other_layers(self):
         self.assertNotIn('roof_0', self.mixed_old)

@@ -34,6 +34,8 @@ EXPECTED = {
 # Stay inside the hall walls; the remaining outside slab is left untouched.
 INTERIOR = (-23.7, -.3, -8.6, -.4)
 TOL = .2
+EXTRAS = {'PF_Chimera_Tarp_Local_Wall_01': 1}
+SLAB_BOTTOM = 4.75
 
 
 def _placement(part, origin, inverse):
@@ -67,13 +69,32 @@ def _layout(parts, base):
     return all(not points for points in pending.values())
 
 
+def _hall_parts(parts):
+    hall = [p for p in parts if p.get('name') in EXPECTED]
+    extra = [p for p in parts if p.get('name') not in EXPECTED]
+    return hall, extra
+
+
 def matches(slug, parts):
-    if slug != 'paramo' or Counter(p.get('name') for p in parts) != Counter({k: len(v) for k, v in EXPECTED.items()}):
+    hall, extra = _hall_parts(parts)
+    if slug != 'paramo' or Counter(p.get('name') for p in hall) != Counter({k: len(v) for k, v in EXPECTED.items()}):
         return False
     try:
-        return _layout(parts, next(p for p in parts if p['name'] == BODY))
-    except (KeyError, TypeError, ValueError, np.linalg.LinAlgError):
+        base = next(p for p in hall if p['name'] == BODY)
+        return _layout(hall, base) and _safe_extras(extra, base)
+    except (KeyError, TypeError, ValueError, IndexError, np.linalg.LinAlgError):
         return False
+
+
+def _safe_extras(parts, base):
+    if not parts:
+        return True
+    counts = Counter(p['name'] for p in parts)
+    if len(counts) != 1 or any(EXTRAS.get(k) != v for k, v in counts.items()):
+        return False
+    ceiling = float(base['origin_height_m']) + SLAB_BOTTOM
+    tops = [float(p['origin_height_m']) + float(p['local_bounds_m'][5]) for p in parts]
+    return np.isfinite(ceiling) and all(np.isfinite(top) and top < ceiling for top in tops)
 
 
 def _half(poly, axis, value, *, less):
@@ -112,7 +133,7 @@ def _clip_slab(faces, base):
     height = base['origin_height_m']
     output = []
     for face in np.asarray(faces, dtype=float):
-        if np.any(face[:, 1] < height + 4.75) or np.any(face[:, 1] > height + 5.02):
+        if np.any(face[:, 1] < height + SLAB_BOTTOM) or np.any(face[:, 1] > height + 5.02):
             output.append(face)
             continue
         local = face.copy()
@@ -125,13 +146,18 @@ def _clip_slab(faces, base):
     return result[area > 0]
 
 
-def build(parts, old, field):
-    if not matches('paramo', parts) or not old or 'slab_1' not in old:
-        raise ValueError('unsupported warehouse group')
+def _floor_base(parts):
     base = next(p for p in parts if p['name'] == BODY)
     floor = next(p for p in parts if p['name'] == FLOOR)
     if abs(base['origin_height_m'] - floor['origin_height_m']) > .1:
         raise ValueError('warehouse floor elevations differ')
+    return base
+
+
+def build(parts, old, field):
+    if not matches('paramo', parts) or not old or 'slab_1' not in old:
+        raise ValueError('unsupported warehouse group')
+    base = _floor_base(parts)
     slab = _clip_slab(old['slab_1'], base)
     if not len(slab):
         raise ValueError('clipping removed the entire slab')

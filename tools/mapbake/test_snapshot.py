@@ -4,6 +4,15 @@ from snapshot import families, review, tile_name
 
 
 class SnapshotTests(unittest.TestCase):
+    def test_placement_bounds_are_available_before_geometry_is_built(self):
+        # A roof or tarp must be checked for intersection during scheduling.
+        bbox = [-3, -1, 0, 3, 1, 2]
+        models = {"1": {"name": "Shed", "bbox": bbox}}
+        job = {"instances": [("a", ["1", 1, 0, 0, 1, 30, 40, 5])], "families": [["a"]]}
+        (compact, _), = families(job, models, "paramo")
+        self.assertEqual(bbox, compact[0].get("local_bounds_m"))
+        self.assertEqual(5, compact[0]["origin_height_m"])
+
     def test_scan_and_rebuild_agree_on_vertical_placement_of_cargo(self):
         from test_coil_plates import fixture
 

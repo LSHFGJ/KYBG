@@ -7,6 +7,7 @@ import multiprocessing
 import re
 from pathlib import Path
 
+import bank_contact
 from bake import write_json
 from candidate_views import link_views
 from compare import Site, write_comparison
@@ -84,6 +85,9 @@ def _unresolved(manifest, proposals, revised):
         if manifest["slug"] == "paramo" and note["models"] == ["SM_Ruins_Bridge_line"]:
             status = "context"
             reason = "This narrow edge piece cannot establish whether a bridge board is missing."
+        if note.get("proposal") == "coastal_roof" and not note["checks"]:
+            status = "context"
+            reason = "Coastal house retained. Its layout alone cannot establish an unsupported extension."
         yield dict(tile=key, uid=note["uid"], status=status, kind="family",
                    x=round((x+x2)/2, 1), z=round((z+z2)/2, 1),
                    model=", ".join(note["models"]), reason=reason)
@@ -103,16 +107,19 @@ COMPONENT = re.compile(
 STOREY = re.compile(r"(.+)_([0-9]+)F(_.*)?$", re.I)
 
 
+def _storeys(group, rows, models):
+    for uid in group:
+        row = rows[uid]
+        model = models[row[0]]
+        match = STOREY.fullmatch(model["name"])
+        if match:
+            yield uid, match[1], int(match[2]), row, row[7] + model["bbox"][5]
+
+
 def _lower_storeys(job, models):
     rows = dict(job.get("instances", []))
     for group in job.get("families", []):
-        levels = []
-        for uid in group:
-            row = rows[uid]
-            model = models[row[0]]
-            match = STOREY.fullmatch(model["name"])
-            if match:
-                levels.append((uid, match[1], int(match[2]), row, row[7] + model["bbox"][5]))
+        levels = list(_storeys(group, rows, models))
         for uid, name, floor, row, top in levels:
             if any(other == name and level > floor and peak > top + 2
                    and math.dist(row[5:7], upper[5:7]) < .1
@@ -203,7 +210,8 @@ def review_map(snapshot, folder, changes, *, workers, survey=None, places=()):
         survey = _survey(snapshot, folder)
     rows.extend(roof_findings(snapshot, survey["leads"]))
     surfaces = survey.get("surfaces", {})
-    rows = list(surface_rows(rows, surfaces.get("leads", [])))
+    leads = bank_contact.annotate(snapshot, folder / "models", surfaces.get("leads", []))
+    rows = list(surface_rows(rows, leads))
     floors = survey.get("floors", {})
     sheets = survey.get("sheets", {})
     roads = survey.get("roads", {})

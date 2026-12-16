@@ -49,6 +49,9 @@ class DockComplexTest(unittest.TestCase):
     def test_actual_reconstruction(self):
         old = {'wall_0': np.zeros((1, 3, 3), dtype='<f4')}
         result = dock.build(self.parts, old, self.field)
+        from survey import heights
+        pads = np.array([[3285.47, 3403.06], [3273.69, 3520.27], [3274.09, 3468.1]])
+        np.testing.assert_allclose(heights(result['slab_0'], pads), [1.03, 1.10, 1.10], atol=.03)
         self.assertIn('deck_0', result)
         deck = result['deck_0']
         self.assertAlmostEqual(.94, float(deck[:, :, 1].max()), delta=.02)

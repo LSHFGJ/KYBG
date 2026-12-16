@@ -12,6 +12,7 @@ const DROP_M: f32 = 15.;
 fn top_surfaces(slug: &str) -> &'static [(Point, u16)] {
     match slug {
         "sanhok" => &[
+            ([1155., 15.31, 3269.], ROOF),
             ([2668., 11.95, 3213.4], ROOF),
             ([2604.8, 9.68, 2976.5], ROOF),
             ([2565.6, 12.41, 2976.8], ROOF),
@@ -22,6 +23,10 @@ fn top_surfaces(slug: &str) -> &'static [(Point, u16)] {
             ([1455.63, 39.39, 3328.16], SLAB),
         ],
         "erangel" => &[
+            ([2963.5, 19.61, 5042.2], ROOF),
+            ([5621.63, 5.72, 2435.42], ROOF),
+            ([4642.4, 16.92, 6291.87], ROOF),
+            ([4690.67, 8.25, 6308.4], ROOF),
             ([2644.93, 3.71, 5982.], super::DECK),
             // The main factory and its water tank no longer share the chimney cap.
             ([6866., 25.44, 4614.], ROOF),
@@ -32,6 +37,8 @@ fn top_surfaces(slug: &str) -> &'static [(Point, u16)] {
             ([4200., 16.87, 3250.], ROOF),
             ([4235., 16.87, 3245.], ROOF),
         ],
+        "miramar" => &[([3553.5, -4.35, 7549.7], ROOF)],
+        "taego" => &[([2871.4, 35.06, 3703.1], ROOF)],
         "haven" => &[
             ([483.65, 32.9, 832.25], ROOF),
             ([468.65, 32.9, 832.25], ROOF),
@@ -140,7 +147,7 @@ fn the_two_wide_exits_leave_room_below_the_deck() {
 fn roof_profiles_match_in_both_views() {
     let dir = env::var_os("KYBG_MAP3D_DIR").expect("set KYBG_MAP3D_DIR to the preview pack");
     let root = Path::new(&dir);
-    for slug in ["sanhok", "erangel", "haven", "rondo"] {
+    for slug in ["sanhok", "erangel", "haven", "rondo", "miramar", "taego"] {
         for variant in ["exact_zstd", "zstd"] {
             let path = root.join(variant).join(slug).join("overview.ktile");
             let far = Bvh::new(Tile::decode(&fs::read(path).unwrap()).unwrap());
@@ -226,6 +233,13 @@ fn independent_fork_columns_meet_both_decks_from_below() {
 type StoreyProbe = (&'static str, f32, f32, f32, &'static [(f32, i16)]);
 
 const STOREYS: &[StoreyProbe] = &[
+    ("erangel", 2963.5, 5042.2, 16.43, &[(10.98, 0)]),
+    ("haven", 270.2, 373., 23.15, &[(18.30, 2)]),
+    ("haven", 270.2, 373., 20.20, &[(14.94, 1)]),
+    ("paramo", 700.6, 2293., -115.36, &[(-120.31, 0)]),
+    ("taego", 5848.7, 1417.7, 14.19, &[(2.79, 0)]),
+    ("vikendi", 2654.4, 4403.2, 60.76, &[(54.41, 0)]),
+    ("vikendi", 3215.9, 2746.3, 51.31, &[(47.88, 2)]),
     ("deston", 5577.86, 5227.04, 7.38, &[(5.29, 1), (9.28, 2)]),
     ("rondo", 4035.8, 2684., 12.11, &[(7.33, 0), (10.29, 1)]),
     ("haven", 631.09, 608.50, 15.73, &[(11.87, 0)]),

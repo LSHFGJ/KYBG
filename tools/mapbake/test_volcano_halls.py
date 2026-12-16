@@ -4,11 +4,12 @@ from pathlib import Path
 import numpy as np
 from shapely.geometry import Point, Polygon, box
 from shapely.ops import unary_union
-from tiled_pipeline import architecture
+from tiled_pipeline import architecture, checkpoints, packed_map
+from tiled_pipeline.model_blocks import read_slice
 from tiled_pipeline.resources import bounds, parse_key
 
 from rebuild import _faces
-from snapshot import Snapshot
+from snapshot import Snapshot, families
 import volcano_halls as halls
 
 
@@ -26,6 +27,85 @@ def slab_area(faces, base):
     return unary_union(polygons).intersection(box(*halls.INTERIOR[::2], *halls.INTERIOR[1::2])).area
 
 
+class MixedHallTests(unittest.TestCase):
+    def setUp(self):
+        self.parts = []
+        for name, placements in halls.EXPECTED.items():
+            for x, z, sign in placements:
+                self.parts.append({'name': name, 'transform': [sign, 0, 0, sign, x, z],
+                                   'origin_height_m': 0})
+
+    def test_accepts_only_verified_extras_below_the_slab(self):
+        for name, count in halls.EXTRAS.items():
+            extra = {'name': name, 'origin_height_m': 3, 'local_bounds_m': [0, 0, 0, 1, 1, 1]}
+            mixed = self.parts + [dict(extra) for _ in range(count)]
+            self.assertTrue(halls.matches('paramo', mixed))
+            mixed[-1]['origin_height_m'] = 4
+            self.assertFalse(halls.matches('paramo', mixed))
+            mixed[-1]['origin_height_m'] = float('nan')
+            self.assertFalse(halls.matches('paramo', mixed))
+            self.assertFalse(halls.matches('paramo', self.parts + [{'name': name}]))
+            self.assertFalse(halls.matches('paramo', self.parts + [extra] * (count + 1)))
+        self.assertFalse(halls.matches('paramo', self.parts + [{'name': 'unknown'}]))
+
+    def test_preserves_other_layers_and_existing_roof(self):
+        extra = {'name': 'PF_Chimera_Tarp_Local_Wall_01', 'origin_height_m': 0,
+                 'local_bounds_m': [0, 0, 0, 1, 1, 2]}
+        inside = [[-10, 4.9, -5], [-11, 4.9, -5], [-10, 4.9, -6]]
+        outside = [[1, 4.9, 1], [2, 4.9, 1], [1, 4.9, 2]]
+        old = {'slab_1': np.array([inside, outside]), 'wall_0': np.array([inside]),
+               'roof_0': np.array([outside])}
+        result = halls.build(self.parts + [extra], old, None)
+        np.testing.assert_allclose([outside], result['slab_1'])
+        np.testing.assert_array_equal(old['wall_0'], result['wall_0'])
+        np.testing.assert_array_equal(old['roof_0'], result['roof_0'])
+
+
+def _tarp_family(raw, models):
+    parts = next(p for p, _ in families(raw, models, 'paramo')
+                 if len(p) == 55 and any(x['name'] == halls.FLOOR for x in p))
+    keys = {p['key'] for p in parts}
+    return {**raw, 'instances': [(k, v) for k, v in raw['instances'] if k in keys],
+            'families': [sorted(keys)], 'rock_outlines': []}
+
+
+def _tarp_geometry(root):
+    sealed = checkpoints.checked(root / 'prepass.json')
+    data = checkpoints.load_prepass(root, sealed['signature'])
+    models = {}
+    for span in data['models']['blocks'].values():
+        models.update(read_slice(root / 'models.pack', span))
+    job = next(j for j in data['jobs'] if j['id'] == '2_9')
+    raw = _tarp_family(packed_map.read_job(root, job['span']), models)
+    field = packed_map.open_field(root, data['field'])
+    source = architecture.realize(raw, models, bounds(parse_key('2_9'), field.origin))
+    body = architecture.geometry(source, field)
+    group = body['groups'][0]
+    nodes = [n for n in body['nodes'] if n['group'] == group['id']]
+    return group['parts'], _faces(nodes, (body['groups'], field)), field
+
+
+class MixedHallSourceTests(unittest.TestCase):
+    def test_tarp_group_keeps_non_target_geometry(self):
+        root = Path('target/atlas-input/paramo')
+        if not (root / 'prepass.json').exists():
+            self.skipTest('requires the Paramo checkpoint')
+        parts, old, field = _tarp_geometry(root)
+        self.assertTrue(halls.matches('paramo', parts))
+        result = halls.build(parts, old, field)
+        base = next(p for p in parts if p['name'] == halls.BODY)
+        self.assertGreater(slab_area(old['slab_1'], base), 150)
+        self.assertLess(slab_area(result['slab_1'], base), .02)
+        for name in old.keys() - {'slab_1', 'roof_0'}:
+            np.testing.assert_array_equal(old[name], result[name])
+        np.testing.assert_array_equal(old['roof_0'], result['roof_0'][:len(old['roof_0'])])
+
+
+def _standard_parts(groups):
+    return next(g['parts'] for g in groups if len(g['parts']) == 30
+                and any(p['name'] == halls.BODY for p in g['parts']))
+
+
 class ParamoHallTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -41,8 +121,7 @@ class ParamoHallTests(unittest.TestCase):
         cls.field = snapshot.field
         cls.group = next(g for g in body['groups'] if halls.matches('paramo', g['parts']))
         cls.parts = cls.group['parts']
-        cls.standard = next(g['parts'] for g in body['groups'] if len(g['parts']) == 30
-                            and any(p['name'] == halls.BODY for p in g['parts']))
+        cls.standard = _standard_parts(body['groups'])
         nodes = [n for n in body['nodes'] if n['group'] == cls.group['id']]
         cls.old = _faces(nodes, (body['groups'], snapshot.field))
 

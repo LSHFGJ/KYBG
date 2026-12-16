@@ -9,6 +9,14 @@ from review import _rows, _unresolved, render_index, review_map, roof_findings, 
 
 
 class WorkflowTests(unittest.TestCase):
+    def test_a_template_match_alone_is_not_a_measured_coastal_error(self):
+        part = dict(tile="4_4", uid="a", models=["Kiki_Coastal_01"],
+                    proposal="coastal_roof", pivots_m=[4, 4, 6, 6], checks=[])
+        flagged = dict(part, uid="b", checks=["mixed_warehouse"])
+        rows = list(_unresolved({"slug": "deston", "source_stats": {}}, [part, flagged], set()))
+        self.assertEqual(["context", "review"], [row["status"] for row in rows])
+        self.assertNotIn("template not applied", rows[0]["reason"])
+
     def test_sheet_findings_and_sample_counts_reach_the_review(self):
         manifest = dict(slug="sanhok", source_stats={}, extent_m=[0, 256])
         snap = SimpleNamespace(slug="sanhok", manifest=manifest, jobs={}, tiles={}, source=None)
