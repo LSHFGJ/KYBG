@@ -6,7 +6,7 @@ import numpy as np
 
 from east_paths import BODY as LOW
 from forms import Mesh
-from town_spans import BOUNDS, L01, L02, L03, L04, OLD, Profile, _panels
+from town_spans import BOUNDS, DECK_DEPTH, L01, L02, L03, L04, OLD, Profile, _panels
 
 
 # Centre piece, approach type, expected number of each part, half length,
@@ -132,8 +132,28 @@ def _bank(profile, field, sign):
     return distance[i], ground[i]
 
 
+def _sloping_bank(profile, field, sign):
+    # One raised or receding shore may lack a flat approach. Admit it only
+    # when the opposite bank establishes the deck height independently.
+    if _bank(profile, field, -sign) is None:
+        return None
+    distance = np.arange(np.ceil(profile.inner+4.), profile.outer+4.01)
+    ground, raw = _terrain(profile, field, sign*distance)
+    # Confirm several metres of the approach above the cross-channel opening.
+    if np.count_nonzero(np.abs(raw-profile.deck) <= 1.25) < 3:
+        return None
+    offset = np.max(abs(ground-profile.deck), axis=1)
+    clear = ((abs(raw-ground[:, 1]) < .4) & (np.ptp(ground, axis=1) < .78) &
+             (offset < 3.4))
+    if not clear.any():
+        return None
+    score = abs(ground[:, 1]-profile.deck) + .035*(distance-profile.inner)
+    i = np.argmin(np.where(clear, score, np.inf))
+    return distance[i], ground[i]
+
+
 def _approach(profile, field, sign, *, centre):
-    bank = _bank(profile, field, sign)
+    bank = _bank(profile, field, sign) or _sloping_bank(profile, field, sign)
     if bank is None:
         return None
     end, level = bank
@@ -154,6 +174,53 @@ def _approach(profile, field, sign, *, centre):
     return list(zip(sign*stations, heights))
 
 
+def _seat(mesh, field, bounds, *, top, depth):
+    x0, z0, x1, z1 = bounds
+    feet = mesh.world([(x, 0., z) for x in (x0, x1) for z in (z0, z1)])
+    ground = np.array([field.sample(x, z) for x, _, z in feet])
+    if not np.isfinite(ground).all() or top - ground.min() > depth:
+        return False
+    if ground.min() < top:
+        mesh.box((x0, ground.min()-.08, z0), (x1, top, z1))
+    return True
+
+
+def _piers(mesh, profile, field):
+    # The old bridge footprint has four 52 cm pads along each outer edge.
+    # Keep the cross-channel opening clear up to the underside of the deck.
+    scale = profile.inner / 12.35
+    top = profile.deck - DECK_DEPTH + .05
+    for side in (-1., 1.):
+        x = side * 3.655
+        for station in (-7.16, -3.355, 3.355, 7.16):
+            a, b = (station-.26)*scale, (station+.26)*scale
+            if not _seat(mesh, field, (x-.26, a, x+.26, b), top=top, depth=6.1):
+                return False
+        edge = side * 3.605
+        mesh.box((edge-.31, top-.32, -7.42*scale), (edge+.31, top-.03, 7.42*scale))
+    return True
+
+
+def _supports(mesh, profile, field, *, layout):
+    # The L04 end pieces have two 0.62 m side strips, placed at 65% scale.
+    if layout.end == L04:
+        for sign in (-1., 1.):
+            z = sign*(profile.inner+.4)
+            for x in (-3.25, 3.25):
+                bounds = x-.20, z-.4, x+.20, z+.4
+                _seat(mesh, field, bounds, top=profile.deck-.24, depth=10.)
+    if layout.body == OLD:
+        return _piers(mesh, profile, field)
+    return True
+
+
+def _centre(parts, layout, profile):
+    centre = profile.deck
+    if layout.body == LOW:
+        centre = next(p["origin_height_m"] for p in parts if p["name"] == LOW) + .37
+    return centre
+
+
 def build(parts, old, field):
     fitted = _layout(parts)
     if not fitted or not old:
@@ -162,13 +229,13 @@ def build(parts, old, field):
     profile = _profile(parts, layout, frame)
     if not profile:
         return None
-    centre = profile.deck
-    if layout.body == LOW:
-        centre = next(p["origin_height_m"] for p in parts if p["name"] == LOW) + .37
+    centre = _centre(parts, layout, profile)
     left, right = [_approach(profile, field, s, centre=centre) for s in (-1., 1.)]
     if not left or not right:
         return None
     side = [profile.axis[1], -profile.axis[0]]
     mesh = Mesh({"transform": [*side, *profile.axis, *profile.origin], "origin_height_m": 0.})
     _panels(mesh, profile, [*left[:0:-1], *right])
-    return {"deck_0": mesh.faces("deck_0")}
+    if not _supports(mesh, profile, field, layout=layout):
+        return None
+    return {layer: mesh.faces(layer) for layer in mesh.layers}

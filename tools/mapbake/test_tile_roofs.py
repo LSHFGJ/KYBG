@@ -24,6 +24,15 @@ def fixture():
 
 
 class TileRoofTest(unittest.TestCase):
+    def test_column_needs_real_bearing_area_under_its_base(self):
+        corners = [(0, 0), (.10, 0), (.10, .10), (0, .10)]
+        def contact(width):
+            a, b, c, d = (0, 8, 0), (width, 8, 0), (width, 8, .1), (0, 8, .1)
+            walls = np.array([[a, b, c], [a, c, d]])
+            return tile_roofs._wall_contact({"wall_0": walls}, corners, 8.)
+        self.assertTrue(contact(.09))
+        self.assertFalse(contact(.064))
+
     def test_sloped_thin_roof_and_source_supported_columns(self):
         parts, old = fixture()
         self.assertTrue(tile_roofs.matches('taego', parts))

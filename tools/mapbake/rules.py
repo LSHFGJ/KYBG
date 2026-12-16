@@ -14,12 +14,14 @@ import channel_spans
 import city_cranes
 import city_spans
 import coal_roofs
+import coil_plates
 import commercial_attics
 import construction_spans
 import courtyard_plates
 import curve_spans
 import dam_complex
 import delta_spans
+import desert_commercial
 import desert_caps
 import desert_halls
 import desert_spans
@@ -33,6 +35,8 @@ import farm_sheds
 import field_tents
 import forklift_spans
 import frost_halls
+import garden_spans
+import gym_tops
 import hangar_roofs
 import harbor_cranes
 import industrial_halls
@@ -46,6 +50,7 @@ import lucerne_spans
 import market_roofs
 import mid_spans
 import mill_plates
+import mine_roofs
 import minor_crossings
 import north_spans
 import outer_castle
@@ -54,20 +59,24 @@ import plant_houses
 import porch_floors
 import port_slabs
 import prison_sheds
+import quarry_spans
 import quay_cranes
 import residential_rows
 import river_spans
 import ruin_caps
 import rural_houses
+import sales_plates
 import school_roofs
 import shack_lintels
 import shelf_halls
 import ship_parts
+import ship_platforms
 import shipyard_plates
 import shipyard_quay
 import short_spans
 import silo_caps
 import snow_spans
+import solar_landings
 import steel_plates
 import storage_roofs
 import tenement_plates
@@ -99,6 +108,9 @@ COMPONENTS = {"desert_span": desert_spans, "jungle_span": jungle_spans,
 REPAIRS = {"panel_roof": desert_halls, "greenhouse": plant_houses,
            "shelf_floor": shelf_halls, "tower_crane": city_cranes, "gable": pitched}
 COMPLEXES = {
+    "quarry_span": quarry_spans, "sales_floor": sales_plates, "gym_roof": gym_tops,
+    "solar_floor": solar_landings, "commercial_floor": desert_commercial,
+    "coil_plate": coil_plates, "ship_platform": ship_platforms, "mine_roof": mine_roofs,
     "harbour": dock_complex, "seawall": karakin_forms, "dam": dam_complex, "shed": desert_caps,
     "shared_slab": volcano_halls, "port": port_slabs, "quay": shipyard_quay,
     "river_span": river_spans, "snow_span": snow_spans, "long_span": long_spans,
@@ -114,7 +126,7 @@ COMPLEXES = {
     "quay_crane": quay_cranes, "palace_roof": tile_roofs,
     "prison": prison_sheds, "school_roof": school_roofs,
     "town_span": town_spans, "lucerne_span": lucerne_spans, "delta_span": delta_spans,
-    "channel_span": channel_spans,
+    "channel_span": channel_spans, "garden_span": garden_spans,
     "city_span": city_spans, "urban_span": urban_spans,
     "tiger_crane": tiger_frames, "harbor_crane": harbor_cranes, "apartment": apartment_caps,
     "farm_shed": farm_sheds, "silos": silo_caps, "glass_panels": winter_glass,

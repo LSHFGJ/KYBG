@@ -180,14 +180,7 @@ def _narrow_panels(mesh, profile, banks):
 
 
 def _panels(mesh, profile, sections):
-    widths = (-profile.width, 0., profile.width)
-    for index, (left, right) in enumerate(zip(widths, widths[1:])):
-        for (a, near), (b, far) in zip(sections, sections[1:]):
-            mesh.panel([(left, near[index]-DECK_DEPTH, a),
-                        (right, near[index+1]-DECK_DEPTH, a),
-                        (right, far[index+1]-DECK_DEPTH, b),
-                        (left, far[index]-DECK_DEPTH, b)],
-                       DECK_DEPTH, role='deck')
+    mesh.deck_strip(sections, width=profile.width, depth=DECK_DEPTH)
 
 
 def _wide_sections(field, profile, banks):

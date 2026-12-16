@@ -48,6 +48,13 @@ class WinterAtticsTest(unittest.TestCase):
                        {'fixtures': [{'name': 'DoorFrame', 'origin_height_m': 28.8}]}):
             self.assertIsNone(winter_attics.build(self.parts, self.old, None, group={**self.group, **access}))
 
+    def test_preserve_lower_plate_with_access_at_chimney_height(self):
+        group = {**self.group, 'doors': [{'height_m': 26.11}]}
+        result = winter_attics.build(self.parts, self.old, None, group=group)
+        self.assertIsNotNone(result)
+        np.testing.assert_array_equal(self.old['slab_1'], result['slab_1'])
+        self.assertNotIn('slab_2', result)
+
     def test_reject_nonidentical_plate_and_extra_cut(self):
         changed = dict(self.old)
         changed['slab_2'] = self.old['slab_2'] + np.array([1, 0, 0], dtype='<f4')

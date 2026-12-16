@@ -2,7 +2,8 @@
 from collections import Counter
 import numpy as np
 from forms import Mesh, TRIANGLES
-from shapely.geometry import Point, Polygon
+from shapely.geometry import Polygon
+from shapely.ops import unary_union
 
 LONG = 'SM_roof_giwa_long'
 COUNTS = {LONG: 4, 'SM_roof_giwa_windboard': 2,
@@ -96,9 +97,12 @@ def _wall_contact(old, points, height):
             return False
         mask = np.max(abs(faces[:,:,1]-height), axis=1) < .035
         triangles.extend(faces[mask])
-    polygons = [Polygon(t[:, (0,2)]) for t in triangles]
-    return all(any(poly.area > 1e-6 and poly.buffer(.003).covers(Point(p))
-                   for poly in polygons) for p in points)
+    bearing = unary_union([Polygon(t[:, (0, 2)]) for t in triangles])
+    column = Polygon(points)
+    # Check actual contact across the whole base, including seams between wall
+    # triangles. Four supported corners alone can hide a large central hole.
+    return (column.area > 0 and bearing.covers(column.centroid) and
+            bearing.intersection(column).area >= .85*column.area)
 
 
 def _supports(parts, old, origin, *, matrix, height):

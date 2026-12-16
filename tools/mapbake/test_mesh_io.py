@@ -45,6 +45,24 @@ class MeshTests(unittest.TestCase):
         primitive = doc["meshes"][doc["nodes"][-1]["mesh"]]["primitives"][0]
         self.assertEqual(5125, doc["accessors"][primitive["indices"]]["componentType"])
 
+    def test_changed_terrain_uses_one_normal_per_grid_point_and_keeps_hard_edges_elsewhere(self):
+        slope = np.array([[[1, 0, 0], [1, 1, 1], [0, 0, 1]]], dtype=np.float32)
+        ramp = np.concatenate([self.tri, slope])
+        values = {"Low_1_2": ramp, "wall_0": ramp, "City_1_2": ramp}
+        blob = replace_mesh(self.blob, values)
+        decoded = read_mesh(blob)
+        doc, data = glb_mesh.read_glb(blob)
+        for node in doc["nodes"][1:]:
+            name = node["name"]
+            np.testing.assert_array_equal(ramp, decoded[name])
+            primitive = doc["meshes"][node["mesh"]]["primitives"][0]
+            attrs = primitive["attributes"]
+            normal = glb_mesh.accessor((doc, data), attrs["NORMAL"])
+            expected = 4 if name == "Low_1_2" else 6
+            self.assertEqual(expected, doc["accessors"][attrs["POSITION"]]["count"])
+            self.assertEqual(expected, len(normal))
+            np.testing.assert_allclose(np.linalg.norm(normal, axis=1), 1., atol=1.e-6)
+
     def test_untouched_normals_and_material(self):
         blob = replace_mesh(self.blob, {"Low_5_6": self.tri})
         before, old_data = glb_mesh.read_glb(self.blob)

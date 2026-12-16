@@ -78,14 +78,8 @@ def _clear(field):
     return True
 
 
-def _panels(mesh, rows):
-    widths = (-WIDTH, 0., WIDTH)
-    for (a, near), (b, far) in zip(rows, rows[1:]):
-        for i in range(2):
-            x, y = widths[i:i+2]
-            mesh.panel([(x, near[i]-DEPTH, a), (y, near[i+1]-DEPTH, a),
-                        (y, far[i+1]-DEPTH, b), (x, far[i]-DEPTH, b)],
-                       DEPTH, role='deck')
+def _old_shapes_match(old):
+    return not (old['wall_0'].shape != (116, 3, 3) or old['roof_0'].shape != (6, 3, 3))
 
 
 def build(parts, old, field):
@@ -94,7 +88,7 @@ def build(parts, old, field):
     try:
         if not _check_parts(parts) or set(old) != {'wall_0', 'roof_0'}:
             return None
-        if old['wall_0'].shape != (116, 3, 3) or old['roof_0'].shape != (6, 3, 3):
+        if not _old_shapes_match(old):
             return None
         banks = _banks(field)
         if banks is None or not _clear(field):
@@ -103,7 +97,7 @@ def build(parts, old, field):
         rows = [(-62., banks[0]), (-58., [9.59]*3), (-28., [9.59]*3),
                 (-20., [9.07]*3), (20., [9.07]*3), (28., [9.59]*3),
                 (58., [9.59]*3), (62., banks[1])]
-        _panels(mesh, rows)
+        mesh.deck_strip(rows, width=WIDTH, depth=DEPTH)
         return {'deck_0': mesh.faces('deck_0')}
     except (KeyError, TypeError, ValueError, OverflowError, StopIteration):
         return None

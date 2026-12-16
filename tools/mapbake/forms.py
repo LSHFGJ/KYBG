@@ -56,6 +56,19 @@ class Mesh:
         points = self.world(bottom)
         self._solid(np.vstack((points, points + UP * thickness)), role)
 
+    def deck_strip(self, rows, *, width, depth):
+        """Join left, centre and right heights without walls at the internal seams."""
+        offsets = (-width, 0., width)
+        for j, ((a, near), (b, far)) in enumerate(zip(rows, rows[1:])):
+            for i, (x, y) in enumerate(zip(offsets, offsets[1:])):
+                top = self.world([(x, near[i], a), (y, near[i+1], a),
+                                  (y, far[i+1], b), (x, far[i], b)])
+                vertices = np.vstack((top-UP*depth, top))
+                # Preserve the triangulation of the former panels on graded roads.
+                outside = [True, True, j == 0, i == 1, j == len(rows)-2, i == 0]
+                indices = TRIANGLES[np.repeat(outside, 2)]
+                self.layers["deck_0"].append(vertices[indices])
+
     def triangle(self, points, *, role="wall"):
         self.layers[role + "_0"].append(self.world(points)[None, :, :])
 

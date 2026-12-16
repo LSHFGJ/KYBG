@@ -8,8 +8,11 @@ import re
 from pathlib import Path
 
 from bake import write_json
+from candidate_views import link_views
 from compare import Site, write_comparison
 from highpoints import SurfaceScan
+from landmarks import annotate
+from output_budget import write_text
 from projections import inspect_surfaces
 from reasons import BRIDGE, CRANE, REASONS
 from road_steps import inspect_steps
@@ -36,7 +39,8 @@ def _site(slug, key, report):
     radius = math.ceil(width*.68)
     angle = -28 if dx >= dz else 62
     title = f"{slug.title()} · {kind.replace('_', ' ').title()} · {x}, {z}"
-    section = kind.endswith("_floor") or kind in {"commercial_attic", "shared_slab", "floor", "lower_road"}
+    section = kind.endswith("_floor") or kind in {"commercial_attic", "shared_slab", "floor", "lower_road",
+                                                    "coil_plate", "ship_platform"}
     return Site(title, (x, y, z), width, angle, 26, (radius, radius),
                 owner=key, overview=kind == "overview_roof", section=section)
 
@@ -176,7 +180,20 @@ def _survey(snapshot, folder):
     return data
 
 
-def review_map(snapshot, folder, changes, *, workers, survey=None):
+def _write_pages(snapshot, folder, pages, *, workers):
+    settings = {k: snapshot.manifest.get(k) for k in ("sea_level_m", "extent_m")}
+    job = partial(_page, source=snapshot.source, folder=folder, manifest=settings)
+    with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("fork")) as pool:
+        list(pool.map(job, pages.items()))
+
+
+def _linked_leads(leads, links):
+    for lead in leads:
+        link = links.get((lead["tile"], lead["uid"]))
+        yield dict(lead, comparison=link) if link else lead
+
+
+def review_map(snapshot, folder, changes, *, workers, survey=None, places=()):
     manifest = snapshot.manifest
     rows, pages = _rows(snapshot.slug, changes)
     revised = {(r["tile"], r["uid"]) for r in rows}
@@ -194,13 +211,10 @@ def review_map(snapshot, folder, changes, *, workers, survey=None):
     links = {(r["tile"], r["uid"]): r["comparison"] for r in rows if r["status"] == "revised"}
     rows.extend(lost_contacts(snapshot, folder, changes, links=links))
     rows.extend(r for r in survey.get("supports", []) if (r["tile"], r["uid"]) not in revised)
-    for lead in floors.get("leads", []) + sheets.get("leads", []):
-        link = links.get((lead["tile"], lead["uid"]))
-        rows.append(dict(lead, comparison=link) if link else lead)
-    job = partial(_page, source=snapshot.source, folder=folder,
-                  manifest={k: manifest.get(k) for k in ("sea_level_m", "extent_m")})
-    with ProcessPoolExecutor(max_workers=workers, mp_context=multiprocessing.get_context("fork")) as pool:
-        list(pool.map(job, pages.items()))
+    rows.extend(_linked_leads(floors.get("leads", []) + sheets.get("leads", []), links))
+    pages.update(link_views(snapshot, rows, page_size=PAGE_SIZE))
+    annotate(rows, places)
+    _write_pages(snapshot, folder, pages, workers=workers)
     data = dict(slug=snapshot.slug, tiles=len(snapshot.tiles), changed_tiles=len(changes),
                 instances=sum(len(v.get("instances", [])) for v in snapshot.jobs.values()),
                 families=sum(len(v.get("families", [])) for v in snapshot.jobs.values()),
@@ -218,5 +232,4 @@ def render_index(output, maps):
     if template.count(ANCHOR) != 1:
         raise ValueError("missing or ambiguous coverage anchor")
     payload = json.dumps(maps, separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")
-    with (output / "coverage.html").open("x", encoding="utf-8") as handle:
-        handle.write(template.replace(ANCHOR, payload))
+    write_text(output / "coverage.html", template.replace(ANCHOR, payload))

@@ -34,6 +34,67 @@ class Constant:
 
 
 class DeltaGradeTests(unittest.TestCase):
+    def test_road_ends_before_destroyed_wall_and_meets_the_west_bank(self):
+        ring = [(6824.44, 4301.39), (6817.26, 4303.27), (6810.1, 4305.3), (6802.97, 4307.5),
+                (6795.88, 4309.89), (6798.51, 4317.34), (6805.39, 4315.02), (6812.33, 4312.87),
+                (6819.33, 4310.89), (6826.38, 4309.04), (6833.47, 4307.29), (6840.6, 4305.62),
+                (6862.14, 4300.73), (6860.36, 4293.04), (6838.83, 4297.93), (6831.64, 4299.62)]
+
+        class Wall:
+            def sample(self, x, z, *, raw=False):
+                if raw:
+                    return 5. if x < 6861. else 21.2
+                return 4.13 if z < 4312. else 4.61
+
+        faces = grades.wall_approach(ring, None, Wall())
+        self.check_plan(ring, faces)
+        samples = np.array([[6797.3, 4313.6], [6805., 4311.], [6840., 4302.], [6859., 4297.]])
+        np.testing.assert_allclose(heights(faces, samples), [4.45, 5., 5., 5.], atol=.05)
+        self.assertFalse(np.isfinite(heights(faces, np.array([[6868., 4295.]]))[0]))
+        self.assertIsNone(grades.wall_approach(ring, None, Constant()))
+        self.assertIsNone(grades.wall_approach(ring, faces, Wall()))
+
+    def test_roof_at_tunnel_does_not_lift_the_last_section_of_road(self):
+        ring = [(5596.61, 3375.89), (5589.2, 3378.59), (5590.85, 3383.13),
+                (5593.74, 3384.89), (5599.18, 3382.91)]
+
+        class Entrance:
+            def sample(self, x, z, *, raw=False):
+                return (17.5 if z < 3379. else 24.4) if raw else 13.
+
+        fresh = grades.tunnel(ring, None, Entrance())
+        self.check_plan(ring, fresh)
+        self.assertAlmostEqual(float(fresh[:, :, 1].max()), 17.5, places=3)
+        self.assertIsNone(grades.tunnel(ring, None, Constant()))
+
+    def test_station_approach_meets_the_ground_below_the_stop(self):
+        ring = [(6190.71, 4403.56), (6190.74, 4409.91), (6198.64, 4409.87), (6198.6, 4403.51)]
+
+        class Stop:
+            def sample(self, x, z, *, raw=False):
+                return (24.3 if z < 4406 else 5.1) if raw else 4.8
+
+        faces = grades.station(ring, None, Stop())
+        self.check_plan(ring, faces)
+        self.assertLess(float(faces[:, :, 1].min()), 4.8)
+        self.assertAlmostEqual(float(faces[:, :, 1].max()), 5.1, places=3)
+        self.assertIsNone(grades.station(ring, None, Constant()))
+
+    def test_coastal_surface_break_stays_at_the_measured_ledge(self):
+        ring = [(3068.17, 3858.), (3068.87, 3866.67), (3148.89, 3849.06),
+                (3151.13, 3848.18), (3165.45, 3842.64), (3162.48, 3835.33),
+                (3148.43, 3840.77)]
+
+        class Coast:
+            def sample(self, x, z, *, raw=False):
+                return (32.1 if x < 3149 else 24.3) if raw else 20.
+
+        faces = grades.coast(ring, None, Coast())
+        self.check_plan(ring, faces)
+        pts = np.array([[3107., 3857.], [3146., 3846.], [3152., 3844.], [3163., 3839.]])
+        np.testing.assert_allclose(heights(faces, pts), [32.1, 32.1, 24.35, 24.35], atol=.01)
+        self.assertIsNone(grades.coast(ring, None, Constant()))
+
     def check_plan(self, ring, faces):
         self.assertTrue(np.isfinite(faces).all())
         a, b, c = faces.astype(float).transpose(1, 0, 2)

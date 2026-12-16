@@ -9,6 +9,19 @@ from rules import replacement, special
 
 
 class RebuildTests(unittest.TestCase):
+    def test_surveyed_industrial_layouts_are_exclusive_to_their_maps(self):
+        from test_coil_plates import fixture as lumber
+        from test_ship_platforms import fixture as shipyard
+
+        for slug, kind, fixture in [('deston', 'coil_plate', lumber),
+                                    ('taego', 'ship_platform', shipyard)]:
+            parts, old = fixture()
+            self.assertEqual(special(slug, parts), kind)
+            self.assertIsNone(special('paramo', parts))
+            repaired = replacement(kind, parts, old, field=None, fallback=self.fail)
+            self.assertIsNotNone(repaired)
+            np.testing.assert_array_equal(repaired['slab_0'], old['slab_0'])
+
     def test_standalone_quay_cranes_are_separate_from_the_lighthouse(self):
         import quay_cranes
         base, top, *_ = quay_cranes.PAIRS[0]

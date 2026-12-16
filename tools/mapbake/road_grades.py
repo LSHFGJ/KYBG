@@ -35,6 +35,14 @@ def gap(key, i, dimensions):
 # common edge in both meshes. Each changed panel must still have its old shape.
 RUNS = {
     "deston": [
+        (5., [Panel("26_16", 3, None, site=(6829.05, 4304.64, 522.86), fit=delta_grades.wall_approach),
+              Panel("26_16", 5, 21.2)]),
+        (17.5, [Panel("21_13", 0, 17.5),
+                Panel("21_13", 4, 22.2955, site=(5594.29, 3380.56, 56.22), fit=delta_grades.tunnel)]),
+        (24.35, [Panel("12_14", 6, 24.35),
+                 Panel("12_15", 0, 32.1, site=(3117.49, 3852.97, 768.67), fit=delta_grades.coast)]),
+        (5.1, [gap("24_17", 2, (6194.76, 4422.59, 200.6)),
+               Panel("24_17", 4, 9.7795, site=(6194.67, 4406.71, 50.17), fit=delta_grades.station)]),
         (13.345, [Panel("21_21", 0, 13.345), gap("21_20", 1, (5402.68, 5374.08, 56.8))]),
         (32.348, [Panel("20_11", 0, 32.348), gap("19_11", 2, (5118.52, 2829.18, 49.6))]),
         (2.5, [Panel("22_17", 0, 2.5), gap("22_16", 1, (5642.79, 4337.68, 300.))]),
@@ -129,7 +137,7 @@ def _replace(panel, ring, level, *, field):
     if before and abs(before["deck_0"][:, :, 1].max()-panel.old) > .01:
         return None
     if panel.fit:
-        new = panel.fit(ring, before["deck_0"], field)
+        new = panel.fit(ring, before.get("deck_0"), field)
     else:
         new = prism(Polygon(ring), bottom=level-massing.SLAB_M, top=level)
     return (panel, before, new) if new is not None and len(new) else None
@@ -182,5 +190,9 @@ def apply(rings, schedule, edits, *, report):
         horizons.append((None, layers))
         parts = [dict(name="Road surface", key=f"{panel.key}/deck/{index}")]
         kind = "road_grade" if old else "road_link"
+        if panel.fit is delta_grades.wall_approach:
+            kind = "wall_approach"
+        if panel.fit in (delta_grades.coast, delta_grades.terraces):
+            kind = "road_terrace"
         notes.append(report(kind, parts, old, fresh=layers))
     return [ring for i, ring in enumerate(rings) if i not in schedule]

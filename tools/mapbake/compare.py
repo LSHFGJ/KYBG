@@ -12,6 +12,7 @@ import numpy as np
 
 from glb_mesh import TILE_SIZE
 from mesh_io import read_mesh
+from output_budget import write_text
 
 
 TEMPLATE = Path(__file__).with_suffix(".html")
@@ -156,8 +157,5 @@ def write_comparison(source: Path, revised: Path, output: Path, *, sites=None,
     if sites is None and views:
         # The original Boatyard overview has a hand-tuned camera.
         views[0].update(pan=[-0.025, 0.045], zoom=1.12)
-    with output.open("x", encoding="utf-8") as page:
-        page.write(prefix)
-        for chunk in json.JSONEncoder(separators=(",", ":"), allow_nan=False).iterencode(views):
-            page.write(chunk.replace("<", r"\u003c"))
-        page.write(suffix)
+    data = json.dumps(views, separators=(",", ":"), allow_nan=False).replace("<", r"\u003c")
+    write_text(output, prefix + data + suffix)

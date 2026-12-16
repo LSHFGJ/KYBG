@@ -3,15 +3,15 @@ from concurrent.futures import ProcessPoolExecutor
 from functools import partial
 import json
 import multiprocessing
-from shutil import copyfile
 
 import framing
 import numpy as np
 import pack_overview
 
-from bake import OVERVIEW, _pack_tile, _row, write_json
+from bake import OVERVIEW, _pack_tile, _row, check_tile_limits, write_json
 from batch import _replace
 from mesh_io import read_mesh
+from output_budget import copyfile, write_bytes
 
 MAPS = tuple(pack_overview.SLUGS)
 VARIANTS = ("exact_zstd", "zstd", "exact", "packed")
@@ -72,7 +72,7 @@ def _stabilize(path):
             if len(kept) != len(faces):
                 updates[name] = kept
     if updates:
-        path.write_bytes(_replace(blob, updates))
+        write_bytes(path, _replace(blob, updates))
 
 
 def _overview(revised, original, slug):
@@ -82,6 +82,7 @@ def _overview(revised, original, slug):
     else:
         blob = (original / "exact_zstd" / slug / "overview.ktile").read_bytes()
     raw = framing.unpack(blob)
+    check_tile_limits(raw, slug + "/overview.ktile")
     compressed = framing.packet(raw, framing.ZLIB)
     if framing.unpack(compressed) != raw:
         raise ValueError(f"overview compression mismatch for {slug}")
@@ -100,7 +101,7 @@ def write_map(snapshot, rows, revised, *, original, output, workers):
     for variant in VARIANTS:
         folder = output / variant / slug
         folder.mkdir(parents=True)
-        (folder / "overview.ktile").write_bytes(zstd if variant.endswith("zstd") else zlib)
+        write_bytes(folder / "overview.ktile", zstd if variant.endswith("zstd") else zlib)
     modified = {tile.stem for tile in (revised / "tiles").glob("*.glb")}
     if not modified <= snapshot.tiles.keys():
         raise ValueError("unlisted revised tile")

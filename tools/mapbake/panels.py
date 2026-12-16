@@ -28,6 +28,7 @@ import woodhouse_roofs
 from batch import _replace
 from bake import OVERVIEW
 from forms import Mesh, prism
+from output_budget import write_bytes
 from mesh_io import read_mesh
 from neighbours import Neighbours
 from rebuild import EMPTY, _report
@@ -225,10 +226,10 @@ def complete(snapshot, revised, changes):
         layers, notes, faces = _restore(candidates, blob, field=snapshot.field, nearby=nearby)
         if not layers:
             continue
-        (cells.tiles / (key + ".glb")).write_bytes(_replace(blob, layers))
+        write_bytes(cells.tiles / (key + ".glb"), _replace(blob, layers))
         cells.include(key, faces)
         changes.setdefault(key, []).extend(notes)
         label = "City_" + key
         updates[label] = np.concatenate([overview.get(label, EMPTY), *faces])
     if updates:
-        path.write_bytes(_replace(original, updates))
+        write_bytes(path, _replace(original, updates))

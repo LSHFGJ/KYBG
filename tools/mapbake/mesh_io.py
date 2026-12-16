@@ -82,13 +82,20 @@ def append_indices(doc, binary, indices):
     return len(doc["accessors"]) - 1
 
 
-def compact_mesh(doc, binary, values):
+def compact_mesh(doc, binary, values, *, terrain=False):
     flat = values.reshape(-1, 3)
-    normals = glb_mesh.derive_normal(flat, np.arange(len(flat)).reshape(-1, 3))
-    vertices = np.concatenate((flat, normals.astype(np.float32)), axis=1)
-    unique, indices = np.unique(vertices, axis=0, return_inverse=True)
-    return {"attributes": {"POSITION": append_accessor(doc, binary, unique[:, :3]),
-                           "NORMAL": append_accessor(doc, binary, unique[:, 3:])},
+    if terrain:
+        # Dense approach tiles are continuous height fields. A separate normal
+        # per triangle corner can overflow the overview's native vertex limit.
+        points, indices = np.unique(flat, axis=0, return_inverse=True)
+        normals = glb_mesh.derive_normal(points, indices.reshape(-1, 3))
+    else:
+        normals = glb_mesh.derive_normal(flat, np.arange(len(flat)).reshape(-1, 3))
+        vertices = np.concatenate((flat, normals.astype(np.float32)), axis=1)
+        unique, indices = np.unique(vertices, axis=0, return_inverse=True)
+        points, normals = unique[:, :3], unique[:, 3:]
+    return {"attributes": {"POSITION": append_accessor(doc, binary, points),
+                           "NORMAL": append_accessor(doc, binary, normals)},
             "indices": append_indices(doc, binary, indices)}
 
 
@@ -127,6 +134,13 @@ def new_extras(name):
     return {"role": match[1], "level": int(match[2])}
 
 
+def checked_triangles(values):
+    values = np.asarray(values, dtype=np.float32)
+    if values.ndim != 3 or values.shape[1:] != (3, 3) or not np.isfinite(values).all():
+        raise ValueError("expected finite triangles with shape [N,3,3]")
+    return values
+
+
 def replace_mesh(blob, updates):
     doc, data = load(blob)
     read_mesh(blob)
@@ -134,9 +148,7 @@ def replace_mesh(blob, updates):
     nodes = {node["name"]: node for node in doc["nodes"] if "name" in node}
     removed = set()
     for name, values in updates.items():
-        values = np.asarray(values, dtype=np.float32)
-        if values.ndim != 3 or values.shape[1:] != (3, 3) or not np.isfinite(values).all():
-            raise ValueError("expected finite triangles with shape [N,3,3]")
+        values = checked_triangles(values)
         node = nodes.get(name)
         if not len(values):
             if node is not None:
@@ -147,7 +159,7 @@ def replace_mesh(blob, updates):
             doc["nodes"].append(node)
             doc["scenes"][doc.get("scene", 0)]["nodes"].append(len(doc["nodes"]) - 1)
         old = doc["meshes"][node["mesh"]]["primitives"][0] if "mesh" in node else {}
-        primitive = compact_mesh(doc, binary, values)
+        primitive = compact_mesh(doc, binary, values, terrain=name.startswith("Low_"))
         material = old.get("material", role_material(doc, node))
         if material is not None:
             primitive["material"] = material

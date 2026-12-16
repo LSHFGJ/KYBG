@@ -39,17 +39,26 @@ class StepTests(unittest.TestCase):
         self.assertEqual("review", row["status"])
         self.assertIn("20.4 m", row["reason"])
         self.assertIn("1_2", row["reason"])
+        self.assertEqual([8.4, 28.8], row["levels_m"])
+        self.assertIn("deck 8.4 m", row["reason"])
         self.assertEqual([], review(pair(8.4, 8.4))["leads"])
 
     def test_lane_to_bank_transition_and_missing_evidence(self):
         self.assertEqual([], review(pair(8.4, 8.45, name="Ground"))["leads"])
         gap, = review(pair(8.4, 2.1, name="Ground"))["leads"]
         self.assertIn("6.3 m", gap["reason"])
+        self.assertIn("ground 2.1 m", gap["reason"])
         tiles = pair(8.4, 8.4)
         tiles["1_2"] = {}
         missing, = review(tiles)["leads"]
         self.assertEqual("context", missing["status"])
         self.assertEqual(0, review({"1_1": {}, "1_2": {}})["checked"])
+
+    def test_partial_deck_evidence_has_a_mixed_label(self):
+        tiles = pair(8.4, 2.1, name="Ground")
+        tiles["1_2"]["deck_0"] = prism(box(0, 6, 3., 12), bottom=1.85, top=2.3)
+        row, = review(tiles)["leads"]
+        self.assertIn("deck and ground 2.1 m", row["reason"])
 
     def test_equivalent_source_endpoints_join_despite_roundoff(self):
         snap = sample_map()

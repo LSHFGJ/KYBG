@@ -81,7 +81,9 @@ class OfflineVillageSpansTest(unittest.TestCase):
             return
         self.assertTrue(spans.matches('rondo', group))
         faces = spans.build(group, {'wall_0': np.ones((1, 3, 3))}, field)['deck_0']
-        self.assertEqual((144 if tile == '8_14' else 168, 3, 3), faces.shape)
+        # Four triangles apiece for the surface, soffit and sides, plus both ends.
+        sections = 6 if tile == '8_14' else 7
+        self.assertEqual((12 * sections + 8, 3, 3), faces.shape)
         self.assertTrue(np.isfinite(faces).all())
         origin, ends = ((6516.47, 3560.65), (-20, 32)) if tile == '25_13' else (
             (2263.09, 3821.73), (-43, 43))

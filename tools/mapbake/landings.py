@@ -12,7 +12,7 @@ SPAN_TYPES = {
     "castle_span", "forklift_span", "outer_span", "north_span",
     "construction_span", "work_span", "wide_span", "causeway", "urban_span",
     "canal_span", "curve_span", "east_span", "winter_span", "junction_span",
-    "channel_span",
+    "channel_span", "garden_span", "quarry_span",
 }
 CONTACT_M = .35
 DROP_M = .25

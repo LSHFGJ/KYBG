@@ -43,7 +43,7 @@ def review(parts, *, has_deck, slug="erangel", extra=False):
 
 def families(raw, models, slug):
     instances = {uid: dict(name=models[row[0]]["name"], transform=row[1:7], key=uid,
-                           model=row[0], height=row[7])
+                           model=row[0], origin_height_m=row[7])
                  for uid, row in raw.get("instances", [])}
     for family in raw.get("families", []):
         yield [instances[uid] for uid in family], False

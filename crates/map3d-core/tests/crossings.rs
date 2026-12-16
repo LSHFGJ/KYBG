@@ -3,6 +3,8 @@ use std::{collections::BTreeSet, env, fs, path::Path};
 
 #[path = "crossings/approaches.rs"]
 mod approaches;
+#[path = "crossings/boardwalks.rs"]
+mod boardwalks;
 #[path = "crossings/buildings.rs"]
 mod buildings;
 #[path = "crossings/junctions.rs"]

@@ -10,7 +10,7 @@ from tiled_pipeline.model_blocks import read_slice
 
 from rules import special, replacement
 from survey import heights
-from town_spans import BOUNDS, L01, L04
+from town_spans import BOUNDS, DECK_DEPTH, L01, L04, OLD
 
 ROOT = Path("target/atlas-input/rondo")
 
@@ -47,7 +47,7 @@ def actual_groups():
         models.update(read_slice(ROOT/"models.pack", span))
     wanted = {"14_3": [62], "10_10": [15, 16], "7_9": [23, 24], "8_2": [27],
               "11_2": [20], "9_10": [5], "24_9": [1], "24_10": [0], "30_10": [493],
-              "12_13": [49]}
+              "12_13": [49], "12_1": [14], "13_3": [2], "23_11": [47]}
     field = packed_map.open_field(ROOT, data["field"])
     for job in data["jobs"]:
         if job["id"] not in wanted:
@@ -62,6 +62,33 @@ def actual_groups():
 
 
 class ChannelTest(unittest.TestCase):
+    def test_deck_has_no_internal_partitions_at_panel_joints(self):
+        faces = construct(components(), Banks())["deck_0"]
+        _, ids = np.unique(faces.reshape(-1, 3), axis=0, return_inverse=True)
+        triangles = ids.reshape(-1, 3)
+        directed = triangles[:, ((0, 1), (1, 2), (2, 0))].reshape(-1, 2)
+        edges = np.sort(directed, axis=1)
+        _, counts = np.unique(edges, axis=0, return_counts=True)
+        self.assertEqual(set(counts), {2})
+        self.assertEqual(len(np.unique(directed, axis=0)), len(directed))
+
+    def test_old_bridge_pads_rest_on_the_bank_below_the_road(self):
+        parts = [part(OLD, [0., 1., -1., 0., 0., 0.], .78),
+                 part(L04, [0., -.65, .65, 0., 0., 12.35], 1.52),
+                 part(L04, [0., .65, .65, 0., 0., -12.35], 1.52)]
+        field = Banks()
+        result = construct(parts, field)
+        walls = result["wall_0"]
+        self.assertLess(float(walls[:, :, 1].max()), 2.)
+        for x in (-3.655, 3.655):
+            for z in (-7.16, -3.355, 3.355, 7.16):
+                pts = walls.reshape(-1, 3)
+                pts = pts[(abs(pts[:, 0]-x) < .3) & (abs(pts[:, 2]-z) < .3)]
+                self.assertGreaterEqual(len(pts), 8)
+                self.assertLessEqual(pts[:, 1].min(), field.sample(x, z))
+                self.assertGreaterEqual(pts[:, 1].max(), 2.-DECK_DEPTH)
+        self.assertTrue((abs(walls[:, :, 0]) > 3.).all())
+
     def test_paired_approaches_require_opposite_ends_and_matching_seams(self):
         parts = components()
         self.assertEqual(special("rondo", parts), "channel_span")
@@ -114,7 +141,7 @@ class ChannelTest(unittest.TestCase):
                 self.assertEqual(special("rondo", parts), "channel_span")
                 self.assertIsNotNone(result)
                 self.check_surface(result["deck_0"], parts, field)
-        self.assertEqual(len(seen), 12)
+        self.assertEqual(len(seen), 15)
 
     def check_surface(self, faces, parts, field):
         endpoints = [p for p in parts if p["name"].endswith(("_L_04", "_L_03"))]

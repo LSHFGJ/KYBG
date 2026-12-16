@@ -55,11 +55,18 @@ def _probes(edge, pair):
 
 def _surface(layers, probes):
     deck = heights(layers.get("deck_0", EMPTY), probes)
-    if np.all(np.isfinite(deck)):
-        return deck, True
+    on_deck = np.isfinite(deck)
+    if on_deck.all():
+        return deck, on_deck
     # A spline may end cleanly on the ground without a separate bridge surface.
     ground = heights(layers.get("Ground", EMPTY), probes)
-    return np.where(np.isfinite(deck), deck, ground), np.isfinite(deck).any()
+    return np.where(on_deck, deck, ground), on_deck
+
+
+def _source(on_deck):
+    if on_deck.all():
+        return "deck"
+    return "deck and ground" if on_deck.any() else "ground"
 
 
 def _lead(edge, pair, readings):
@@ -67,16 +74,20 @@ def _lead(edge, pair, readings):
     a, b = readings[0][0], readings[1][0]
     valid = np.isfinite(a) & np.isfinite(b)
     status = "context"
+    levels = []
     reason = f"Not enough paired surfaces at a road edge shared with {other}."
     if valid.sum() >= 2:
         step = np.median(abs(a[valid]-b[valid]))
         if step <= MAX_STEP:
             return None
         status = "review"
-        reason = f"A {step:.1f} m step across a road edge shared with {other}. Check the adjoining grades."
+        levels = [round(float(np.median(v[valid])), 2) for v in (a, b)]
+        left, right = (_source(on_deck[valid]) for _, on_deck in readings)
+        reason = (f"A {step:.1f} m step across a road edge shared with {other}. "
+                  f"Median elevations are {left} {levels[0]:.1f} m and {right} {levels[1]:.1f} m.")
     x, z = np.mean(edge, axis=0)
     return dict(tile=owner, uid=f"{owner}/deck/{first}-{other}/{second}@{x:.2f},{z:.2f}",
-                kind="road step", model="Road surface", status=status, reason=reason,
+                kind="road step", model="Road surface", status=status, reason=reason, levels_m=levels,
                 x=round(float(x), 2), z=round(float(z), 2))
 
 
@@ -95,7 +106,7 @@ def inspect_steps(snapshot, revised):
         if probes is None:
             continue
         readings = [_surface(tile(p[0]), points) for p, points in zip(pair, probes)]
-        if not any(has_deck for _, has_deck in readings):
+        if not any(on_deck.any() for _, on_deck in readings):
             continue
         checked += 1
         lead = _lead(edge, pair, readings)
