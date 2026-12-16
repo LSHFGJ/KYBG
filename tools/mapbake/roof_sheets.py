@@ -82,7 +82,8 @@ def _finding(patch, field, top):
     return row
 
 
-def inspect_sheets(snapshot, scan):
+def projected_sheets(snapshot):
+    """Return the contributing placement at each sampled cell before comparing the mesh."""
     field = getattr(snapshot.field, "field", snapshot.field)
     plans = {k: _sheet(m) for k, m in snapshot.models.items()}
     cells, checked = {}, 0
@@ -92,6 +93,12 @@ def inspect_sheets(snapshot, scan):
             if plan is not None:
                 identity = key, uid, snapshot.models[row[0]]["name"]
                 checked += _project((identity, row, plan), field, cells)
+    return cells, checked
+
+
+def inspect_sheets(snapshot, scan):
+    field = getattr(snapshot.field, "field", snapshot.field)
+    cells, checked = projected_sheets(snapshot)
     missing = {p: entry for p, entry in cells.items()
                if scan.top[p] < min(field.surface[p], entry[0]) - HEIGHT_ERROR}
     leads = [_finding(patch, field, scan.top) for patch in _patches(missing)
