@@ -21,7 +21,7 @@ ROW = ["l4", .65, 0, 0, .65, 0., 0., 5.52]
 
 
 class ContactTests(unittest.TestCase):
-    def test_reads_three_lanes_and_handles_mirrored_or_rotated_approaches(self):
+    def test_handles_mirrored_or_rotated_approaches(self):
         self.assertTrue(bank_contact.joined(ROW, approach()))
         rotated = [ROW[0], 0., -.65, -.65, 0., 310., 480., ROW[7]]
         layers = approach()
@@ -99,3 +99,15 @@ class ContactTests(unittest.TestCase):
         layers = approach()
         layers['deck_0'] = np.concatenate((layers['deck_0'], wall))
         self.assertFalse(bank_contact.joined(ROW, layers))
+
+    def test_sloped_vertical_fascia_is_compared_at_the_actual_overlap(self):
+        layers = approach()
+        for faces in layers.values():
+            faces[:, :, 1] += faces[:, :, 2] * .2
+        fascia = np.array([[[-10., 5.2, -4.], [-10., 6.8, 4.], [-10., 5., -4.]],
+                           [[-10., 5., -4.], [-10., 6.8, 4.], [-10., 6.6, 4.]]])
+        self.assertTrue(bank_contact.joined(ROW, dict(layers, wall_0=fascia)))
+        raised = fascia + [0., .24, 0.]
+        self.assertFalse(bank_contact.joined(ROW, dict(layers, wall_0=raised)))
+        overhead = fascia + [0., 2.7, 0.]
+        self.assertTrue(bank_contact.joined(ROW, dict(layers, roof_0=overhead)))

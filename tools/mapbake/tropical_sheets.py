@@ -131,9 +131,10 @@ def _pieces(outline, facets):
             yield shape
 
 
-def _patches(parts, frame):
+def _patches(parts, frame, supports=None):
+    bearing = frame[4] if supports is None else union_all([frame[4], supports])
     return [shape for p in parts if p['name'] == DOCK
-            for shape in _pieces(*_fragments(p, frame)) if shape.intersection(frame[4]).area > .02]
+            for shape in _pieces(*_fragments(p, frame)) if shape.intersection(bearing).area > .02]
 
 
 def _covered(shape, layers, frame):
@@ -281,11 +282,12 @@ def restore(parts, layers, field):
         ribs = _ribs(parts, field, frame)
         if feet is None or ribs is None:
             return None
-        shape = union_all(_patches(parts, frame))
-        if shape.is_empty or not _covered(shape, layers, frame).is_empty:
-            return None
         mesh = _skeleton(parts, frame, (feet, ribs))
         if mesh is None:
+            return None
+        supports = _covered(frame[4].buffer(5), {'roof_0': mesh.faces('roof_0')}, frame)
+        shape = union_all(_patches(parts, frame, supports))
+        if shape.is_empty or not _covered(shape, layers, frame).is_empty:
             return None
         faces = _faces(shape, frame)
         return {'roof_0': np.concatenate((mesh.faces('roof_0'), faces)),

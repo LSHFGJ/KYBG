@@ -16,6 +16,10 @@ COUNTS = {MAIN: 1, 'Baltic_Military_UtilitiesInteriorColumns_01': 1,
           'SM_Baltic_Gantry_Crane01_03': 2, 'SM_Baltic_Gantry_Crane01_04': 1,
           'SM_Baltic_WaterContainer_02': 60, 'SM_Baltic_monitor_consoles_02': 22}
 SMOKE = 'Military_UtilitiesSmokeStacks_01'
+ROOMS = {'Baltic_Military_UtilitiesRoom_02': (11.27, 503.26, [18.3, -6.46, -4.1, 35.83, 22.54, 11.05]),
+         'Baltic_Military_UtilitiesRoom_03': (11.34, 556.28, [-29.55, -48.87, -4.1, -6.48, -20., 11.12])}
+ROOM_BOUNDS = {'Baltic_Military_UtilitiesRoom_02': [4628.67, 6399.92, 4646.2, 6428.92],
+               'Baltic_Military_UtilitiesRoom_03': [4670.98, 6442.52, 4694.05, 6471.33]}
 ALIGNED = ('Baltic_Military_UtilitiesInteriorColumns_01', 'Baltic_Military_UtilitiesRamp_01',
            'Baltic_Military_UtilitiesRoom_02', 'Baltic_Military_UtilitiesRoom_03')
 
@@ -108,6 +112,41 @@ def _solid(polygon, *, bottom, top):
     return faces[area > 1e-7]
 
 
+def _facet_shape(facet):
+    shape = Polygon()
+    for ring in facet['outlines']:
+        shape = shape.symmetric_difference(Polygon(ring).buffer(0))
+    return shape
+
+
+def _room_shape(part):
+    height, area, bounds = ROOMS[part['name']]
+    if not np.allclose(part['local_bounds_m'], bounds, atol=.02, rtol=0):
+        raise ValueError('unexpected room dimensions')
+    if not np.isclose(part['vertical_bounds_m'][1], height, atol=.02, rtol=0):
+        raise ValueError('unexpected room height')
+    shape = unary_union([_facet_shape(facet) for facet in part['roof_facets']])
+    if not shape.is_valid or not np.isclose(shape.area, area, atol=.1, rtol=0):
+        raise ValueError('unexpected room roof projection')
+    if not np.allclose(shape.bounds, ROOM_BOUNDS[part['name']], atol=.03, rtol=0):
+        raise ValueError('unexpected room roof placement')
+    return shape
+
+
+def _room_caps(parts, main):
+    caps = []
+    for part in parts:
+        if part['name'] not in ROOMS:
+            continue
+        top = ROOMS[part['name']][0]
+        shape = _room_shape(part).difference(main)
+        cap = _solid(shape, bottom=top-.08, top=top)
+        if not len(cap):
+            raise ValueError('empty room roof')
+        caps.append(cap)
+    return caps
+
+
 def _valid_old_roof(roof):
     if roof.shape != (94, 3, 3) or not np.isfinite(roof).all():
         return False
@@ -130,13 +169,18 @@ def _rebuild_roofs(parts, old, roof):
         return None
     result = dict(old)
     result['roof_9'] = crane_cap
-    result['roof_2'] = np.concatenate((old.get('roof_2', cap[:0]), cap)).astype('<f4')
+    room_caps = _room_caps(parts, polygon)
+    result['roof_2'] = np.concatenate((cap, *room_caps)).astype('<f4')
     return result
 
 
 def build(parts, old, field):
     try:
         if not matches('erangel', parts):
+            return None
+        # The isolated source group has one shared cap. An existing lower
+        # roof may already cover a room or a newly separated structure.
+        if {name for name in old if name.startswith('roof_')} != {'roof_9'}:
             return None
         roof = old['roof_9']
         if not _valid_old_roof(roof):

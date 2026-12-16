@@ -5,6 +5,7 @@ import struct
 import unittest
 
 import numpy as np
+from shapely import transform
 from shapely.geometry import Point, Polygon, box
 from shapely.ops import unary_union
 from tiled_pipeline import architecture, packed_map
@@ -24,6 +25,18 @@ def top_shape(faces):
     triangles = faces[np.all(abs(faces[:, :, 1] - top) < .002, axis=1)]
     polys = [Polygon(t[:, [0, 2]]) for t in triangles]
     return unary_union([p for p in polys if p.is_valid and p.area > .00001])
+
+
+def local_rings(body):
+    t = np.asarray(body['transform'], dtype=float)
+    inverse = np.linalg.inv(t[:4].reshape(2, 2))
+    return [(np.asarray(ring) - t[4:]) @ inverse for ring in body['outlines']]
+
+
+def local_shape(shape, body):
+    t = np.asarray(body['transform'], dtype=float)
+    inverse = np.linalg.inv(t[:4].reshape(2, 2))
+    return transform(shape, lambda points: (points - t[4:]) @ inverse)
 
 
 def family_models(rows, model_index):
@@ -137,6 +150,60 @@ class LumberTest(unittest.TestCase):
         self.assertIsNotNone(lumber.build(parts, old, None))
         parts, _ = load_family('10_17/b/20')
         self.assertFalse(lumber.matches('vikendi', parts))
+
+    def check_registered_warehouse(self, uid):
+        parts, old = load_family(uid)
+        body = next(p for p in parts if p['name'] == lumber.BODY)
+        reference = next(p for p in self.parts if p['name'] == lumber.BODY)
+        machine = next(p for p in parts if p['name'] == lumber.MACHINE)
+        rings, expected = local_rings(body), local_rings(reference)
+        self.assertFalse(Polygon(body['outlines'][0]).is_valid)
+        self.assertEqual(len(expected), len(rings))
+        for actual, original in zip(rings, expected):
+            np.testing.assert_allclose(original, actual, atol=1e-8, rtol=0)
+        out = lumber.build(parts, old, None)
+        self.assertIsNotNone(out)
+        self.check_registered_slabs(body, machine, old, out=out, reference=Polygon(expected[0]))
+        for name in old:
+            if name not in ('slab_1', 'slab_2'):
+                self.assertIs(old[name], out[name])
+        return parts, old
+
+    def check_registered_slabs(self, body, machine, old, *, out, reference):
+        prop = lumber._outline(machine)
+        center = Point(body['transform'][4:])
+        for name in ('slab_1', 'slab_2'):
+            before, after = top_shape(old[name]), top_shape(out[name])
+            self.assertLess(local_shape(before, body).symmetric_difference(reference).area, .05)
+            self.assertTrue(before.covers(center))
+            self.assertFalse(after.covers(center))
+            self.assertLess(after.symmetric_difference(before.intersection(prop)).area, .02)
+            self.assertAlmostEqual(float(old[name][:, :, 1].max()),
+                                   float(out[name][:, :, 1].max()), places=3)
+
+    def test_roundoff_outlines_are_registered_and_repaired(self):
+        for uid in ('18_6/b/24', '22_9/b/156'):
+            with self.subTest(uid=uid):
+                self.check_registered_warehouse(uid)
+
+    def test_invalid_changed_outline_and_foreign_slab_are_rejected(self):
+        parts, old = load_family('18_6/b/24')
+        changed = copy.deepcopy(parts)
+        body = next(p for p in changed if p['name'] == lumber.BODY)
+        body['outlines'][0][10] = (body['outlines'][0][10][0] + .2,
+                                   body['outlines'][0][10][1])
+        self.assertFalse(lumber._matches_reference_rings(body))
+        self.assertIsNone(lumber.build(changed, old, None))
+        slight = copy.deepcopy(parts)
+        body = next(p for p in slight if p['name'] == lumber.BODY)
+        body['outlines'][0][10] = (body['outlines'][0][10][0] + .001,
+                                   body['outlines'][0][10][1])
+        self.assertFalse(lumber._matches_reference_rings(body))
+        self.assertIsNone(lumber.build(slight, old, None))
+        foreign = dict(old, slab_1=prism(box(0, 0, 40, 40),
+                      bottom=float(old['slab_1'][:, :, 1].min()),
+                      top=float(old['slab_1'][:, :, 1].max())))
+        self.assertIsNone(lumber.build(parts, foreign, None))
 
 
 if __name__ == '__main__':

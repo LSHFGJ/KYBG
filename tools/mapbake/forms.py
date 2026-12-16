@@ -14,6 +14,19 @@ UP = np.array([0., 1., 0.])
 EAST = np.array([1., 0., 0.])
 
 
+def clip_polygon(poly, distances):
+    """Keep the nonpositive side of a plane, including any boundary segment."""
+    result = []
+    for i, current in enumerate(poly):
+        previous = poly[i - 1]
+        a, b = distances[i - 1], distances[i]
+        if (a < 0 < b) or (b < 0 < a):
+            result.append(previous + (current - previous) * (a / (a - b)))
+        if b <= 0:
+            result.append(current)
+    return np.asarray(result).reshape(-1, 3)
+
+
 def prism(plan, *, bottom, top):
     """Extrude a cut footprint, preserving disconnected regions and holes."""
     solid = Solid()

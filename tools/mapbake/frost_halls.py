@@ -5,7 +5,7 @@ import numpy as np
 from shapely.geometry import Polygon, box
 from shapely.ops import unary_union
 
-from forms import Mesh
+from forms import Mesh, clip_polygon
 
 WAREHOUSE = 'SM_VK_HS_Warehouse_01_UPDATED'
 SHEETS = {f'SM_Baltic_Roof_Sheet_{i:02d}': n
@@ -120,18 +120,6 @@ def _covered(old, house):
     return unary_union(polys).area if polys else 0.0
 
 
-def _clip(poly, distances):
-    result = []
-    for i, current in enumerate(poly):
-        previous = poly[i - 1]
-        a, b = distances[i - 1], distances[i]
-        if (a < 0 < b) or (b < 0 < a):
-            result.append(previous + (current - previous) * (a / (a - b)))
-        if b <= 0:
-            result.append(current)
-    return np.asarray(result).reshape(-1, 3)
-
-
 def _partition(poly, normal, limit):
     if len(poly) == 0:
         return poly, poly
@@ -140,7 +128,7 @@ def _partition(poly, normal, limit):
         return poly, np.empty((0, 3))
     if np.min(distances) >= -1e-8:
         return np.empty((0, 3)), poly
-    return _clip(poly, distances), _clip(poly, -distances)
+    return clip_polygon(poly, distances), clip_polygon(poly, -distances)
 
 
 def _under_roof(poly, fit):

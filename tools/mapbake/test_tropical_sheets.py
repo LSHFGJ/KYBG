@@ -6,7 +6,8 @@ import unittest
 
 import numpy as np
 from survey import heights
-from shapely.geometry import Polygon
+from shapely import union_all
+from shapely.geometry import Point, Polygon
 from shapely.ops import unary_union
 from tiled_pipeline import packed_map
 from tiled_pipeline.model_blocks import read_slice
@@ -68,7 +69,7 @@ class TropicalSheetsTest(unittest.TestCase):
                 result = subject.restore(parts, layers, self.field)
                 self.assertIsNotNone(result)
                 self.assertEqual(set(result), {'roof_0', 'wall_0'})
-                self.check_footings(parts, layers, result)
+                self.check_footings(parts, layers, result=result)
                 added = unary_union([Polygon(f[:, (0, 2)]) for f in result['roof_0']])
                 self.assertLess(source.difference(added).area, .02)
                 self.assertGreater(source.area, 100.)
@@ -77,7 +78,7 @@ class TropicalSheetsTest(unittest.TestCase):
                     a, b, c = faces.transpose(1, 0, 2)
                     self.assertTrue(np.linalg.norm(np.cross(b-a, c-a), axis=1).min() > 0.)
 
-    def check_footings(self, parts, layers, result):
+    def check_footings(self, parts, layers, *, result):
         posts = [p for p in parts if p['name'] == subject.POST]
         self.assertEqual(14, len(posts))
         centers = [Polygon(p['outlines'][0]).centroid.coords[0] for p in posts]
@@ -102,6 +103,47 @@ class TropicalSheetsTest(unittest.TestCase):
         moved = copy.deepcopy(parts)
         next(p for p in moved if p['name'] == subject.POST)['transform'][4] += 1
         self.assertIsNone(subject.restore(moved, layers, self.field))
+
+    def cross_frame_coverage(self, parts, layers, frame):
+        feet = subject._feet(parts, layers, frame)
+        ribs = subject._ribs(parts, self.field, frame)
+        skeleton = subject._skeleton(parts, frame, (feet, ribs))
+        pieces = [shape for part in parts if part['name'] == subject.DOCK
+                  for shape in subject._pieces(*subject._fragments(part, frame))]
+        supports = subject._covered(union_all(pieces), {'roof_0': skeleton.faces('roof_0')}, frame)
+        expanded = subject._patches(parts, frame, supports)
+        for piece in expanded:
+            self.assertTrue(piece.intersection(frame[4]).area > .02 or
+                            piece.intersection(supports).area > .02)
+        shape = union_all(expanded)
+        self.assertLess(shape.difference(union_all(pieces)).area, .001)
+        return shape
+
+    def test_uncovered_source_sheets_touch_verified_cross_frames(self):
+        cases = {
+            '12_13/b/129': [(3271, 3541), (3273, 3543), (3271, 3495)],
+            '7_7/b/295': [(1899, 1797), (1901, 1803)],
+            '7_7/b/361': [(1963, 1803), (1967, 1805)],
+            '7_7/b/608': [(2003, 1967), (2009, 1971)],
+        }
+        for owner, parts in self.candidates:
+            anchor = next(p['key'] for p in parts if p['key'] in subject.ANCHORS)
+            if anchor not in cases:
+                continue
+            frame = subject._frame(parts)
+            old = union_all(subject._patches(parts, frame))
+            layers = self.layers(owner)
+            shape = self.cross_frame_coverage(parts, layers, frame)
+            result = subject.restore(parts, layers, self.field)
+            self.assertIsNotNone(result)
+            for xy in cases.pop(anchor):
+                point = Point(xy)
+                self.assertFalse(old.covers(point), (anchor, xy))
+                self.assertTrue(shape.covers(point), (anchor, xy))
+                actual = heights(result['roof_0'], np.array([xy]))[0]
+                self.assertAlmostEqual(subject._height(np.array(xy), frame), actual, delta=.03)
+            self.assertAlmostEqual(old.area, union_all(subject._patches(parts, frame, Polygon())).area)
+        self.assertFalse(cases)
 
     def test_candidate_adds_to_existing_layers_and_rejects_changed_layouts(self):
         from panels import Candidate, _restore

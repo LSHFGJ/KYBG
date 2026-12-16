@@ -1,9 +1,11 @@
 """Limit machine-derived upper slabs in a verified Vikendi lumber yard."""
 from collections import Counter
+from hashlib import sha256
 
 import numpy as np
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
+from shapely.validation import make_valid
 
 from forms import prism
 
@@ -16,6 +18,9 @@ BODY_BOUNDS = [-12.91, -24.58, -2.18, 20.46, 24.58, 12.92]
 MACHINE_BOUNDS = [-4.03, -4.69, -.01, 3.87, 4.69, 8.43]
 RELATIVE = [0, .4, -.4, 0, -3.93, -16.69, -.01]
 TOL = .05
+# Centimetre-quantized local rings from the independently verified 10_17/b/18.
+BODY_RINGS_HASH = '8e2dcb6615dfc87fb3f3c5b4b226738a20f96869b6407498ebed6fa176b880a5'
+MAX_COLLAPSED_EDGE_M = .2
 
 
 def matches(slug, parts):
@@ -56,6 +61,50 @@ def _outline(part):
     return unary_union(polys)
 
 
+def _matches_reference_rings(part):
+    t = np.asarray(part['transform'], dtype=float)
+    inverse = np.linalg.inv(t[:4].reshape(2, 2))
+    digest = sha256()
+    for ring in part['outlines']:
+        local = (np.asarray(ring, dtype=float) - t[4:]) @ inverse * 100
+        if local.ndim != 2 or local.shape[1] != 2 or not np.isfinite(local).all():
+            return False
+        rounded = np.rint(local)
+        if np.max(np.abs(local - rounded), initial=0) > 1e-6:
+            return False
+        digest.update(len(ring).to_bytes(4, 'little'))
+        digest.update(rounded.astype('<i4').tobytes())
+    return digest.hexdigest() == BODY_RINGS_HASH
+
+
+def _repair_pieces(fixed):
+    pieces = list(fixed.geoms) if fixed.geom_type == 'GeometryCollection' else [fixed]
+    areas = [p for p in pieces if p.geom_type == 'Polygon']
+    remnants = [p for p in pieces if p.geom_type != 'Polygon']
+    if len(areas) != 1 or sum(p.length for p in remnants) > MAX_COLLAPSED_EDGE_M:
+        raise ValueError('unexpected reference repair')
+    return areas[0]
+
+
+def _repair_reference_ring(poly):
+    repaired = _repair_pieces(make_valid(poly))
+    if not repaired.is_valid or abs(repaired.area - poly.area) > 1e-5:
+        raise ValueError('unexpected repaired area')
+    return repaired
+
+
+def _body_outline(part):
+    try:
+        return _outline(part)
+    except ValueError:
+        if not _matches_reference_rings(part):
+            raise
+    polys = [Polygon(ring) for ring in part['outlines']]
+    if polys[0].is_valid or any(not p.is_valid or p.area <= 0 for p in polys[1:]):
+        raise ValueError('unexpected invalid reference rings')
+    return unary_union([_repair_reference_ring(polys[0]), *polys[1:]])
+
+
 def _validate(body, machine):
     for part, bounds, levels in ((body, BODY_BOUNDS, [0]),
                                   (machine, MACHINE_BOUNDS, [.1, 4.2, 6.45])):
@@ -64,7 +113,7 @@ def _validate(body, machine):
         cuts = sorted(s['height_m'] - part['origin_height_m'] for s in part['sections'])
         if len(cuts) != len(levels) or not np.allclose(cuts, levels, atol=.02, rtol=0):
             raise ValueError('unexpected source cuts')
-    shell, prop = _outline(body), _outline(machine)
+    shell, prop = _body_outline(body), _outline(machine)
     if not 1320 < shell.area < 1335 or not 9 < prop.area < 12:
         raise ValueError('unexpected outline area')
     return shell, prop

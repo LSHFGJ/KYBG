@@ -6,8 +6,8 @@ import numpy as np
 from shapely import (Polygon, STRtree, area, convex_hull, get_coordinates, intersection,
                      multipoints, polygons, union_all)
 
+from forms import clip_polygon
 from neighbours import Neighbours
-
 from road_steps import _read
 from survey import EMPTY, heights
 from town_spans import BOUNDS, L04
@@ -87,6 +87,23 @@ def _height_at(faces, points):
     return faces[:, 0, 1] - np.sum(tilt*(points-faces[:, 0, ::2]), axis=1)
 
 
+def _intrudes(face, reference):
+    """Clip a face to the road triangle in horizontal barycentric coordinates."""
+    basis = reference[1:] - reference[0]
+    local = face - reference[0]
+    weights = np.linalg.solve(basis[:, ::2].T, local[:, ::2].T).T
+    delta = local[:, 1] - weights @ basis[:, 1]
+    # The last coordinate stays affine even when a vertical wall projects
+    # to a line. Only heights inside the shared footprint can obstruct it.
+    poly = np.column_stack((weights, delta))
+    poly = clip_polygon(poly, -poly[:, 0])
+    poly = clip_polygon(poly, -poly[:, 1])
+    poly = clip_polygon(poly, poly[:, :2].sum(axis=1) - 1)
+    if not len(poly):
+        return True  # The spatial index reported contact. Retain ambiguous cases.
+    return poly[:, 2].min() < HEADROOM and poly[:, 2].max() > MAX_STEP
+
+
 def _clear_of_edges(index, reference, faces):
     if not len(faces):
         return True
@@ -97,7 +114,8 @@ def _clear_of_edges(index, reference, faces):
     high = reference[road, :, 1].max(axis=1)
     protrudes = faces[source, :, 1].max(axis=1) > low + MAX_STEP
     overhead = faces[source, :, 1].min(axis=1) >= high + HEADROOM
-    return not (protrudes & ~overhead).any()
+    check = protrudes & ~overhead
+    return not any(_intrudes(faces[i], reference[j]) for i, j in zip(source[check], road[check]))
 
 
 def _contacts(index, reference, faces):
