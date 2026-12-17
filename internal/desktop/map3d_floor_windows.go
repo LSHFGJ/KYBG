@@ -75,6 +75,7 @@ func (a *app) maybeUpdateMap3DAutoFloor(gameTime time.Duration) {
 	}
 	sample, ok := m.loaded.sampler.Sample(m.loaded.playerID, gameTime)
 	if !ok {
+		m.floorProbe = map3dFloorProbe{}
 		if m.camera.autoFloor != map3d.FloorAny {
 			m.camera.autoFloor = map3d.FloorAny
 			m.camera.bump()
@@ -85,10 +86,7 @@ func (a *app) maybeUpdateMap3DAutoFloor(gameTime time.Duration) {
 	if m.floorProbe.fresh(m.worldGen, point) {
 		return
 	}
-	m.floorProbe.inFlight = true
-	m.floorProbe.worldGen = m.worldGen
-	m.floorProbe.at = time.Now()
-	m.floorProbe.point = point
+	m.floorProbe = map3dFloorProbe{inFlight: true, worldGen: m.worldGen, at: time.Now(), point: point}
 	world, gen, ctx := m.world, m.worldGen, a.review.ctx
 	go a.probeMap3DFloor(point, map3dFloorQuery{world: world, gen: gen, ctx: ctx})
 }
@@ -100,23 +98,14 @@ type map3dFloorQuery struct {
 }
 
 func (a *app) probeMap3DFloor(point [3]float32, q map3dFloorQuery) {
-	down, up := point, point
-	down[1] += 1
-	up[1] += 0.6
-	endDown, endUp := point, point
-	endDown[1] -= 8
-	endUp[1] += 25
-	jobs := []map3d.WorldJob{
-		{Ray: map3d.Job{Start: down, Finish: endDown, Roles: map3d.RoleSolids, Floor: map3d.FloorAny}},
-		{Ray: map3d.Job{Start: up, Finish: endUp, Roles: map3d.RoleSolids, Floor: map3d.FloorAny}},
-	}
+	jobs := map3d.FloorProbes(point)
 	err := q.world.QueryRayWorld(jobs)
 	mygo.RunOnMain(func() {
 		state := &a.review.map3d
-		state.floorProbe.inFlight = false
 		if a.closed || q.ctx.Err() != nil || state.worldGen != q.gen {
 			return
 		}
+		state.floorProbe.inFlight = false
 		if err == nil && jobs[0].Ray.State >= 0 && jobs[1].Ray.State >= 0 {
 			state.floorProbe.hasResult = true
 			state.floorProbe.worldGen = q.gen

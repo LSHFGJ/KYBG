@@ -83,3 +83,21 @@ func TestBuildMap3DOverlayGuardsInvalidCircles(t *testing.T) {
 		t.Fatalf("expected LOS ray preserved when zone circles invalid, got flags=0x%x", got.Flags)
 	}
 }
+
+func TestMap3DLOSUsesDisplayedSegment(t *testing.T) {
+	q := map3dLOSQuery{
+		start: [3]float32{20, -1, 10}, finish: [3]float32{9, 4, 12},
+		roles: map3dVisibleRoles(true), floor: -1,
+	}
+	ray := q.job()
+	if ray.Roles != q.roles || ray.Floor != q.floor {
+		t.Fatal(ray)
+	}
+	for _, end := range [][2][3]float32{{q.start, ray.Start}, {q.finish, ray.Finish}} {
+		want, got := end[0], end[1]
+		got[1] += 1.4 // Segment::eyes in the native v1 API.
+		if distSq3D(want, got) > 1e-10 {
+			t.Fatalf("displayed %v, queried %v", want, got)
+		}
+	}
+}

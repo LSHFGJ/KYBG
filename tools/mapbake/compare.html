@@ -1,0 +1,297 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>KYBG · Map comparison</title>
+<style>__STYLES__</style>
+</head>
+<body><main>
+<header>
+  <h1><span>KYBG</span> map comparison</h1>
+  <div class="group" id="places">
+    <button id="prev" aria-label="Previous location">←</button>
+    <select id="place" aria-label="Location"></select>
+    <button id="next" aria-label="Next location">→</button>
+  </div>
+</header>
+<section>
+  <nav aria-label="Shared camera">
+    <div class="group" role="group" aria-label="View"><button id="angle">Oblique</button>
+      <button id="top">Top</button><button id="front">Front</button></div>
+    <div class="group" role="group" aria-label="Tools">
+      <button id="roofs" aria-pressed="false">Hide roofs</button><button id="pan" aria-pressed="false">Pan</button>
+    </div>
+    <div class="group cut" role="group" aria-label="Vertical section">
+      <button id="section" aria-pressed="false">Section</button>
+      <input id="offset" type="range" min="-0.5" max="0.5" step="0.001" value="0" disabled
+             aria-label="Section offset from center" title="Slide right toward the camera">
+      <output id="distance" for="offset"></output>
+    </div>
+    <div class="group" role="group" aria-label="Zoom and reset">
+      <button id="out" aria-label="Zoom out">−</button><button id="in" aria-label="Zoom in">+</button>
+      <button id="reset">Reset</button>
+    </div>
+  </nav>
+  <figure>
+    <canvas id="view" aria-label="Linked 3D views of the original and revised geometry"></canvas>
+    <figcaption><div><b>Original</b></div><div><b>Revised</b></div></figcaption>
+    <p id="error" role="alert"></p>
+  </figure>
+  <footer><span>Drag to rotate · Scroll to zoom · Shift + drag to pan</span><output id="scale"></output></footer>
+</section>
+<p id="note"></p>
+</main><script>
+"use strict";
+const scenes = __SCENES__;
+const $ = id => document.getElementById(id);
+const canvas = $("view");
+const gl = canvas.getContext("webgl",{alpha:false,antialias:true,depth:true,preserveDrawingBuffer:true});
+const stacked = matchMedia("(max-width:550px)");
+const colors = {
+  water:[.08,.31,.40], ground:[.38,.49,.41], yard:[.70,.65,.56], rock:[.45,.49,.50],
+  wall:[1,.95,.84], slab:[.80,.83,.81], roof:[.46,.69,.86], stair:[.86,.78,.64],
+  balcony:[.92,.88,.80], deck:[.44,.50,.53]
+};
+const accents = {slab:[1,.54,.06], deck:[.05,.91,1]}, minAccentLight = .82;
+const offset = $("offset");
+const sky = [.10,.165,.215], degrees = Math.PI/180, views = {angle:31,top:90,front:0};
+const zoomStep = 1.25, minZoom = .25, maxZoom = 32, maxDensity = 2;
+const vertex = `
+attribute vec3 point, normal;
+uniform vec3 right, up, eye, sky, plane;
+uniform vec4 tint;
+uniform vec2 scale, pan;
+uniform float radius;
+varying lowp vec3 shade;
+varying mediump float cut;
+void main() {
+  cut = dot(point.xz,plane.xy) - plane.z;
+  vec2 screen = vec2(dot(point,right),dot(point,up));
+  float depth = -dot(point,eye);
+  gl_Position = vec4((screen+pan)*scale,depth/radius,1.0);
+  vec3 face = dot(normal,eye)<0.0 ? -normal : normal;
+  vec3 sun = normalize(-0.85*right + vec3(0.0,0.82,0.0) + 0.55*eye);
+  float diffuse = max(0.0,dot(face,sun));
+  float light = min(0.96,0.29 + 0.51*diffuse + 0.35*dot(face,eye));
+  vec3 lit = mix(vec3(0.01,0.035,0.075),tint.rgb,max(light,tint.a));
+  shade = mix(lit,sky,0.12*smoothstep(0.05,0.75,depth));
+}`;
+const fragment = `
+precision mediump float;
+varying lowp vec3 shade;
+varying mediump float cut;
+void main() {
+  if (cut > 0.0) discard;
+  gl_FragColor = vec4(shade,1.0);
+}`;
+let scene, layers = [], radius, yaw, pitch, zoom, pan, drag, hidden = false, panning = false;
+const u = {};
+function program() {
+  const id = gl.createProgram();
+  for (const [type,source] of [[gl.VERTEX_SHADER,vertex],[gl.FRAGMENT_SHADER,fragment]]) {
+    const shader = gl.createShader(type);
+    gl.shaderSource(shader,source);
+    gl.compileShader(shader);
+    if (!gl.getShaderParameter(shader,gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+    gl.attachShader(id,shader);
+    gl.deleteShader(shader);
+  }
+  gl.bindAttribLocation(id,0,"point"); gl.bindAttribLocation(id,1,"normal");
+  gl.linkProgram(id);
+  if (!gl.getProgramParameter(id,gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(id));
+  gl.useProgram(id);
+  const uniforms = ["right","up","eye","tint","sky","scale","pan","radius","plane"];
+  for (const name of uniforms) u[name]=gl.getUniformLocation(id,name);
+  gl.uniform3fv(u.sky,sky);
+  gl.enableVertexAttribArray(0); gl.enableVertexAttribArray(1);
+  gl.enable(gl.DEPTH_TEST);
+  gl.disable(gl.CULL_FACE);
+  gl.clearColor(...sky,1);
+}
+const axes = 3, triangle = 9, stride = 6, bytes = Float32Array.BYTES_PER_ELEMENT;
+async function decode(block) {
+  const binary = atob(block.deflate ?? block), raw = new Uint8Array(binary.length);
+  for (let i=0;i<binary.length;i++) raw[i]=binary.charCodeAt(i);
+  if (!block.deflate) return new DataView(raw.buffer);
+  const stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream("deflate"));
+  return new DataView(await new Response(stream).arrayBuffer());
+}
+async function prepare({before,after}) {
+  for (const role in before) before[role] = await decode(before[role]);
+  for (const role in after) after[role] = after[role]===null ? before[role] : await decode(after[role]);
+}
+function unpack(data) {
+  if (data.byteLength%(triangle*bytes)) throw Error("Incomplete triangle data.");
+  const xyz = new Float32Array(data.byteLength/bytes);
+  for (let i=0;i<xyz.length;i++) xyz[i]=(data.getFloat32(i*bytes,true)-scene.center[i%axes])/scene.width;
+  return xyz;
+}
+function appendFace(xyz,i,output) {
+  const ax=xyz[i+3]-xyz[i], ay=xyz[i+4]-xyz[i+1], az=xyz[i+5]-xyz[i+2];
+  const bx=xyz[i+6]-xyz[i], by=xyz[i+7]-xyz[i+1], bz=xyz[i+8]-xyz[i+2];
+  const x=ay*bz-az*by, y=az*bx-ax*bz, z=ax*by-ay*bx;
+  const length = Math.hypot(x,y,z) || 1;
+  for (let j=i;j<i+triangle;j+=axes) {
+    radius = Math.max(radius,Math.hypot(xyz[j],xyz[j+1],xyz[j+2]));
+    const k = j*stride/axes;
+    output[k]=xyz[j]; output[k+1]=xyz[j+1]; output[k+2]=xyz[j+2];
+    output[k+3]=x/length; output[k+4]=y/length; output[k+5]=z/length;
+  }
+}
+function upload(data) {
+  const meshes = [];
+  for (const role of Object.keys(colors)) {
+    if (!data[role]) continue;
+    const xyz = unpack(data[role]), vertices = new Float32Array(xyz.length*stride/axes);
+    for (let i=0;i<xyz.length;i+=triangle) appendFace(xyz,i,vertices);
+    const buffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+    gl.bufferData(gl.ARRAY_BUFFER,vertices,gl.STATIC_DRAW);
+    meshes.push({role,buffer,count:xyz.length/axes});
+  }
+  return meshes;
+}
+function drawLayer(meshes) {
+  for (const {role,buffer,count} of meshes) {
+    if (hidden && role==="roof") continue;
+    const accent = !offset.disabled && accents[role];
+    gl.uniform4f(u.tint,...(accent || colors[role]),accent ? minAccentLight : 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER,buffer);
+    gl.vertexAttribPointer(0,axes,gl.FLOAT,false,stride*bytes,0);
+    gl.vertexAttribPointer(1,axes,gl.FLOAT,false,stride*bytes,axes*bytes);
+    gl.drawArrays(gl.TRIANGLES,0,count);
+  }
+}
+function draw() {
+  if (!layers.length) return;
+  const w = stacked.matches ? canvas.width : canvas.width/2;
+  const h = stacked.matches ? canvas.height/2 : canvas.height;
+  const c=Math.cos(yaw*degrees), s=Math.sin(yaw*degrees), a=Math.cos(pitch*degrees), b=Math.sin(pitch*degrees);
+  gl.uniform3f(u.right,c,0,-s);
+  gl.uniform3f(u.up,-s*b,a,-c*b);
+  gl.uniform3f(u.eye,s*a,b,c*a);
+  // Keep the plane vertical even when looking straight down.
+  if (offset.disabled) gl.uniform3f(u.plane,0,0,0);
+  else gl.uniform3f(u.plane,s,c,Number(offset.value));
+  gl.uniform2f(u.scale,2*zoom,2*zoom*w/h);
+  gl.uniform2fv(u.pan,pan);
+  gl.uniform1f(u.radius,radius*1.01);
+  gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+  gl.viewport(0,stacked.matches?h:0,w,h);
+  drawLayer(layers[0]);
+  gl.viewport(stacked.matches?0:w,0,w,h);
+  drawLayer(layers[1]);
+  $("scale").textContent = (scene.width/zoom).toFixed(1)+" m across each view";
+}
+function resize() {
+  const density = Math.min(devicePixelRatio,maxDensity);
+  const even = n => 2*Math.max(1,Math.round(n*density/2));
+  const w=even(canvas.clientWidth), h=even(canvas.clientHeight);
+  if (canvas.width!==w) canvas.width=w;
+  if (canvas.height!==h) canvas.height=h;
+  draw();
+}
+function mark(view) {
+  for (const id of Object.keys(views)) $(id).setAttribute("aria-pressed",id===view);
+}
+function preset(view) {
+  yaw=scene.yaw ?? 0;
+  pitch=view==="angle" ? scene.pitch ?? views.angle : views[view];
+  pan=view==="angle" && scene.pan ? [...scene.pan] : [0,0];
+  mark(view);
+  draw();
+}
+function showDistance() {
+  const label = offset.disabled ? "Off" : (Number(offset.value)*scene.width).toFixed(2)+" m";
+  $("distance").textContent=label;
+  offset.setAttribute("aria-valuetext",label);
+}
+function setSection(enabled) {
+  offset.disabled=!enabled;
+  $("section").setAttribute("aria-pressed",enabled);
+  showDistance();
+}
+function reset() {
+  zoom=scene.zoom ?? 1;
+  offset.value="0";
+  setSection(Boolean(scene.section));
+  preset("angle");
+}
+function loadHash() {
+  const index = /^#\d+$/.test(location.hash) ? Number(location.hash.slice(1)) : 0;
+  load(index < scenes.length ? index : 0);
+}
+function navigate(delta) {
+  const index = ($("place").selectedIndex+delta+scenes.length)%scenes.length;
+  location.hash="#"+index;
+  load(index);
+}
+function load(index) {
+  $("place").selectedIndex=index;
+  // Local navigation draws immediately, before the queued hashchange.
+  if (scene===scenes[index]) return;
+  scene=scenes[index];
+  $("note").textContent=scene.note;
+  for (const layer of layers) for (const mesh of layer) gl.deleteBuffer(mesh.buffer);
+  layers=[]; radius=1;
+  layers=[upload(scene.before),upload(scene.after)];
+  $("roofs").disabled=!scene.before.roof && !scene.after.roof;
+  reset();
+}
+function magnify(factor) {
+  zoom=Math.max(minZoom,Math.min(maxZoom,zoom*factor));
+  draw();
+}
+function wheel(event) {
+  event.preventDefault();
+  const pixelsPerStep=100;
+  const steps=event.deltaMode ? Math.sign(event.deltaY) : event.deltaY/pixelsPerStep;
+  magnify(zoomStep**Math.max(-1,Math.min(1,-steps)));
+}
+function move(event) {
+  if (event.pointerId!==drag?.id) return;
+  const width=canvas.clientWidth/(stacked.matches?1:2);
+  const dx=(event.clientX-drag.x)/width, dy=(event.clientY-drag.y)/width;
+  drag.x=event.clientX; drag.y=event.clientY;
+  if (drag.pan) {
+    pan[0]+=dx/zoom; pan[1]-=dy/zoom;
+  } else {
+    yaw-=180*dx;
+    pitch=Math.min(90,Math.max(0,pitch+180*dy));
+    mark(null);
+  }
+  draw();
+}
+async function start() {
+  if (!gl) throw Error("WebGL is unavailable. Enable hardware acceleration to compare models.");
+  if (!scenes.length) throw Error("No locations available.");
+  program();
+  for (const item of scenes) await prepare(item);
+  for (const item of scenes) $("place").append(new Option(item.title));
+  $("place").onchange=()=>navigate(0);
+  $("prev").onclick=()=>navigate(-1);
+  $("next").onclick=()=>navigate(1);
+  $("prev").disabled=$("next").disabled=scenes.length<2;
+  for (const id of Object.keys(views)) $(id).onclick=()=>preset(id);
+  $("reset").onclick=reset;
+  $("section").onclick=()=>{ setSection(offset.disabled); draw(); };
+  offset.oninput=()=>{ showDistance(); draw(); };
+  $("roofs").onclick=()=>{ hidden=!hidden; $("roofs").setAttribute("aria-pressed",hidden); draw(); };
+  $("pan").onclick=()=>{ panning=!panning; $("pan").setAttribute("aria-pressed",panning); };
+  $("in").onclick=()=>magnify(zoomStep);
+  $("out").onclick=()=>magnify(1/zoomStep);
+  canvas.onwheel=wheel;
+  canvas.addEventListener("webglcontextlost",()=>{ $("error").textContent="WebGL context lost. Reload to restore the models."; });
+  canvas.onpointerdown=e=>{
+    if (!e.isPrimary) return;
+    canvas.setPointerCapture(e.pointerId);
+    drag={id:e.pointerId,x:e.clientX,y:e.clientY,pan:panning||e.shiftKey};
+  };
+  canvas.onpointermove=move;
+  canvas.onlostpointercapture=()=>{ drag=null; };
+  window.addEventListener("hashchange",loadHash);
+  resize(); loadHash();
+  new ResizeObserver(resize).observe(canvas);
+}
+start().catch(error=>{ $("error").textContent=error.message; });
+</script></body></html>
