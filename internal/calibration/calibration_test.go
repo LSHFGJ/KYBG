@@ -74,33 +74,26 @@ func TestNaturalBaselineAndAimStyle(t *testing.T) {
 	}
 }
 
-func TestPSAConvergenceDirections(t *testing.T) {
-	// Persistent overshoot must lower sensitivity (increase cm/360).
-	overSession, err := NewPSASession(30.0, 5)
+func runConstantPSASession(t *testing.T, rounds int, metrics PSAFlickMetrics) PSATestResult {
+	t.Helper()
+	session, err := NewPSASession(30.0, rounds)
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	for i := 0; i < 5; i++ {
-		if _, err := overSession.Step(PSAFlickMetrics{OvershootRatio: 0.35, CorrectionCount: 2, SettleMs: 320}); err != nil {
+	for i := 0; i < rounds; i++ {
+		if _, err := session.Step(metrics); err != nil {
 			t.Fatalf("step %d failed: %v", i, err)
 		}
 	}
-	overRes := overSession.Result()
+	return session.Result()
+}
+
+func TestPSAConvergenceDirections(t *testing.T) {
+	overRes := runConstantPSASession(t, 5, PSAFlickMetrics{OvershootRatio: 0.35, CorrectionCount: 2, SettleMs: 320})
 	if !overRes.Converged || overRes.OptimalCmPer360 <= 30.0 {
 		t.Fatalf("overshoot should increase cm/360 and converge, got %+v", overRes)
 	}
-
-	// Persistent undershoot must raise sensitivity (decrease cm/360).
-	underSession, err := NewPSASession(30.0, 6)
-	if err != nil {
-		t.Fatalf("unexpected error: %v", err)
-	}
-	for i := 0; i < 6; i++ {
-		if _, err := underSession.Step(PSAFlickMetrics{UndershootRatio: 0.35, CorrectionCount: 2, SettleMs: 320}); err != nil {
-			t.Fatalf("step %d failed: %v", i, err)
-		}
-	}
-	underRes := underSession.Result()
+	underRes := runConstantPSASession(t, 6, PSAFlickMetrics{UndershootRatio: 0.35, CorrectionCount: 2, SettleMs: 320})
 	if !underRes.Converged || underRes.OptimalCmPer360 >= 30.0 {
 		t.Fatalf("undershoot should decrease cm/360 and converge, got %+v", underRes)
 	}

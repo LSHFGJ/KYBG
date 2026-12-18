@@ -152,17 +152,15 @@ func (s *PSASession) advanceBracket(bias float64) {
 	s.HighCmPer360 = (s.HighCmPer360 + s.CurrentCmPer360) * 0.5
 }
 
+func isNonNegativeFinite(v float64) bool {
+	return !math.IsNaN(v) && !math.IsInf(v, 0) && v >= 0
+}
+
 func validateFlickMetrics(m PSAFlickMetrics) error {
-	if math.IsNaN(m.OvershootRatio) || math.IsInf(m.OvershootRatio, 0) || m.OvershootRatio < 0 {
+	if !isNonNegativeFinite(m.OvershootRatio) || !isNonNegativeFinite(m.UndershootRatio) {
 		return ErrInvalidInput
 	}
-	if math.IsNaN(m.UndershootRatio) || math.IsInf(m.UndershootRatio, 0) || m.UndershootRatio < 0 {
-		return ErrInvalidInput
-	}
-	if m.CorrectionCount < 0 {
-		return ErrInvalidInput
-	}
-	if math.IsNaN(m.SettleMs) || math.IsInf(m.SettleMs, 0) || m.SettleMs < 0 {
+	if m.CorrectionCount < 0 || !isNonNegativeFinite(m.SettleMs) {
 		return ErrInvalidInput
 	}
 	return nil

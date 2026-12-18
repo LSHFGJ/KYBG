@@ -19,7 +19,7 @@ MouseSensitiveList=(MouseSensitiveName="Scope8X",MouseSensitivity=39.500000,Last
 VerticalSensitivityMultiplier=1.150000
 `
 
-func TestParseGameUserSettingsAndDiff(t *testing.T) {
+func TestParseGameUserSettings(t *testing.T) {
 	snap, err := ParseGameUserSettings(strings.NewReader(samplePUBGINI))
 	if err != nil {
 		t.Fatalf("parse failed: %v", err)
@@ -27,31 +27,30 @@ func TestParseGameUserSettingsAndDiff(t *testing.T) {
 	if snap.Profile.General != 48.5 || snap.Profile.Scope8x != 39.5 {
 		t.Fatalf("unexpected parsed sensitivities: %+v", snap.Profile)
 	}
-	if !snap.HasVertical || snap.Profile.VerticalMultiplier != 1.15 {
-		t.Fatalf("unexpected vertical multiplier: %+v", snap.Profile)
+	if !snap.HasVertical || snap.Profile.VerticalMultiplier != 1.15 || snap.Present[Scope15x] {
+		t.Fatalf("unexpected vertical or scope15x presence: %+v", snap)
 	}
-	if snap.Present[Scope15x] {
-		t.Fatal("expected Scope15x to be absent")
-	}
+}
 
-	recommended := PUBGSensitivityProfile{
-		General:            50.0,
-		Scope8x:            45.0,
-		Scope15x:           45.0,
-		VerticalMultiplier: 1.05,
+func TestCompareProfilesDiff(t *testing.T) {
+	snap, err := ParseGameUserSettings(strings.NewReader(samplePUBGINI))
+	if err != nil {
+		t.Fatalf("parse failed: %v", err)
 	}
+	recommended := PUBGSensitivityProfile{General: 50.0, Scope8x: 45.0, Scope15x: 45.0, VerticalMultiplier: 1.05}
 	diff := CompareProfiles(snap, recommended)
 	if len(diff) != 10 {
 		t.Fatalf("expected 10 diff rows, got %d", len(diff))
 	}
-	if diff[0].Field != "General" || diff[0].Delta != 1.5 || !diff[0].HasCurrent {
-		t.Fatalf("unexpected General diff row: %+v", diff[0])
-	}
-	if diff[8].Field != "Scope15x" || diff[8].HasCurrent || diff[8].Delta != 0 {
-		t.Fatalf("unexpected absent Scope15x diff row: %+v", diff[8])
-	}
-	if diff[9].Field != "VerticalMultiplier" || diff[9].Delta != -0.1 {
-		t.Fatalf("unexpected VerticalMultiplier diff row: %+v", diff[9])
+	assertDiffRow(t, diff[0], "General", 1.5, true)
+	assertDiffRow(t, diff[8], "Scope15x", 0, false)
+	assertDiffRow(t, diff[9], "VerticalMultiplier", -0.1, true)
+}
+
+func assertDiffRow(t *testing.T, row SensitivityDiffRow, field string, delta float64, hasCurrent bool) {
+	t.Helper()
+	if row.Field != field || row.Delta != delta || row.HasCurrent != hasCurrent {
+		t.Fatalf("unexpected diff row %s: got %+v", field, row)
 	}
 }
 
