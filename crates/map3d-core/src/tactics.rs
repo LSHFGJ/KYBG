@@ -26,6 +26,7 @@ pub const STAND_EYE_M: f32 = 1.5;
 pub const CROUCH_EYE_M: f32 = 0.9;
 
 const WORLD_EYE_OFFSET_M: f32 = 1.4;
+const MAX_TILE_LOAD_RETRIES: usize = 16;
 
 pub const fn role_bit(role: u16) -> u16 {
     1u16 << role
@@ -75,13 +76,23 @@ impl RayCaster for World {
                 floor: None,
             },
         };
-        match self.query_ray_world(req) {
-            WorldResult::Blocked(_, hit) => Some(RayHit {
-                distance_m: hit.metres,
-                role: hit.role,
-            }),
-            WorldResult::Clear | WorldResult::Invalid | WorldResult::Missing(_) => None,
+        for _ in 0..MAX_TILE_LOAD_RETRIES {
+            match self.query_ray_world(req) {
+                WorldResult::Blocked(_, hit) => {
+                    return Some(RayHit {
+                        distance_m: hit.metres,
+                        role: hit.role,
+                    });
+                }
+                WorldResult::Missing(cell) => {
+                    if self.load_tile(cell).is_err() {
+                        return None;
+                    }
+                }
+                WorldResult::Clear | WorldResult::Invalid => return None,
+            }
         }
+        None
     }
 }
 
