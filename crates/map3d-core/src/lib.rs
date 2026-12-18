@@ -10,6 +10,8 @@ mod replay;
 mod tile;
 mod world;
 
+pub mod tactics;
+
 pub use atlas::{Cell, Source};
 pub use basemap::Basemap;
 pub use bvh::Bvh;
