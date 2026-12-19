@@ -50,3 +50,6 @@ node_modules/
 *.dmp
 *.trace
 *.etl
+
+# Local offline assets, map bake tools, and research workspace
+.local/
