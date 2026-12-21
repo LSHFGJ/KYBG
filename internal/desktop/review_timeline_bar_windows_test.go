@@ -4,6 +4,7 @@ package desktop
 
 import (
 	"testing"
+	"time"
 
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
 )
@@ -40,5 +41,59 @@ func TestComputeTimelineLayoutCompactAndExpanded(t *testing.T) {
 	}
 	if expanded.eventsY != expanded.zonesY+expanded.zonesH || expanded.trackWidth <= 0 {
 		t.Fatalf("invalid expanded geometry: %+v", expanded)
+	}
+}
+
+func TestTimelineScrubEliminatesJitter(t *testing.T) {
+	var seeks []time.Duration
+	toggles := 0
+	playing := true
+	duration := 10 * time.Minute
+	makeProps := func() reviewTimelineProps {
+		return reviewTimelineProps{
+			Duration: duration,
+			Playing:  playing,
+			Ready:    true,
+			Seek:     func(d time.Duration) { seeks = append(seeks, d) },
+			TogglePlay: func(time.Time) {
+				playing = !playing
+				toggles++
+			},
+		}
+	}
+
+	var state reviewTimelineState
+	t0 := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
+
+	// Start drag while playing: pauses playback and sends initial seek.
+	state.updateScrub(t0, 2*time.Minute, makeProps())
+	if playing || toggles != 1 || len(seeks) != 1 || seeks[0] != 2*time.Minute {
+		t.Fatalf("unexpected scrub start: playing=%v toggles=%d seeks=%v", playing, toggles, seeks)
+	}
+	// Lagging Media Foundation position (30s) must not pull playhead back.
+	if got := state.displayPosition(30*time.Second, duration, t0.Add(16*time.Millisecond)); got != 2*time.Minute {
+		t.Fatalf("displayPosition = %v, want 2m0s", got)
+	}
+
+	// Move within throttle gap: optimistic position updates, Seek is throttled.
+	state.updateScrub(t0.Add(16*time.Millisecond), 3*time.Minute, makeProps())
+	if len(seeks) != 1 {
+		t.Fatalf("expected seek to be throttled within gap, got %v", seeks)
+	}
+	if got := state.displayPosition(30*time.Second, duration, t0.Add(16*time.Millisecond)); got != 3*time.Minute {
+		t.Fatalf("displayPosition = %v, want 3m0s", got)
+	}
+
+	// Release: fires exact final Seek(3m), resumes playback, holds against stale 30s.
+	state.finishScrub(t0.Add(25*time.Millisecond), makeProps())
+	if !playing || toggles != 2 || len(seeks) != 2 || seeks[1] != 3*time.Minute {
+		t.Fatalf("unexpected scrub finish: playing=%v toggles=%d seeks=%v", playing, toggles, seeks)
+	}
+	if got := state.displayPosition(30*time.Second, duration, t0.Add(100*time.Millisecond)); got != 3*time.Minute {
+		t.Fatalf("expected hold against stale position, got %v", got)
+	}
+	// Once player catches up within tolerance, live position takes over.
+	if got := state.displayPosition(3*time.Minute+50*time.Millisecond, duration, t0.Add(120*time.Millisecond)); got != 3*time.Minute+50*time.Millisecond {
+		t.Fatalf("expected live catch-up position, got %v", got)
 	}
 }

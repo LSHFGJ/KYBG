@@ -16,18 +16,26 @@ const (
 	timelinePopoverMaxWidth float32 = 80 * sunbeam.SpaceUnit                            // 320 DIP
 	timelinePopoverMaxItems         = 6
 	timelineHoverCloseDelay         = 180 * time.Millisecond
+	timelineScrubSeekGap            = 45 * time.Millisecond
+	timelineScrubHoldWindow         = 350 * time.Millisecond
+	timelineScrubCatchupTol         = 150 * time.Millisecond
 )
 
 type reviewTimelineState struct {
-	expanded      bool
-	canvasWidth   float32
-	scrubbing     bool
-	popoverOpen   bool
-	pinned        bool
-	activeKey     string
-	anchorX       float32
-	hoverOutAt    time.Time
-	popoverBounds ui.Rect
+	expanded       bool
+	canvasWidth    float32
+	scrubbing      bool
+	scrubResume    bool
+	scrubTarget    time.Duration
+	scrubLastSent  time.Duration
+	scrubLastAt    time.Time
+	scrubHoldUntil time.Time
+	popoverOpen    bool
+	pinned         bool
+	activeKey      string
+	anchorX        float32
+	hoverOutAt     time.Time
+	popoverBounds  ui.Rect
 }
 
 type timelinePopoverArgs struct {
@@ -44,7 +52,71 @@ type timelinePopoverRowArgs struct {
 
 func (s *reviewTimelineState) reset() {
 	s.scrubbing = false
+	s.scrubResume = false
+	s.scrubTarget = 0
+	s.scrubLastSent = -1
+	s.scrubLastAt = time.Time{}
+	s.scrubHoldUntil = time.Time{}
 	s.closePopover()
+}
+
+func (s *reviewTimelineState) displayPosition(actual, duration time.Duration, now time.Time) time.Duration {
+	clamped := clampMatchTime(actual, duration)
+	if s.scrubbing {
+		return clampMatchTime(s.scrubTarget, duration)
+	}
+	if s.scrubHoldUntil.IsZero() {
+		return clamped
+	}
+	delta := clamped - s.scrubTarget
+	if delta < 0 {
+		delta = -delta
+	}
+	if delta <= timelineScrubCatchupTol || !now.Before(s.scrubHoldUntil) {
+		s.scrubHoldUntil = time.Time{}
+		return clamped
+	}
+	return clampMatchTime(s.scrubTarget, duration)
+}
+
+func (s *reviewTimelineState) updateScrub(now time.Time, target time.Duration, props reviewTimelineProps) {
+	if !s.scrubbing {
+		s.scrubbing = true
+		s.scrubLastSent = -1
+		s.scrubLastAt = time.Time{}
+		s.scrubHoldUntil = time.Time{}
+		if props.Playing && props.TogglePlay != nil {
+			s.scrubResume = true
+			props.TogglePlay(now)
+		}
+	}
+	s.scrubTarget = clampMatchTime(target, props.Duration)
+	if props.Seek == nil || s.scrubTarget == s.scrubLastSent {
+		return
+	}
+	if s.scrubLastAt.IsZero() || now.Sub(s.scrubLastAt) >= timelineScrubSeekGap {
+		s.scrubLastSent = s.scrubTarget
+		s.scrubLastAt = now
+		props.Seek(s.scrubTarget)
+	}
+}
+
+func (s *reviewTimelineState) finishScrub(now time.Time, props reviewTimelineProps) {
+	if !s.scrubbing {
+		return
+	}
+	s.scrubbing = false
+	if props.Seek != nil && s.scrubTarget != s.scrubLastSent {
+		s.scrubLastSent = s.scrubTarget
+		props.Seek(s.scrubTarget)
+	}
+	s.scrubHoldUntil = now.Add(timelineScrubHoldWindow)
+	if s.scrubResume {
+		s.scrubResume = false
+		if !props.Playing && props.TogglePlay != nil {
+			props.TogglePlay(now)
+		}
+	}
 }
 
 func (s *reviewTimelineState) closePopover() {

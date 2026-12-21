@@ -89,7 +89,7 @@ func reviewTimelineBar(c *ui.Context, state *reviewTimelineState, props reviewTi
 }
 
 func reviewTimelineTransport(c *ui.Context, state *reviewTimelineState, props reviewTimelineProps) {
-	pos := clampMatchTime(props.Position, props.Duration)
+	pos := state.displayPosition(props.Position, props.Duration, c.Now())
 	prevMarker, hasPrev := prevTimelineMarker(props.Markers, pos)
 	nextMarker, hasNext := nextTimelineMarker(props.Markers, pos)
 	canEdit := props.Ready && !props.Busy
@@ -198,7 +198,6 @@ func computeTimelineLayout(totalWidth float32, expanded bool) timelineLayout {
 
 func reviewTimelineCanvas(c *ui.Context, state *reviewTimelineState, props reviewTimelineProps) {
 	p := sunbeam.Colors(c)
-	position := clampMatchTime(props.Position, props.Duration)
 	layout := computeTimelineLayout(state.canvasWidth, state.expanded)
 	canvas := ui.Box(c).FillWidth().Height(layout.totalH).Radius(sunbeam.RadiusLG).
 		Background(p.ArtStrip).Border(sunbeam.SpaceHairline, p.Border).Cursor(ui.CursorPointer)
@@ -208,6 +207,12 @@ func reviewTimelineCanvas(c *ui.Context, state *reviewTimelineState, props revie
 	}
 	clusters := buildTimelineClusters(props.Markers, props.Duration, layout.trackWidth)
 	hoveredIdx := handleTimelineCanvasInput(c, state, timelineInputArgs{canvas, layout, clusters, props})
+	position := state.displayPosition(props.Position, props.Duration, c.Now())
+	if !state.scrubHoldUntil.IsZero() {
+		if remaining := state.scrubHoldUntil.Sub(c.Now()); remaining > 0 {
+			c.After(min(remaining, timelineScrubSeekGap))
+		}
+	}
 	canvas.Draw(func(pt *ui.Painter, r ui.Rect) {
 		drawTimelineCanvas(pt, r, timelineDrawArgs{p, layout, props, position, clusters, hoveredIdx, state})
 	})
@@ -222,16 +227,17 @@ func handleTimelineCanvasInput(c *ui.Context, state *reviewTimelineState, in tim
 		hoveredIdx = findNearestCluster(in.clusters, px-in.layout.trackLeft, timelineClusterHitRadius)
 	}
 	canSeek := in.props.Ready && !in.props.Busy && in.props.Seek != nil
-	if in.canvas.Pressed() && px >= in.layout.headerWidth {
-		if in.canvas.Clicked() && hoveredIdx >= 0 && len(in.clusters[hoveredIdx].Markers) > 1 {
+	now := c.Now()
+	if in.canvas.Pressed() && (state.scrubbing || px >= in.layout.headerWidth) {
+		if !state.scrubbing && in.canvas.Clicked() && hoveredIdx >= 0 && len(in.clusters[hoveredIdx].Markers) > 1 {
 			state.pinCluster(in.clusters[hoveredIdx], in.layout.trackLeft+in.clusters[hoveredIdx].X)
 		} else if canSeek {
-			state.scrubbing = true
 			state.closePopover()
-			in.props.Seek(timelineTimeForX(px-in.layout.trackLeft, in.layout.trackWidth, in.props.Duration))
+			target := timelineTimeForX(px-in.layout.trackLeft, in.layout.trackWidth, in.props.Duration)
+			state.updateScrub(now, target, in.props)
 		}
 	} else {
-		state.scrubbing = false
+		state.finishScrub(now, in.props)
 	}
 	if !state.scrubbing && hoveredIdx >= 0 {
 		state.hoverCluster(in.clusters[hoveredIdx], in.layout.trackLeft+in.clusters[hoveredIdx].X)
