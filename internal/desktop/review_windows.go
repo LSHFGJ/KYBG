@@ -13,6 +13,7 @@ import (
 	"github.com/LSHFGJ/KYBG/internal/pubgapi"
 	"github.com/LSHFGJ/KYBG/internal/recordinglibrary"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/ui"
 )
 
 type reviewState struct {
@@ -53,6 +54,9 @@ type reviewState struct {
 	anchorPosition                 [2]string
 	eventPage                      int
 	recorderStatusOpen             bool
+	recorderStatusBounds           ui.Rect
+	titleNoticeOpen                bool
+	titleNoticeBounds              ui.Rect
 	map3d                          map3dState
 }
 

@@ -31,11 +31,24 @@ func (a *app) reviewModeSwitcher(c *ui.Context) {
 	a.window.Invalidate()
 }
 
-func (a *app) hasMap3DOverlayOpen() bool {
+func (a *app) hasMap3DOverlayOpen(viewportBounds ui.Rect) bool {
 	r := &a.review
-	return r.settingsOpen || r.importOpen || r.importMenu ||
-		r.alignmentOpen || r.accountDialog || r.accountMenu ||
-		r.removeAccountOpen || r.recorderStatusOpen || r.map3d.floorSelect.Open
+	return r.settingsOpen || r.importOpen || r.importMenu || r.alignmentOpen ||
+		r.accountDialog || r.accountMenu || r.removeAccountOpen || r.map3d.floorSelect.Open ||
+		a.floatingPopoverOverlaps(viewportBounds)
+}
+
+func (a *app) floatingPopoverOverlaps(viewportBounds ui.Rect) bool {
+	r := &a.review
+	return (r.recorderStatusOpen && map3dRectsOverlap(r.recorderStatusBounds, viewportBounds)) ||
+		(r.titleNoticeOpen && map3dRectsOverlap(r.titleNoticeBounds, viewportBounds))
+}
+
+func map3dRectsOverlap(a, b ui.Rect) bool {
+	if a.W <= 0 || a.H <= 0 || b.W <= 0 || b.H <= 0 {
+		return false
+	}
+	return a.X < b.X+b.W && a.X+a.W > b.X && a.Y < b.Y+b.H && a.Y+a.H > b.Y
 }
 
 func (a *app) renderMap3DReviewArea(c *ui.Context, height float32) {
@@ -136,9 +149,9 @@ func (a *app) retryMap3DLoad() {
 func (a *app) syncMap3DViewport(c *ui.Context, bounds ui.Rect) {
 	m := &a.review.map3d
 	rect := map3dPixelBounds(a.window.NativeHandle(), bounds)
-	if !a.canShowMap3DViewport() || rect.w <= 0 || rect.h <= 0 {
+	if !a.canShowMap3DViewport(bounds) || rect.w <= 0 || rect.h <= 0 {
 		m.host.hide()
-		a.primeMap3DBounds(c)
+		a.primeMap3DBounds(c, bounds)
 		a.tickUnalignedMap3DClock(c)
 		return
 	}
@@ -155,17 +168,17 @@ func (a *app) syncMap3DViewport(c *ui.Context, bounds ui.Rect) {
 	a.presentMap3DFrame(c, rect)
 }
 
-func (a *app) canShowMap3DViewport() bool {
-	if a.review.map3d.mode == map3dModeVideo || a.hasMap3DOverlayOpen() {
+func (a *app) canShowMap3DViewport(viewportBounds ui.Rect) bool {
+	if a.review.map3d.mode == map3dModeVideo || a.hasMap3DOverlayOpen(viewportBounds) {
 		return false
 	}
 	cardMsg, _, _ := a.map3dViewportCardState()
 	return cardMsg == ""
 }
 
-func (a *app) primeMap3DBounds(c *ui.Context) {
+func (a *app) primeMap3DBounds(c *ui.Context, viewportBounds ui.Rect) {
 	m := &a.review.map3d
-	if !m.boundsPrimed && a.canShowMap3DViewport() {
+	if !m.boundsPrimed && a.canShowMap3DViewport(viewportBounds) {
 		m.boundsPrimed = true
 		c.Invalidate()
 	}

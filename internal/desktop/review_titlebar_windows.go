@@ -3,20 +3,19 @@
 package desktop
 
 import (
-	"fmt"
-	"strings"
+	"time"
 
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
-	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
-	"github.com/LSHFGJ/KYBG/internal/pubgapi"
-	"github.com/LSHFGJ/KYBG/internal/pubgmatchid"
-	"github.com/LSHFGJ/KYBG/internal/recordinglibrary"
 	"github.com/egoist/mygo/ui"
 )
 
 const (
-	reviewTitleNoticeBoxSize  = 7 * sunbeam.SpaceUnit
-	reviewTitleNoticeIconSize = 4 * sunbeam.SpaceUnit
+	reviewTitleNoticeButtonSize float32 = 7 * sunbeam.SpaceUnit                             // 28 DIP (Sunbeam compact round button)
+	reviewTitleNoticeIconSize   float32 = 3.5 * sunbeam.SpaceUnit                           // 14 DIP
+	reviewTitlePopoverInset     float32 = sunbeam.SpaceCardInsetSM - sunbeam.SpaceTileInset // 16 DIP (RadiusFocus 22 - 16)
+	reviewTitlePopoverMinWidth  float32 = 56 * sunbeam.SpaceUnit                            // 224 DIP
+	reviewTitlePopoverMaxWidth  float32 = 80 * sunbeam.SpaceUnit                            // 320 DIP
+	reviewTitleHoverCloseDelay          = 180 * time.Millisecond
 )
 
 // Lucide Triangle Alert, Circle Alert, and Info glyphs for title bar notices.
@@ -26,36 +25,154 @@ var (
 	reviewNoticeInfoIcon    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>`))
 )
 
-type reviewNoticeKind uint8
-
-const (
-	reviewNoticeNone reviewNoticeKind = iota
-	reviewNoticeInfo
-	reviewNoticeWarning
-	reviewNoticeError
-)
-
-type reviewTitleNotice struct {
-	kind reviewNoticeKind
-	text string
+type reviewTitleNoticeState struct {
+	open           bool
+	pinned         bool
+	hoverDismissed bool
+	hoverOutAt     time.Time
 }
 
-type reviewTitleMatchInfo struct {
-	placement string
-	mapName   string
-	meta      string
+type reviewTitlePopoverProps struct {
+	trigger ui.Element
+	open    *bool
+	notice  reviewTitleNotice
 }
 
 func (a *app) reviewTitleBarLeft(c *ui.Context) {
 	r := &a.review
 	notice := resolveReviewTitleNotice(r)
+	if notice.kind == reviewNoticeNone {
+		r.titleNoticeOpen = false
+		r.titleNoticeBounds = ui.Rect{}
+	}
 	ui.Row(c).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).
 		PaddingLeft(reviewInset).Gap(sunbeam.SpaceTileInset).Children(func() {
 		if notice.kind != reviewNoticeNone {
-			reviewTitleBarNoticeIcon(c, notice)
+			a.reviewTitleBarNoticeControl(c, notice)
 		}
 		a.reviewTitleBarMatchRegion(c)
 	})
+}
+
+func (a *app) reviewTitleBarNoticeControl(c *ui.Context, notice reviewTitleNotice) {
+	trigger := reviewTitleBarNoticeTrigger(c, notice)
+	state := ui.Local(trigger, "reviewTitleNotice", func() reviewTitleNoticeState {
+		return reviewTitleNoticeState{}
+	})
+	hovered := trigger.Hovered()
+	state.updateTrigger(hovered, trigger.Clicked())
+	trigger.Expanded(state.open)
+	if state.open && !trigger.Pressed() {
+		trigger.Background(sunbeam.Colors(c).FlatFaceHover)
+	}
+	panel := renderReviewTitleNoticePopover(c, reviewTitlePopoverProps{trigger, &state.open, notice})
+	if panel.Dismissed() || a.review.settingsOpen || a.review.importOpen || a.review.alignmentOpen {
+		*state = reviewTitleNoticeState{hoverDismissed: hovered}
+		a.review.titleNoticeOpen = false
+		a.review.titleNoticeBounds = ui.Rect{}
+		return
+	}
+	a.review.titleNoticeOpen = state.open
+	a.review.titleNoticeBounds = panel.Bounds()
+	state.updateHover(c, hovered || panel.Hovered() || panel.FocusWithin())
+}
+
+func reviewTitleBarNoticeTrigger(c *ui.Context, notice reviewTitleNotice) ui.Element {
+	palette := sunbeam.Colors(c)
+	trigger := ui.ButtonBase(c).
+		Size(reviewTitleNoticeButtonSize, reviewTitleNoticeButtonSize).
+		Radius(reviewTitleNoticeButtonSize / 2).
+		Shrink(0).Center().Cursor(ui.CursorPointer).
+		Label(notice.text).Description(notice.text)
+	switch {
+	case trigger.Pressed():
+		trigger.Background(palette.FlatFacePressed)
+	case trigger.Hovered():
+		trigger.Background(palette.FlatFaceHover)
+	}
+	return trigger.Children(func() {
+		renderReviewNoticeGlyph(c, notice.kind)
+	})
+}
+
+func renderReviewTitleNoticePopover(c *ui.Context, props reviewTitlePopoverProps) ui.Element {
+	return ui.PopoverBase(c, props.trigger, props.open, func(panel ui.Element) {
+		panel.AttachTo(props.trigger, ui.AnchorBottomStart, ui.AnchorTopStart).
+			Margin(sunbeam.SpaceTileInset, 0, 0, 0).
+			Padding(reviewTitlePopoverInset).Gap(sunbeam.SpaceTileInset).
+			MinWidth(reviewTitlePopoverMinWidth).MaxWidth(reviewTitlePopoverMaxWidth)
+		sunbeam.PanelSurface(c, panel)
+		panel.Radius(sunbeam.RadiusFocus).Children(func() {
+			sunbeam.Layer(sunbeam.Raised, func() {
+				ui.Row(c).AlignItems(ui.Start).Gap(sunbeam.SpaceTileInset).Children(func() {
+					ui.Box(c).PaddingTop(2).Shrink(0).Children(func() {
+						renderReviewNoticeGlyph(c, props.notice.kind)
+					})
+					style := sunbeam.TypeBodySM
+					ui.Text(c, props.notice.text).FontSize(style.Size).FontWeight(style.Weight).
+						LineHeight(style.LineHeight).TextColor(sunbeam.Colors(c).Foreground).
+						Grow(1).MinWidth(0)
+				})
+			})
+		})
+	})
+}
+
+func renderReviewNoticeGlyph(c *ui.Context, kind reviewNoticeKind) {
+	if kind == reviewNoticeProgress {
+		sunbeam.Spinner(c).Size(reviewTitleNoticeIconSize, reviewTitleNoticeIconSize).
+			PassThrough().AccessHidden(true)
+		return
+	}
+	icon, tint := reviewNoticeVisual(sunbeam.Colors(c), kind)
+	ui.Icon(c, icon).Size(reviewTitleNoticeIconSize, reviewTitleNoticeIconSize).
+		TextColor(tint).PassThrough().AccessHidden(true)
+}
+
+func reviewNoticeVisual(p *sunbeam.Palette, kind reviewNoticeKind) (*ui.SVG, ui.Color) {
+	const dangerTextTint = 0.25
+	switch kind {
+	case reviewNoticeError:
+		return reviewNoticeErrorIcon, p.Danger.Mix(p.Foreground, dangerTextTint)
+	case reviewNoticeWarning:
+		return reviewNoticeWarningIcon, p.AccentForeground
+	default:
+		return reviewNoticeInfoIcon, p.MutedForeground
+	}
+}
+
+func (s *reviewTitleNoticeState) updateTrigger(hovered, clicked bool) {
+	if clicked {
+		pin := !s.pinned
+		*s = reviewTitleNoticeState{
+			open:           pin,
+			pinned:         pin,
+			hoverDismissed: hovered && s.pinned,
+		}
+	} else if !hovered {
+		s.hoverDismissed = false
+	} else if !s.hoverDismissed {
+		s.open = true
+	}
+}
+
+func (s *reviewTitleNoticeState) updateHover(c *ui.Context, keepOpen bool) {
+	if !s.open || s.pinned || keepOpen {
+		s.hoverOutAt = time.Time{}
+		return
+	}
+	now := c.Now()
+	if s.hoverOutAt.IsZero() {
+		s.hoverOutAt = now
+	}
+	remaining := reviewTitleHoverCloseDelay - now.Sub(s.hoverOutAt)
+	if remaining <= 0 {
+		s.open = false
+		s.hoverOutAt = time.Time{}
+		c.Invalidate()
+		return
+	}
+	c.After(remaining)
 }
 
 func (a *app) reviewTitleBarMatchRegion(c *ui.Context) {
@@ -77,7 +194,7 @@ func renderReviewTitleMatchInfo(c *ui.Context, info reviewTitleMatchInfo) {
 	titleStyle := sunbeam.TypeLabelMD
 	if info.placement != "" {
 		ui.Text(c, info.placement).FontSize(titleStyle.Size).FontWeight(titleStyle.Weight).
-			LineHeight(titleStyle.LineHeight).TextColor(colors.Primary).
+			LineHeight(titleStyle.LineHeight).TextColor(colors.Foreground).
 			FontFeatures("tnum").SingleLine().Shrink(0).IgnoreInput(true)
 	}
 	if info.mapName != "" {
@@ -89,125 +206,4 @@ func renderReviewTitleMatchInfo(c *ui.Context, info reviewTitleMatchInfo) {
 		reviewMuted(c, "·").SingleLine().Shrink(0).IgnoreInput(true)
 		reviewMuted(c, info.meta).FontFeatures("tnum").SingleLine().MinWidth(0).IgnoreInput(true)
 	}
-}
-
-func reviewTitleBarNoticeIcon(c *ui.Context, notice reviewTitleNotice) {
-	palette := sunbeam.Colors(c)
-	icon, tint := reviewNoticeVisual(palette, notice.kind)
-	badge := ui.Box(c).Size(reviewTitleNoticeBoxSize, reviewTitleNoticeBoxSize).
-		Shrink(0).Center().Radius(sunbeam.RadiusFocus).Focusable().
-		Role(ui.RoleStatus).Label(notice.text).Description(notice.text)
-	if badge.Hovered() || badge.Focused() {
-		badge.Background(palette.FlatFaceHover)
-	}
-	sunbeam.Tooltip(badge, notice.text).Children(func() {
-		ui.Icon(c, icon).Size(reviewTitleNoticeIconSize, reviewTitleNoticeIconSize).
-			TextColor(tint).PassThrough().AccessHidden(true)
-	})
-}
-
-func reviewNoticeVisual(p *sunbeam.Palette, kind reviewNoticeKind) (*ui.SVG, ui.Color) {
-	const errorTint = 0.25
-	switch kind {
-	case reviewNoticeError:
-		return reviewNoticeErrorIcon, p.Danger.Mix(p.Foreground, errorTint)
-	case reviewNoticeWarning:
-		return reviewNoticeWarningIcon, p.Primary
-	default:
-		return reviewNoticeInfoIcon, p.Info
-	}
-}
-
-func resolveReviewTitleNotice(r *reviewState) reviewTitleNotice {
-	if r.settingsOpen || r.importOpen || r.alignmentOpen {
-		return reviewTitleNotice{}
-	}
-	if r.message != "" {
-		return reviewTitleNotice{kind: classifyReviewMessage(r.message), text: r.message}
-	}
-	if r.catalogError != "" {
-		return reviewTitleNotice{kind: reviewNoticeError, text: r.catalogError}
-	}
-	return resolveReviewAutoImportNotice(r)
-}
-
-func classifyReviewMessage(message string) reviewNoticeKind {
-	switch message {
-	case locales.Working(), locales.TelemetryFetching(), locales.TelemetryImported(),
-		locales.TelemetryImportedAligned(), locales.SavedAlignment():
-		return reviewNoticeInfo
-	default:
-		return reviewNoticeError
-	}
-}
-
-func resolveReviewAutoImportNotice(r *reviewState) reviewTitleNotice {
-	if r.selected.ID == "" || r.loaded || pubgmatchid.Normalize(r.selected.MatchID) == "" {
-		return reviewTitleNotice{}
-	}
-	if r.autoImportRunningID == r.selected.ID {
-		return reviewTitleNotice{kind: reviewNoticeInfo, text: locales.TelemetryFetching()}
-	}
-	if err := r.autoImports[r.selected.ID].err; err != nil {
-		return reviewTitleNotice{kind: reviewNoticeError, text: reviewErrorMessage(err)}
-	}
-	if reviewAutoImportPlayer(r.selected, r.autoImportOwners) == "" {
-		return reviewTitleNotice{kind: reviewNoticeWarning, text: locales.TelemetryWaitingForPlayer()}
-	}
-	return reviewTitleNotice{kind: reviewNoticeInfo, text: locales.TelemetryQueued()}
-}
-
-func formatReviewTitleMatchInfo(row recordinglibrary.Recording, summary pubgapi.MatchSummary, played string) reviewTitleMatchInfo {
-	info := reviewTitleMatchInfo{mapName: reviewMapName(row.Map)}
-	if summary.Placement != nil {
-		info.placement = formatReviewTitlePlacement(*summary.Placement, summary.Entrants)
-	}
-	parts := appendReviewCombatParts(nil, summary)
-	parts = appendReviewModeParts(parts, row.Mode, summary)
-	if played != "" && played != locales.RelativeTimeUnknown() {
-		parts = append(parts, played)
-	}
-	info.meta = strings.Join(parts, " · ")
-	return info
-}
-
-func formatReviewTitlePlacement(place int, entrants *int) string {
-	if entrants != nil {
-		return locales.MatchPlacement(place, *entrants)
-	}
-	return fmt.Sprintf("#%d", place)
-}
-
-func appendReviewCombatParts(parts []string, summary pubgapi.MatchSummary) []string {
-	if summary.Kills != nil {
-		parts = append(parts, fmt.Sprintf("%d %s", *summary.Kills, locales.KillsColumn()))
-	}
-	if summary.Damage != nil {
-		parts = append(parts, fmt.Sprintf("%.0f %s", *summary.Damage, locales.DamageHeader()))
-	}
-	return parts
-}
-
-func appendReviewModeParts(parts []string, recordedMode string, summary pubgapi.MatchSummary) []string {
-	unknown := locales.RelativeTimeUnknown()
-	team := reviewTeam(recordedMode, summary.GameMode)
-	view := reviewPerspective(recordedMode, summary.GameMode)
-	mode := joinKnownTokens(" ", unknown, team, view)
-	if mode != "" {
-		parts = append(parts, mode)
-	}
-	if queue := reviewQueue(summary.MatchType); queue != unknown {
-		parts = append(parts, queue)
-	}
-	return parts
-}
-
-func joinKnownTokens(sep, unknown string, values ...string) string {
-	out := make([]string, 0, len(values))
-	for _, v := range values {
-		if v != "" && v != unknown {
-			out = append(out, v)
-		}
-	}
-	return strings.Join(out, sep)
 }

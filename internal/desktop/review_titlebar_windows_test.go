@@ -6,6 +6,7 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
 	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
 	"github.com/LSHFGJ/KYBG/internal/pubgapi"
 	"github.com/LSHFGJ/KYBG/internal/recordinglibrary"
@@ -21,6 +22,14 @@ func TestResolveReviewTitleNotice(t *testing.T) {
 	waiting := resolveReviewTitleNotice(&reviewState{selected: matchRec})
 	if waiting.kind != reviewNoticeWarning || waiting.text != locales.TelemetryWaitingForPlayer() {
 		t.Fatalf("got %+v, want warning %q", waiting, locales.TelemetryWaitingForPlayer())
+	}
+
+	fetching := resolveReviewTitleNotice(&reviewState{
+		selected:            matchRec,
+		autoImportRunningID: matchRec.ID,
+	})
+	if fetching.kind != reviewNoticeProgress || fetching.text != locales.TelemetryFetching() {
+		t.Fatalf("got %+v, want progress %q", fetching, locales.TelemetryFetching())
 	}
 
 	loaded := resolveReviewTitleNotice(&reviewState{selected: matchRec, loaded: true})
@@ -45,6 +54,20 @@ func TestResolveReviewTitleNotice(t *testing.T) {
 	})
 	if hidden.kind != reviewNoticeNone {
 		t.Fatalf("expected hidden notice while dialog open, got %+v", hidden)
+	}
+}
+
+func TestReviewNoticeVisualAvoidsPrimaryYellow(t *testing.T) {
+	for _, palette := range []*sunbeam.Palette{sunbeam.Light(), sunbeam.Dark()} {
+		for _, kind := range []reviewNoticeKind{reviewNoticeInfo, reviewNoticeWarning, reviewNoticeError} {
+			icon, tint := reviewNoticeVisual(palette, kind)
+			if icon == nil {
+				t.Fatalf("expected non-nil icon for kind %d", kind)
+			}
+			if tint == palette.Primary {
+				t.Fatalf("notice kind %d must not use Sunbeam Primary yellow", kind)
+			}
+		}
 	}
 }
 
