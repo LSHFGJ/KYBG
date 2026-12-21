@@ -38,19 +38,16 @@ func TestOpenReviewMapArtPrecedence(t *testing.T) {
 		return string(data)
 	}
 
+	write(filepath.Join(packDir, "review-map-art", file), "pack-legacy")
 	write(filepath.Join(exeDir, "review-map-art", file), "exe-legacy")
-	if got := readOpened(); got != "exe-legacy" {
-		t.Fatalf("got %q, want exe-legacy", got)
+	if f, err := openReviewMapArt(packDir, exeDir, file); err == nil {
+		_ = f.Close()
+		t.Fatalf("expected legacy review-map-art paths to be ignored, opened %q", f.Name())
 	}
 
 	write(filepath.Join(exeDir, "assets", "maps", file), "exe-assets")
 	if got := readOpened(); got != "exe-assets" {
 		t.Fatalf("got %q, want exe-assets", got)
-	}
-
-	write(filepath.Join(packDir, "review-map-art", file), "pack-legacy")
-	if got := readOpened(); got != "pack-legacy" {
-		t.Fatalf("got %q, want pack-legacy", got)
 	}
 
 	write(filepath.Join(packDir, "assets", "maps", file), "pack-assets")

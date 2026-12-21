@@ -24,10 +24,7 @@ const (
 	reviewMapMaxPixels = 16 << 20
 )
 
-var reviewMapArtSubdirs = []string{
-	filepath.Join("assets", "maps"),
-	"review-map-art",
-}
+var reviewMapArtSubdir = filepath.Join("assets", "maps")
 
 var reviewMapArtFiles = map[string]string{
 	"Erangel": "erangel-pochinki.jpg", "Miramar": "miramar-partona.jpg",
@@ -64,18 +61,12 @@ func reviewMapArt(packDir, name string) *ui.Bitmap {
 }
 
 func reviewMapArtCandidates(packDir, exeDir, file string) []string {
-	var dirs []string
+	out := make([]string, 0, 2)
 	if packDir != "" {
-		dirs = append(dirs, packDir)
+		out = append(out, filepath.Join(packDir, reviewMapArtSubdir, file))
 	}
 	if exeDir != "" && exeDir != packDir {
-		dirs = append(dirs, exeDir)
-	}
-	out := make([]string, 0, len(dirs)*len(reviewMapArtSubdirs))
-	for _, root := range dirs {
-		for _, sub := range reviewMapArtSubdirs {
-			out = append(out, filepath.Join(root, sub, file))
-		}
+		out = append(out, filepath.Join(exeDir, reviewMapArtSubdir, file))
 	}
 	return out
 }
