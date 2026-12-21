@@ -130,7 +130,7 @@ func (a *app) reviewTitleBar(c *ui.Context) {
 	bar := c.TitleBar()
 	ui.Column(c).FillWidth().Height(reviewBarHeight(c)).Shrink(0).Children(func() {
 		ui.Row(c).FillWidth().Grow(1).AlignItems(ui.Center).PaddingRight(bar.Right + reviewGap).Children(func() {
-			a.reviewTitleBarDragRegion(c)
+			a.reviewTitleBarLeft(c)
 			a.reviewModeSwitcher(c)
 			if !a.reviewAutoImportRetry(c) {
 				a.reviewAlignmentButton(c)
@@ -138,23 +138,6 @@ func (a *app) reviewTitleBar(c *ui.Context) {
 			a.reviewOpenPlayerButton(c)
 		})
 		reviewPaneDivider(c, 0)
-	})
-}
-
-func (a *app) reviewTitleBarDragRegion(c *ui.Context) {
-	r := &a.review
-	ui.Row(c).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).PaddingLeft(reviewInset).
-		DragWindow().Children(func() {
-		message := r.message
-		if message == "" {
-			message = r.catalogError
-		}
-		if message == "" {
-			message = a.reviewAutoImportMessage()
-		}
-		if message != "" && !r.settingsOpen && !r.importOpen && !r.alignmentOpen {
-			reviewMuted(c, message).MinWidth(0).SingleLine().IgnoreInput(true)
-		}
 	})
 }
 
