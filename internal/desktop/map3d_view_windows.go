@@ -23,6 +23,7 @@ func (a *app) reviewModeSwitcher(c *ui.Context) {
 	m.prevMode = m.mode
 	m.boundsPrimed = false
 	if m.mode == map3dModeVideo {
+		m.overlaySnapshot = nil
 		m.host.hide()
 	} else {
 		a.ensureMap3DReplay()
@@ -43,20 +44,16 @@ func (a *app) renderMap3DReviewArea(c *ui.Context, height float32) {
 	a.ensureMap3DReplay()
 	a.ensureMap3DWorld()
 
-	viewportHeight := max(reviewVideoMinHeight-map3dToolbarReserveHeight, height-map3dToolbarReserveHeight)
 	var viewportBox ui.Element
-
-	ui.Column(c).FillWidth().Gap(sunbeam.SpaceUnit).Children(func() {
-		a.map3dToolbar(c)
-		if m.mode == map3dModeSplit {
-			ui.Row(c).FillWidth().Height(viewportHeight).Shrink(0).Gap(reviewGap).Children(func() {
-				a.reviewVideoSurfaceBox(c, viewportHeight).Grow(1).MinWidth(0)
-				viewportBox = a.map3dViewportBox(c, viewportHeight).Grow(1).MinWidth(0)
-			})
-		} else {
-			viewportBox = a.map3dViewportBox(c, viewportHeight).FillWidth()
-		}
-	})
+	if m.mode == map3dModeSplit {
+		ui.Row(c).FillWidth().Height(height).Shrink(0).Children(func() {
+			a.reviewVideoSurfaceBox(c, height).Grow(1).MinWidth(0)
+			ui.Box(c).Width(sunbeam.SpaceHairline).FillHeight().Shrink(0).Background(sunbeam.Colors(c).Border)
+			viewportBox = a.map3dViewportBox(c, height).Grow(1).MinWidth(0)
+		})
+	} else {
+		viewportBox = a.map3dViewportBox(c, height).FillWidth()
+	}
 	a.syncMap3DViewport(c, viewportBox.Bounds())
 }
 
@@ -64,7 +61,11 @@ func (a *app) map3dViewportBox(c *ui.Context, height float32) ui.Element {
 	msg, showLoad, showRetry := a.map3dViewportCardState()
 	box := ui.Box(c).Height(height).Shrink(0).Center().Background(sunbeam.Substrate)
 	if msg == "" {
-		return box
+		return box.Draw(func(p *ui.Painter, bounds ui.Rect) {
+			if snap := a.review.map3d.overlaySnapshot; snap != nil {
+				p.Image(snap, bounds, ui.FillBox)
+			}
+		})
 	}
 	return box.Children(func() {
 		sunbeam.Card(c, func() {
@@ -133,7 +134,7 @@ func (a *app) syncMap3DViewport(c *ui.Context, bounds ui.Rect) {
 	m := &a.review.map3d
 	rect := map3dPixelBounds(a.window.NativeHandle(), bounds)
 	if !a.canShowMap3DViewport(bounds) || rect.w <= 0 || rect.h <= 0 {
-		m.host.hide()
+		a.hideMap3DViewportForOverlay(bounds, rect)
 		a.primeMap3DBounds(c, bounds)
 		a.tickUnalignedMap3DClock(c)
 		return
@@ -141,14 +142,28 @@ func (a *app) syncMap3DViewport(c *ui.Context, bounds ui.Rect) {
 	m.host.camera = &m.camera
 	m.host.onInput = a.window.Invalidate
 	if !m.host.ensure(a.window.NativeHandle(), rect) || !a.ensureMap3DView(rect) {
+		m.overlaySnapshot = nil
 		m.host.hide()
 		return
 	}
 	if m.host.setBounds(rect) {
 		_ = m.view.Resize(uint32(rect.w), uint32(rect.h))
 	}
+	m.overlaySnapshot = nil
 	m.host.show()
 	a.presentMap3DFrame(c, rect)
+}
+
+func (a *app) hideMap3DViewportForOverlay(bounds ui.Rect, rect map3dPixelRect) {
+	m := &a.review.map3d
+	if m.mode != map3dModeVideo && a.hasMap3DOverlayOpen(bounds) && rect.w > 0 && rect.h > 0 {
+		if m.host.visible && m.overlaySnapshot == nil {
+			m.overlaySnapshot = captureParentClientRect(a.window.NativeHandle(), m.host.bounds)
+		}
+	} else {
+		m.overlaySnapshot = nil
+	}
+	m.host.hide()
 }
 
 func (a *app) canShowMap3DViewport(viewportBounds ui.Rect) bool {

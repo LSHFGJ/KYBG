@@ -119,10 +119,15 @@ func (a *app) toggleReviewStar(id string) {
 func (a *app) reviewPane(c *ui.Context) {
 	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 		a.reviewTitleBar(c)
-		ui.Column(c).Grow(1).MinHeight(0).Padding(0, reviewInset, 0, reviewInset).Gap(reviewTimelineSpace).Children(func() {
+		ui.Column(c).AlignSelf(ui.Stretch).Margin(0, 0, 0, sunbeam.SpaceHairline-reviewSplitterWidth).Shrink(0).Children(func() {
 			a.reviewPreview(c)
+		})
+		reviewPaneDivider(c, 0)
+		ui.Column(c).Grow(1).MinHeight(0).Padding(reviewGap, reviewInset, reviewGap, reviewInset).Gap(reviewTimelineSpace).Children(func() {
 			reviewTimelineBar(c, &a.review.timeline, a.reviewTimelineProps(c.Now()))
-			reviewPaneDivider(c, reviewInset)
+			if a.review.map3d.mode != map3dModeVideo {
+				a.map3dToolbar(c)
+			}
 		})
 	})
 }
@@ -159,9 +164,13 @@ func (a *app) reviewPreview(c *ui.Context) {
 	if a.review.timeline.expanded {
 		lowerReserve = reviewLowerExpandedMinHeight
 	}
-	available := windowHeight - reviewBarHeight(c) - lowerReserve - 6*reviewTimelineSpace
+	if a.review.map3d.mode != map3dModeVideo {
+		lowerReserve += map3dToolbarReserveHeight
+	}
+	available := windowHeight - reviewBarHeight(c) - lowerReserve - 4*reviewTimelineSpace
 	height := min(reviewVideoHeight, max(reviewVideoMinHeight, available))
 	if a.review.map3d.mode == map3dModeVideo {
+		a.review.map3d.overlaySnapshot = nil
 		a.review.map3d.host.hide()
 		a.reviewVideoSurface(c, height)
 		return

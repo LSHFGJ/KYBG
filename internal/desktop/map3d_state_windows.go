@@ -8,6 +8,7 @@ import (
 
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
 	"github.com/LSHFGJ/KYBG/internal/map3d"
+	"github.com/egoist/mygo/ui"
 )
 
 const (
@@ -17,19 +18,20 @@ const (
 )
 
 type map3dState struct {
-	mode           int
-	prevMode       int
-	boundsPrimed   bool
-	camera         map3dCameraState
-	clock          map3dIndependentClock
-	floorSelect    sunbeam.SelectState
-	host           map3dHWNDHost
-	view           *map3d.View
-	viewFailed     bool
-	worldBound     bool
-	tracksAppended bool
-	hasSeek        bool
-	lastSeekUs     int64
+	mode            int
+	prevMode        int
+	boundsPrimed    bool
+	camera          map3dCameraState
+	clock           map3dIndependentClock
+	floorSelect     sunbeam.SelectState
+	host            map3dHWNDHost
+	overlaySnapshot *ui.Bitmap
+	view            *map3d.View
+	viewFailed      bool
+	worldBound      bool
+	tracksAppended  bool
+	hasSeek         bool
+	lastSeekUs      int64
 
 	replayCancel  context.CancelFunc
 	replayGen     uint64
@@ -112,6 +114,7 @@ func (m *map3dState) resetViewForReload() {
 	m.tracksAppended = false
 	m.hasSeek = false
 	m.viewFailed = false
+	m.overlaySnapshot = nil
 }
 
 func (m *map3dState) close() {
