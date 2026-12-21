@@ -73,7 +73,7 @@ func (a *app) reviewTitleBarNoticeControl(c *ui.Context, notice reviewTitleNotic
 		return
 	}
 	a.review.titleNoticeOpen = state.open
-	a.review.titleNoticeBounds = panel.Bounds()
+	a.review.titleNoticeBounds = syncFloatingOverlayBounds(c, state.open, panel.Bounds())
 	state.updateHover(c, hovered || panel.Hovered() || panel.FocusWithin())
 }
 

@@ -33,22 +33,9 @@ func (a *app) reviewModeSwitcher(c *ui.Context) {
 
 func (a *app) hasMap3DOverlayOpen(viewportBounds ui.Rect) bool {
 	r := &a.review
-	return r.settingsOpen || r.importOpen || r.importMenu || r.alignmentOpen ||
-		r.accountDialog || r.accountMenu || r.removeAccountOpen || r.map3d.floorSelect.Open ||
-		a.floatingPopoverOverlaps(viewportBounds)
-}
-
-func (a *app) floatingPopoverOverlaps(viewportBounds ui.Rect) bool {
-	r := &a.review
-	return (r.recorderStatusOpen && map3dRectsOverlap(r.recorderStatusBounds, viewportBounds)) ||
-		(r.titleNoticeOpen && map3dRectsOverlap(r.titleNoticeBounds, viewportBounds))
-}
-
-func map3dRectsOverlap(a, b ui.Rect) bool {
-	if a.W <= 0 || a.H <= 0 || b.W <= 0 || b.H <= 0 {
-		return false
-	}
-	return a.X < b.X+b.W && a.X+a.W > b.X && a.Y < b.Y+b.H && a.Y+a.H > b.Y
+	return r.settingsOpen || r.importOpen || r.alignmentOpen ||
+		r.accountDialog || r.removeAccountOpen || r.map3d.floorSelect.Open ||
+		floatingPopoverOverlaps(r, viewportBounds)
 }
 
 func (a *app) renderMap3DReviewArea(c *ui.Context, height float32) {
@@ -56,7 +43,6 @@ func (a *app) renderMap3DReviewArea(c *ui.Context, height float32) {
 	a.ensureMap3DReplay()
 	a.ensureMap3DWorld()
 
-	_, aligned := a.currentMap3DClockState(c.Now())
 	viewportHeight := max(reviewVideoMinHeight-map3dToolbarReserveHeight, height-map3dToolbarReserveHeight)
 	var viewportBox ui.Element
 
@@ -69,9 +55,6 @@ func (a *app) renderMap3DReviewArea(c *ui.Context, height float32) {
 			})
 		} else {
 			viewportBox = a.map3dViewportBox(c, viewportHeight).FillWidth()
-		}
-		if !aligned && m.loaded != nil {
-			a.map3dIndependentClockBar(c, a.activeMap3DDuration())
 		}
 	})
 	a.syncMap3DViewport(c, viewportBox.Bounds())

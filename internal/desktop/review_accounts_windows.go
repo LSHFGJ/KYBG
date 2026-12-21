@@ -43,6 +43,9 @@ func (a *app) reviewAccountSelector(c *ui.Context, width float32) {
 	trigger := sunbeam.Menu(c, &a.review.accountMenu, label, func(menu sunbeam.MenuBuilder) {
 		a.reviewAccountOptions(c, menu)
 	}).MaxWidth(width).Shrink(1).Justify(ui.Start).PaddingEnd(sunbeam.SpaceTileInset).Label(label)
+	if !a.review.accountMenu {
+		a.review.accountMenuBounds = ui.Rect{}
+	}
 	if !trigger.Pressed() && !trigger.Hovered() {
 		trigger.Background(ui.Transparent)
 	}
@@ -61,17 +64,19 @@ func (a *app) reviewAccountSelector(c *ui.Context, width float32) {
 
 func (a *app) reviewAccountOptions(c *ui.Context, menu sunbeam.MenuBuilder) {
 	profiles := a.reviewAccounts.profiles()
+	var bounds ui.Rect
 	for _, player := range profiles {
-		a.reviewAccountOption(c.Key(player), menu, player)
+		bounds = unionRects(bounds, a.reviewAccountOption(c.Key(player), menu, player).Bounds())
 	}
-	a.reviewAddAccountMenuButton(c, menu, len(profiles) > 0)
+	bounds = unionRects(bounds, a.reviewAddAccountMenuButton(c, menu, len(profiles) > 0).Bounds())
 	if len(profiles) > 0 {
 		menu.Separator()
-		a.reviewAllRecordingsOption(menu)
+		bounds = unionRects(bounds, a.reviewAllRecordingsOption(menu).Bounds())
 	}
+	a.review.accountMenuBounds = syncFloatingOverlayBounds(c, a.review.accountMenu, expandMenuBounds(bounds, reviewMenuMinWidth))
 }
 
-func (a *app) reviewAllRecordingsOption(menu sunbeam.MenuBuilder) {
+func (a *app) reviewAllRecordingsOption(menu sunbeam.MenuBuilder) ui.Element {
 	label := locales.AllReviewRecordings()
 	item := menu.Item(label).Role(ui.RoleMenuItemRadio).Label(label).
 		Checked(a.reviewAccounts.showAll).Disabled(a.review.busy)
@@ -79,9 +84,10 @@ func (a *app) reviewAllRecordingsOption(menu sunbeam.MenuBuilder) {
 		a.reviewAccounts.showAll = true
 		a.refreshReviewRecordings()
 	}
+	return item
 }
 
-func (a *app) reviewAccountOption(c *ui.Context, menu sunbeam.MenuBuilder, player string) {
+func (a *app) reviewAccountOption(c *ui.Context, menu sunbeam.MenuBuilder, player string) ui.Element {
 	accounts := &a.reviewAccounts
 	item := menu.Item(player).MarginEnd(reviewAccountMenuActionWidth).
 		PaddingStart(reviewAccountMenuItemInset + reviewAccountMenuAvatarSize + sunbeam.SpaceTileInset).
@@ -107,6 +113,7 @@ func (a *app) reviewAccountOption(c *ui.Context, menu sunbeam.MenuBuilder, playe
 	if item.Clicked() {
 		a.selectReviewAccount(player)
 	}
+	return item
 }
 
 func (a *app) reviewRemoveAccountButton(c *ui.Context, item ui.Element, player string) {
@@ -134,7 +141,7 @@ func (a *app) reviewRemoveAccountButton(c *ui.Context, item ui.Element, player s
 	}
 }
 
-func (a *app) reviewAddAccountMenuButton(c *ui.Context, menu sunbeam.MenuBuilder, besideAccounts bool) {
+func (a *app) reviewAddAccountMenuButton(c *ui.Context, menu sunbeam.MenuBuilder, besideAccounts bool) ui.Element {
 	const faceSize = 6 * sunbeam.SpaceUnit
 	label := locales.AddReviewAccount()
 	button := menu.Item("").Size(reviewAccountMenuAddSize, reviewAccountMenuAddSize).
@@ -158,6 +165,7 @@ func (a *app) reviewAddAccountMenuButton(c *ui.Context, menu sunbeam.MenuBuilder
 		r.accountMenu = false
 		r.accountDialog = true
 	}
+	return button
 }
 
 type reviewAccountAvatarProps struct {

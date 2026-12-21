@@ -9,17 +9,18 @@ import (
 )
 
 const (
-	reviewTitleBarHeight = 12 * sunbeam.SpaceUnit
-	reviewSplitterWidth  = 2 * sunbeam.SpaceUnit
-	reviewResizeStep     = 2 * sunbeam.SpaceTileInset
-	reviewVideoHeight    = 90 * sunbeam.SpaceUnit
-	reviewVideoMinHeight = 60 * sunbeam.SpaceUnit
-	reviewTimelineSpace  = 4 * sunbeam.SpaceUnit
-	reviewLowerMinHeight = 20 * sunbeam.SpaceUnit
-	reviewInset          = sunbeam.SpaceCardInsetSM
-	reviewGap            = 2 * sunbeam.SpaceUnit
-	reviewSettingsSize   = 10 * sunbeam.SpaceUnit
-	reviewFooterIconSize = 4.5 * sunbeam.SpaceUnit
+	reviewTitleBarHeight         = 12 * sunbeam.SpaceUnit
+	reviewSplitterWidth          = 2 * sunbeam.SpaceUnit
+	reviewResizeStep             = 2 * sunbeam.SpaceTileInset
+	reviewVideoHeight            = 90 * sunbeam.SpaceUnit
+	reviewVideoMinHeight         = 60 * sunbeam.SpaceUnit
+	reviewTimelineSpace          = 4 * sunbeam.SpaceUnit
+	reviewLowerMinHeight         = 24 * sunbeam.SpaceUnit
+	reviewLowerExpandedMinHeight = 36 * sunbeam.SpaceUnit
+	reviewInset                  = sunbeam.SpaceCardInsetSM
+	reviewGap                    = 2 * sunbeam.SpaceUnit
+	reviewSettingsSize           = 10 * sunbeam.SpaceUnit
+	reviewFooterIconSize         = 4.5 * sunbeam.SpaceUnit
 )
 
 // Lucide Settings glyph, matching the rest of the Sunbeam icon set.
@@ -120,7 +121,7 @@ func (a *app) reviewPane(c *ui.Context) {
 		a.reviewTitleBar(c)
 		ui.Column(c).Grow(1).MinHeight(0).Padding(0, reviewInset, 0, reviewInset).Gap(reviewTimelineSpace).Children(func() {
 			a.reviewPreview(c)
-			reviewTimelineBar(c, a.reviewTimelineProps())
+			reviewTimelineBar(c, &a.review.timeline, a.reviewTimelineProps(c.Now()))
 			reviewPaneDivider(c, reviewInset)
 		})
 	})
@@ -154,7 +155,11 @@ func reviewPaneDivider(c *ui.Context, inset float32) {
 
 func (a *app) reviewPreview(c *ui.Context) {
 	_, windowHeight := c.Size()
-	available := windowHeight - reviewBarHeight(c) - reviewLowerMinHeight - 6*reviewTimelineSpace
+	lowerReserve := reviewLowerMinHeight
+	if a.review.timeline.expanded {
+		lowerReserve = reviewLowerExpandedMinHeight
+	}
+	available := windowHeight - reviewBarHeight(c) - lowerReserve - 6*reviewTimelineSpace
 	height := min(reviewVideoHeight, max(reviewVideoMinHeight, available))
 	if a.review.map3d.mode == map3dModeVideo {
 		a.review.map3d.host.hide()

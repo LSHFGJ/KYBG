@@ -3,9 +3,12 @@
 package desktop
 
 import (
+	"fmt"
+	"strings"
 	"time"
 
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
+	"github.com/LSHFGJ/KYBG/internal/autorecord"
 	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
 	"github.com/egoist/mygo/ui"
 )
@@ -54,18 +57,24 @@ func (a *app) reviewRecorderStatusControl(c *ui.Context) {
 			MinWidth(reviewRecorderPanelMinWidth).MaxWidth(reviewRecorderPanelMaxWidth)
 		sunbeam.PanelSurface(c, panel)
 		panel.Radius(sunbeam.RadiusFocus).Children(func() {
-			style := sunbeam.TypeLabelMD
-			ui.Text(c, a.heading).FontSize(style.Size).FontWeight(style.Weight)
-			reviewMuted(c, a.detail)
-			reviewMuted(c, automaticMessage(a.auto))
+			sunbeam.Layer(sunbeam.Raised, func() {
+				style := sunbeam.TypeLabelMD
+				ui.Text(c, a.heading).FontSize(style.Size).FontWeight(style.Weight)
+				reviewMuted(c, a.detail)
+				reviewMuted(c, automaticMessage(a.auto))
+				sunbeam.Divider(c).PassThrough()
+				renderRecorderEncodingSection(c, a.currentCaptureSettings())
+			})
 		})
 	})
 	if panel.Dismissed() || a.review.settingsOpen || a.review.importOpen || a.review.alignmentOpen {
 		*state = reviewRecorderStatusState{hoverDismissed: hovered}
 		a.review.recorderStatusOpen = false
+		a.review.recorderStatusBounds = ui.Rect{}
 		return
 	}
 	a.review.recorderStatusOpen = state.open
+	a.review.recorderStatusBounds = syncFloatingOverlayBounds(c, state.open, panel.Bounds())
 	state.updateHover(c, hovered || panel.Hovered() || panel.FocusWithin())
 }
 
@@ -143,5 +152,49 @@ func reviewRecorderAppearance(p *sunbeam.Palette, state string) reviewRecorderSt
 			label: locales.RecordingReady(),
 			color: p.Success.Mix(p.Foreground, readyTextTint),
 		}
+	}
+}
+
+type recorderEncodingRow struct {
+	label string
+	value string
+}
+
+func renderRecorderEncodingSection(c *ui.Context, settings autorecord.CaptureSettings) {
+	style := sunbeam.TypeBodySM
+	fg := sunbeam.Colors(c).Foreground
+	ui.Column(c).FillWidth().Gap(sunbeam.SpaceUnit).Children(func() {
+		for _, row := range recorderEncodingRows(settings) {
+			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(sunbeam.SpaceCardInsetSM).Children(func() {
+				reviewMuted(c, row.label).SingleLine().Shrink(0)
+				ui.Spacer(c).Grow(1)
+				ui.Text(c, row.value).FontSize(style.Size).FontWeight(style.Weight).
+					LineHeight(style.LineHeight).TextColor(fg).
+					FontFeatures("tnum").SingleLine().Shrink(0)
+			})
+		}
+	})
+}
+
+func recorderEncodingRows(settings autorecord.CaptureSettings) []recorderEncodingRow {
+	size := strings.Replace(settings.Size, "x", " × ", 1)
+	return []recorderEncodingRow{
+		{label: "Video", value: "HEVC (NVENC)"},
+		{label: locales.RecordingResolution(), value: size},
+		{label: "Frame rate", value: fmt.Sprintf("%d fps", settings.FPS)},
+		{label: locales.RecordingBitrate(), value: locales.RecordingBitrateValue(int(settings.BitrateMbps)) + " · VBR"},
+		{label: locales.RecordingColor(), value: recorderColorSummary(settings.Color)},
+		{label: "Audio", value: "AAC · 160 kbps · 48 kHz"},
+	}
+}
+
+func recorderColorSummary(color autorecord.RecordingColor) string {
+	switch color {
+	case autorecord.ColorHDR:
+		return locales.RecordingHDR() + " · P010 (10-bit)"
+	case autorecord.ColorAuto:
+		return locales.RecordingAuto()
+	default:
+		return locales.RecordingSDR() + " · NV12 (8-bit)"
 	}
 }

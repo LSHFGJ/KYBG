@@ -43,8 +43,6 @@ const (
 	map3dBasemapLabel     = "Satellite"
 	map3dLOSLabel         = "LOS"
 	map3dResetCameraLabel = "Reset Camera"
-	map3dPlayLabel        = "Play"
-	map3dPauseLabel       = "Pause"
 
 	map3dLOSLoadingText   = "LOS: Loading tiles"
 	map3dLOSNoTargetText  = "LOS: No target"

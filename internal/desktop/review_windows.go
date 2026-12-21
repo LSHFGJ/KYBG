@@ -57,6 +57,9 @@ type reviewState struct {
 	recorderStatusBounds           ui.Rect
 	titleNoticeOpen                bool
 	titleNoticeBounds              ui.Rect
+	importMenuBounds               ui.Rect
+	accountMenuBounds              ui.Rect
+	timeline                       reviewTimelineState
 	map3d                          map3dState
 }
 
@@ -127,6 +130,7 @@ func (a *app) applyReviewRecordings(recordings []recordinglibrary.Recording) {
 	r.preview.close()
 	a.player.stop()
 	r.map3d.onRecordingChanged()
+	r.timeline.reset()
 	r.selected, r.data, r.loaded = recordinglibrary.Recording{}, matchreview.Review{}, false
 	r.importMenu, r.importOpen, r.alignmentOpen = false, false, false
 }
@@ -140,6 +144,7 @@ func (a *app) selectReviewRecording(recording recordinglibrary.Recording) {
 	r.anchorID, r.anchorPosition = [2]string{}, [2]string{}
 	r.eventPage, r.calibrationOpen = 0, false
 	r.map3d.onRecordingChanged()
+	r.timeline.reset()
 	if r.map3d.mode != map3dModeVideo {
 		a.ensureMap3DReplay()
 		a.ensureMap3DWorld()

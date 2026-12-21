@@ -173,16 +173,79 @@ func (a *app) reviewOpenPlayerButton(c *ui.Context) {
 	}
 }
 
-func (a *app) reviewTimelineProps() reviewTimelineProps {
+func (a *app) reviewTimelineProps(now time.Time) reviewTimelineProps {
+	if a.usesIndependentMap3DTimeline(now) {
+		return a.map3dIndependentTimelineProps()
+	}
+	return a.videoReviewTimelineProps()
+}
+
+func (a *app) usesIndependentMap3DTimeline(now time.Time) bool {
+	m := &a.review.map3d
+	if m.mode == map3dModeVideo || m.loaded == nil {
+		return false
+	}
+	_, aligned := a.currentMap3DClockState(now)
+	return !aligned
+}
+
+func (a *app) map3dIndependentTimelineProps() reviewTimelineProps {
+	m := &a.review.map3d
+	duration := a.activeMap3DDuration()
+	pos := clampMatchTime(m.clock.position, duration)
+	var phases []timelineSpan
+	var markers []timelineMarker
+	if m.loaded != nil && m.loaded.replay != nil && duration > 0 {
+		phases = extractZonePhaseSpans(m.loaded.replay.Zones, m.loaded.replay.Match.Start, duration)
+		markers = extractReplayTimelineMarkers(m.loaded.replay, m.loaded.playerID, duration)
+	}
+	return reviewTimelineProps{
+		Duration:   duration,
+		Position:   pos,
+		Phases:     phases,
+		Markers:    markers,
+		Playing:    m.clock.playing,
+		Ready:      duration > 0,
+		Busy:       a.review.busy,
+		ClockBadge: map3dMatchClockBadge,
+		TogglePlay: func(now time.Time) {
+			m.clock.toggle(now)
+			a.window.Invalidate()
+		},
+		Seek: func(target time.Duration) {
+			m.clock.seek(target, duration)
+			a.window.Invalidate()
+		},
+	}
+}
+
+func (a *app) videoReviewTimelineProps() reviewTimelineProps {
 	r := &a.review
-	props := reviewTimelineProps{Duration: r.data.Duration, Events: r.data.Events, Jump: a.playReview, Busy: r.busy}
+	props := reviewTimelineProps{
+		Duration: r.data.Duration,
+		Jump:     a.playReview,
+		Busy:     r.busy,
+	}
 	if p := r.preview.player; p != nil && p.Ready() && p.Err() == nil {
-		props.Position, props.Seek, props.Ready = p.Position(), r.preview.seek, true
+		props.Position = p.Position()
+		props.Seek = r.preview.seek
+		props.Playing = p.Playing()
+		props.Ready = true
+		props.TogglePlay = func(time.Time) {
+			if p.Playing() {
+				p.Pause()
+			} else {
+				a.player.stop()
+				p.Play()
+			}
+			a.window.Invalidate()
+		}
 		if duration := p.Duration(); duration > 0 {
 			props.Duration = duration
 		}
 	} else if r.preview.failed && r.loaded {
 		props.Ready = true
 	}
+	props.Markers = buildMatchReviewMarkers(r.data.Events, props.Duration)
 	return props
 }

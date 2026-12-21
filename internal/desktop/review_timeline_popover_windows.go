@@ -1,0 +1,194 @@
+//go:build windows
+
+package desktop
+
+import (
+	"fmt"
+	"time"
+
+	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
+	"github.com/egoist/mygo/ui"
+)
+
+const (
+	timelinePopoverInset    float32 = sunbeam.SpaceCardInsetSM - sunbeam.SpaceTileInset // 16 DIP
+	timelinePopoverMinWidth float32 = 56 * sunbeam.SpaceUnit                            // 224 DIP
+	timelinePopoverMaxWidth float32 = 80 * sunbeam.SpaceUnit                            // 320 DIP
+	timelinePopoverMaxItems         = 6
+	timelineHoverCloseDelay         = 180 * time.Millisecond
+)
+
+type reviewTimelineState struct {
+	expanded      bool
+	canvasWidth   float32
+	scrubbing     bool
+	popoverOpen   bool
+	pinned        bool
+	activeKey     string
+	anchorX       float32
+	hoverOutAt    time.Time
+	popoverBounds ui.Rect
+}
+
+type timelinePopoverArgs struct {
+	canvas   ui.Element
+	layout   timelineLayout
+	clusters []timelineCluster
+	props    reviewTimelineProps
+}
+
+type timelinePopoverRowArgs struct {
+	marker timelineMarker
+	props  reviewTimelineProps
+}
+
+func (s *reviewTimelineState) reset() {
+	s.scrubbing = false
+	s.closePopover()
+}
+
+func (s *reviewTimelineState) closePopover() {
+	s.popoverOpen = false
+	s.pinned = false
+	s.activeKey = ""
+	s.hoverOutAt = time.Time{}
+	s.popoverBounds = ui.Rect{}
+}
+
+func (s *reviewTimelineState) hoverCluster(cluster timelineCluster, anchorX float32) {
+	if s.pinned {
+		return
+	}
+	s.popoverOpen = true
+	s.activeKey = clusterKey(cluster)
+	s.anchorX = anchorX
+	s.hoverOutAt = time.Time{}
+}
+
+func (s *reviewTimelineState) pinCluster(cluster timelineCluster, anchorX float32) {
+	key := clusterKey(cluster)
+	if s.pinned && s.activeKey == key {
+		s.closePopover()
+		return
+	}
+	s.popoverOpen = true
+	s.pinned = true
+	s.activeKey = key
+	s.anchorX = anchorX
+	s.hoverOutAt = time.Time{}
+}
+
+func (s *reviewTimelineState) noteHoverOut(c *ui.Context) {
+	if !s.popoverOpen || s.pinned {
+		return
+	}
+	now := c.Now()
+	if s.hoverOutAt.IsZero() {
+		s.hoverOutAt = now
+	}
+	remaining := timelineHoverCloseDelay - now.Sub(s.hoverOutAt)
+	if remaining <= 0 {
+		s.closePopover()
+		c.Invalidate()
+		return
+	}
+	c.After(remaining)
+}
+
+func renderTimelinePopover(c *ui.Context, state *reviewTimelineState, args timelinePopoverArgs) {
+	cluster, ok := findClusterByKey(args.clusters, state.activeKey)
+	if !state.popoverOpen || !ok {
+		state.popoverBounds = ui.Rect{}
+		if !ok && state.popoverOpen {
+			state.closePopover()
+		}
+		return
+	}
+	panel := ui.PopoverBase(c, args.canvas, &state.popoverOpen, func(panel ui.Element) {
+		panel.AttachTo(args.canvas, ui.AnchorTopStart, ui.AnchorBottomStart).
+			Margin(0, 0, sunbeam.SpaceTileInset, max(0, state.anchorX-timelinePopoverMinWidth/2)).
+			Padding(timelinePopoverInset).Gap(sunbeam.SpaceUnit).
+			MinWidth(timelinePopoverMinWidth).MaxWidth(timelinePopoverMaxWidth)
+		sunbeam.PanelSurface(c, panel)
+		panel.Radius(sunbeam.RadiusFocus).Children(func() {
+			sunbeam.Layer(sunbeam.Raised, func() {
+				renderTimelineClusterList(c, state, timelinePopoverArgs{args.canvas, args.layout, []timelineCluster{cluster}, args.props})
+			})
+		})
+	})
+	if panel.Dismissed() {
+		state.closePopover()
+		return
+	}
+	state.popoverBounds = syncFloatingOverlayBounds(c, state.popoverOpen, panel.Bounds())
+	if panel.Hovered() || panel.FocusWithin() {
+		state.hoverOutAt = time.Time{}
+	}
+}
+
+func renderTimelineClusterList(c *ui.Context, state *reviewTimelineState, args timelinePopoverArgs) {
+	p := sunbeam.Colors(c)
+	cluster := args.clusters[0]
+	shown := min(len(cluster.Markers), timelinePopoverMaxItems)
+	for i := range shown {
+		renderTimelinePopoverRow(c, state, timelinePopoverRowArgs{cluster.Markers[i], args.props})
+	}
+	if extra := len(cluster.Markers) - shown; extra > 0 {
+		ui.Text(c, fmt.Sprintf("+%d more events", extra)).
+			FontSize(sunbeam.TypeCaption.Size).TextColor(p.MutedForeground).PaddingLeft(sunbeam.SpaceTileInset)
+	}
+}
+
+func renderTimelinePopoverRow(c *ui.Context, state *reviewTimelineState, args timelinePopoverRowArgs) {
+	p := sunbeam.Colors(c)
+	marker := args.marker
+	row := ui.ButtonBase(c).Key(marker.ID).FillWidth().Padding(sunbeam.SpaceUnit, sunbeam.SpaceTileInset).
+		Radius(sunbeam.RadiusLG).Row().AlignItems(ui.Center).Gap(sunbeam.SpaceTileInset).
+		Cursor(ui.CursorPointer).Label(marker.Label)
+	if row.Hovered() {
+		row.Background(p.FlatFaceHover)
+	}
+	row.Children(func() {
+		ui.Box(c).Size(8, 8).Radius(4).Shrink(0).Background(timelineMarkerColor(p, marker.Kind))
+		ui.Text(c, reviewTimelineClock(marker.Time)).SingleLine().Shrink(0).
+			FontFeatures("tnum").FontSize(sunbeam.TypeCaption.Size).TextColor(p.MutedForeground)
+		ui.Text(c, marker.Label).SingleLine().Grow(1).MinWidth(0).
+			FontSize(sunbeam.TypeBodySM.Size).TextColor(p.Foreground)
+	})
+	if row.Clicked() {
+		jumpToTimelineMarker(args.props, marker)
+		state.closePopover()
+	}
+}
+
+func jumpToTimelineMarker(props reviewTimelineProps, marker timelineMarker) {
+	if !props.Ready || props.Busy {
+		return
+	}
+	if marker.JumpEventID != "" && props.Jump != nil {
+		props.Jump(marker.JumpEventID)
+		return
+	}
+	if props.Seek != nil {
+		props.Seek(marker.Time)
+	}
+}
+
+func clusterKey(cluster timelineCluster) string {
+	if len(cluster.Markers) == 0 {
+		return ""
+	}
+	return fmt.Sprintf("%s:%d", cluster.Markers[0].ID, len(cluster.Markers))
+}
+
+func findClusterByKey(clusters []timelineCluster, key string) (timelineCluster, bool) {
+	if key == "" {
+		return timelineCluster{}, false
+	}
+	for _, cluster := range clusters {
+		if clusterKey(cluster) == key {
+			return cluster, true
+		}
+	}
+	return timelineCluster{}, false
+}
