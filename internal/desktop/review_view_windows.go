@@ -34,8 +34,8 @@ func (a *app) reviewView(c *ui.Context) {
 		history.Width(width).Role(ui.RoleGroup).Label(locales.MatchHistory()).Children(func() {
 			reviewMatchTable(c, &r.table, reviewTableProps{
 				Recordings: r.recordings, SelectedID: r.selected.ID, Select: a.selectReviewRecording,
-				Width: width, Stats: r.summaries, Starred: a.starredRecordings,
-				ToggleStar: a.toggleReviewStar, Busy: r.busy,
+				Width: width, AssetPackDir: a.map3dCfg.PackDir, Stats: r.summaries,
+				Starred: a.starredRecordings, ToggleStar: a.toggleReviewStar, Busy: r.busy,
 			}).MinHeight(0).Clip()
 			a.reviewHistoryFooter(c, width)
 		})
