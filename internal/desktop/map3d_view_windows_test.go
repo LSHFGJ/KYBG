@@ -116,7 +116,7 @@ func TestMap3DSignalIsolation(t *testing.T) {
 	}
 }
 
-func TestMap3DSharedPoolAndResizeDebounce(t *testing.T) {
+func TestMap3DSharedPoolCache(t *testing.T) {
 	m := newMap3DState()
 	calls := 0
 	share := func(uintptr) *native.SharedTexture {
@@ -135,20 +135,34 @@ func TestMap3DSharedPoolAndResizeDebounce(t *testing.T) {
 	if len(m.sharedPool) != 1 || calls != 3 {
 		t.Fatalf("expected pool reset on dimension change, len=%d calls=%d", len(m.sharedPool), calls)
 	}
+}
 
+func TestMap3DResizeDebounce(t *testing.T) {
+	m := newMap3DState()
 	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-	if w, h, doResize, wait := m.pendingResizeTarget(800, 600, t0); !doResize || wait || w != 800 || h != 600 {
-		t.Fatalf("initial resize mismatch: %d %d %v %v", w, h, doResize, wait)
+	steps := []struct {
+		name      string
+		setPixels bool
+		w, h      uint32
+		at        time.Time
+		wantW     uint32
+		wantH     uint32
+		wantDo    bool
+		wantWait  bool
+	}{
+		{"initial", false, 800, 600, t0, 800, 600, true, false},
+		{"debounce start", true, 900, 700, t0, 800, 600, false, true},
+		{"debounce wait", false, 900, 700, t0.Add(20 * time.Millisecond), 800, 600, false, true},
+		{"debounce elapsed", false, 900, 700, t0.Add(map3dResizeDebounce), 900, 700, true, false},
 	}
-	m.pixelW, m.pixelH = 800, 600
-	if w, h, doResize, wait := m.pendingResizeTarget(900, 700, t0); doResize || !wait || w != 800 || h != 600 {
-		t.Fatalf("debounce start mismatch: %d %d %v %v", w, h, doResize, wait)
-	}
-	if _, _, doResize, wait := m.pendingResizeTarget(900, 700, t0.Add(20*time.Millisecond)); doResize || !wait {
-		t.Fatalf("expected debounce wait at 20ms: %v %v", doResize, wait)
-	}
-	if w, h, doResize, wait := m.pendingResizeTarget(900, 700, t0.Add(map3dResizeDebounce)); !doResize || wait || w != 900 || h != 700 {
-		t.Fatalf("expected resize at debounce elapsed: %d %d %v %v", w, h, doResize, wait)
+	for _, tc := range steps {
+		if tc.setPixels {
+			m.pixelW, m.pixelH = 800, 600
+		}
+		gotW, gotH, doResize, wait := m.pendingResizeTarget(tc.w, tc.h, tc.at)
+		if gotW != tc.wantW || gotH != tc.wantH || doResize != tc.wantDo || wait != tc.wantWait {
+			t.Fatalf("%s: got (%d,%d,%v,%v), want (%d,%d,%v,%v)", tc.name, gotW, gotH, doResize, wait, tc.wantW, tc.wantH, tc.wantDo, tc.wantWait)
+		}
 	}
 }
 
@@ -168,24 +182,23 @@ func TestMap3DAdaptiveSSAODrag(t *testing.T) {
 		t.Fatalf("during drag: interactive=%v tick=%v", m.isInteractiveSSAO(t0), m.needsSSAOSettleTick(t0))
 	}
 	dragCam := m.camera.buildCameraInteractive(800, 600, m.isInteractiveSSAO(t0))
-	if dragCam.Effects&map3d.EffectSSAO != 0 || !m.camera.ssao {
-		t.Fatalf("drag must suppress EffectSSAO without clearing toggle: effects=0x%x ssao=%v", dragCam.Effects, m.camera.ssao)
-	}
-	if dragCam.Effects&map3d.EffectCrease == 0 || dragCam.Effects&map3d.EffectBasemap == 0 {
-		t.Fatalf("drag must preserve non-SSAO effects: effects=0x%x", dragCam.Effects)
+	wantMask := map3d.EffectCrease | map3d.EffectBasemap
+	if dragCam.Effects&map3d.EffectSSAO != 0 || !m.camera.ssao || dragCam.Effects&wantMask != wantMask {
+		t.Fatalf("drag camera mismatch: effects=0x%x ssao=%v", dragCam.Effects, m.camera.ssao)
 	}
 
 	a.handleMap3DPointer(ui.PointerEvent{Kind: ui.PointerRelease, Button: 0, X: 0, Y: 0}, 1)
-	if m.isInteractiveSSAO(t0) || a.sig.map3dFrame.Peek() != frameRev+1 {
-		t.Fatalf("after drag release: interactive=%v frame=%d", m.isInteractiveSSAO(t0), a.sig.map3dFrame.Peek()-frameRev)
-	}
 	restCam := m.camera.buildCameraInteractive(800, 600, m.isInteractiveSSAO(t0))
-	if restCam.Effects&map3d.EffectSSAO == 0 {
-		t.Fatalf("after drag release camera must restore EffectSSAO: effects=0x%x", restCam.Effects)
+	if m.isInteractiveSSAO(t0) || a.sig.map3dFrame.Peek() != frameRev+1 || restCam.Effects&map3d.EffectSSAO == 0 {
+		t.Fatalf("after release: interactive=%v frame=%d effects=0x%x", m.isInteractiveSSAO(t0), a.sig.map3dFrame.Peek()-frameRev, restCam.Effects)
 	}
+}
 
-	m.camera.ssao = false
-	frameRev = a.sig.map3dFrame.Peek()
+func TestMap3DAdaptiveSSAODragDisabled(t *testing.T) {
+	a := &app{review: reviewState{map3d: newMap3DState()}}
+	a.ensureSignals()
+	a.review.map3d.camera.ssao = false
+	frameRev := a.sig.map3dFrame.Peek()
 	a.handleMap3DPointer(ui.PointerEvent{Kind: ui.PointerPress, Button: 0, X: 0, Y: 0}, 1)
 	a.handleMap3DPointer(ui.PointerEvent{Kind: ui.PointerCancel}, 1)
 	if a.sig.map3dFrame.Peek() != frameRev {
