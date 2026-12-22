@@ -10,6 +10,7 @@ import (
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
 	"github.com/LSHFGJ/KYBG/internal/autorecord"
 	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -28,112 +29,109 @@ const (
 // Lucide Circle Dot, used as the recording mark in the status badge.
 var reviewRecorderIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2"><circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="1"/></svg>`))
 
-type reviewRecorderStatusState struct {
-	open           bool
-	pinned         bool
-	hoverDismissed bool
-	hoverOutAt     time.Time
-}
-
 type reviewRecorderStatusAppearance struct {
 	label string
-	color ui.Color
+	color mygostyle.Color
 }
 
-func (a *app) reviewRecorderStatusControl(c *ui.Context) {
-	appearance := reviewRecorderAppearance(sunbeam.Colors(c), a.auto.State)
-	trigger := reviewRecorderStatusTrigger(c, appearance)
-	state := ui.Local(trigger, "reviewRecorderStatus", func() reviewRecorderStatusState {
-		return reviewRecorderStatusState{}
+func (a *app) reviewRecorderStatusControl() {
+	stateSig := ui.NewMemo(func() string {
+		_ = a.sig.status.Get()
+		return a.auto.State
 	})
-	hovered := trigger.Hovered()
-	state.updateTrigger(hovered, trigger.Clicked())
-	trigger.Expanded(state.open)
-
-	panel := ui.PopoverBase(c, trigger, &state.open, func(panel ui.Element) {
-		panel.AttachTo(trigger, ui.AnchorTopEnd, ui.AnchorBottomEnd).
-			Margin(0, 0, sunbeam.SpaceTileInset, 0).
-			Padding(reviewRecorderPanelInset).Gap(sunbeam.SpaceTileInset).
-			MinWidth(reviewRecorderPanelMinWidth).MaxWidth(reviewRecorderPanelMaxWidth)
-		sunbeam.PanelSurface(c, panel)
-		panel.Radius(sunbeam.RadiusFocus).Children(func() {
-			sunbeam.Layer(sunbeam.Raised, func() {
-				style := sunbeam.TypeLabelMD
-				ui.Text(c, "Status").FontSize(style.Size).FontWeight(style.Weight)
-				renderRecorderRows(c, recorderStatusRows(a.heading, a.auto))
-				if note, danger := recorderStatusNote(a.heading, a.detail, a.auto); note != "" {
-					color := sunbeam.Colors(c).MutedForeground
-					if danger {
-						color = sunbeam.Colors(c).Danger.Mix(sunbeam.Colors(c).Foreground, 0.25)
-					}
-					reviewMuted(c, note).TextColor(color)
-				}
-				sunbeam.Divider(c).PassThrough()
-				renderRecorderRows(c, recorderEncodingRows(a.currentCaptureSettings()))
-			})
-		})
-	})
-	if panel.Dismissed() || a.review.settingsOpen || a.review.importOpen {
-		*state = reviewRecorderStatusState{hoverDismissed: hovered}
-		a.review.recorderStatusOpen = false
-		a.review.recorderStatusBounds = ui.Rect{}
-		return
-	}
-	a.review.recorderStatusOpen = state.open
-	a.review.recorderStatusBounds = syncFloatingOverlayBounds(c, state.open, panel.Bounds())
-	state.updateHover(c, hovered || panel.Hovered() || panel.FocusWithin())
-}
-
-func reviewRecorderStatusTrigger(c *ui.Context, appearance reviewRecorderStatusAppearance) ui.Element {
-	trigger := ui.ButtonBase(c).
-		Size(reviewRecorderTriggerWidth, reviewRecorderTriggerHeight).
-		Shrink(0).Radius(reviewRecorderTriggerHeight / 2).
-		PaddingRight(reviewRecorderTriggerPaddingX).
-		AlignItems(ui.Center).Justify(ui.End).
-		Cursor(ui.CursorPointer).Label(appearance.label)
-	return trigger.Children(func() {
-		sunbeam.Badge(c, appearance.label).
-			PaddingLeft(reviewRecorderTriggerPaddingX + reviewRecorderIconSize + reviewRecorderIconGap).
-			TextColor(appearance.color).
-			IgnoreInput(true).AccessHidden(true).Children(func() {
-			ui.Column(c).Absolute().Start(reviewRecorderTriggerPaddingX).Top(0).Bottom(0).Center().Children(func() {
-				ui.Icon(c, reviewRecorderIcon).Size(reviewRecorderIconSize, reviewRecorderIconSize)
-			})
-		})
-	})
-}
-
-func (s *reviewRecorderStatusState) updateTrigger(hovered, clicked bool) {
-	if clicked {
-		pin := !s.pinned
-		*s = reviewRecorderStatusState{
-			open: pin, pinned: pin,
-			hoverDismissed: hovered && s.pinned,
+	state := newReviewHoverPopoverState(reviewRecorderHoverCloseDelay)
+	trigger := reviewRecorderStatusTrigger(stateSig)
+	trigger.Expanded(state.open).OnHover(state.setTriggerHovered).OnClick(state.togglePin)
+	ui.Effect(func() {
+		if a.sig.settingsOpen.Get() || a.sig.importOpen.Get() {
+			state.dismiss()
 		}
-	} else if !hovered {
-		s.hoverDismissed = false
-	} else if !s.hoverDismissed {
-		s.open = true
-	}
+	})
+	ui.Effect(func() {
+		isOpen := state.open.Get()
+		a.review.recorderStatusOpen = isOpen
+		state.onOpenChanged(isOpen)
+		if !isOpen {
+			a.review.recorderStatusBounds = ui.Rect{}
+		}
+		a.notifyOverlay()
+	})
+	a.renderReviewRecorderPopover(trigger, state)
 }
 
-func (s *reviewRecorderStatusState) updateHover(c *ui.Context, keepOpen bool) {
-	if !s.open || s.pinned || keepOpen {
-		s.hoverOutAt = time.Time{}
-		return
-	}
-	now := c.Now()
-	if s.hoverOutAt.IsZero() {
-		s.hoverOutAt = now
-	}
-	remaining := reviewRecorderHoverCloseDelay - now.Sub(s.hoverOutAt)
-	if remaining <= 0 {
-		s.open = false
-		s.hoverOutAt = time.Time{}
-		c.Invalidate()
-		return
-	}
-	c.After(remaining)
+func (a *app) renderReviewRecorderPopover(trigger ui.Element, state *reviewHoverPopoverState) {
+	c := ui.Current()
+	place := ui.Placement{Side: ui.SideTop, Align: mygostyle.End, Offset: sunbeam.SpaceTileInset}
+	ui.PopoverBase(trigger, state.open, func(panel ui.Element) {
+		panel.Style(
+			mygostyle.Padding(reviewRecorderPanelInset), mygostyle.Gap(sunbeam.SpaceTileInset),
+			mygostyle.MinWidth(reviewRecorderPanelMinWidth), mygostyle.MaxWidth(reviewRecorderPanelMaxWidth),
+		).OnHover(state.setPanelHovered)
+		sunbeam.PanelSurface(panel)
+		panel.Style(mygostyle.Radius(sunbeam.RadiusFocus)).Children(func() {
+			sunbeam.Layer(sunbeam.Raised, a.renderRecorderPopoverBody)
+		})
+		ui.Effect(func() { state.setFocusWithin(panel.FocusWithin()) })
+		ui.Effect(func() {
+			_ = panel.Size().Get()
+			_ = c.Size().Get()
+			a.review.recorderStatusBounds = syncFloatingOverlayBounds(state.open.Get(), panel.Bounds(), a.notifyOverlay)
+		})
+		ui.OnCleanup(func() {
+			state.setPanelHovered(false)
+			state.setFocusWithin(false)
+			a.review.recorderStatusBounds = ui.Rect{}
+			a.notifyOverlay()
+		})
+	}, place)
+}
+
+func (a *app) renderRecorderPopoverBody() {
+	st := sunbeam.TypeLabelMD
+	ui.Text("Status").Style(mygostyle.FontSize(st.Size), mygostyle.FontWeight(st.Weight))
+	ui.Dynamic(func() {
+		_ = a.sig.status.Get()
+		renderRecorderRows(recorderStatusRows(a.heading, a.auto))
+		if note, danger := recorderStatusNote(a.heading, a.detail, a.auto); note != "" {
+			color := func() mygostyle.Color {
+				p := sunbeam.Colors()
+				if danger {
+					return p.Danger.Mix(p.Foreground, 0.25)
+				}
+				return p.MutedForeground
+			}
+			reviewMuted(note).Style(mygostyle.TextColor(color))
+		}
+	})
+	sunbeam.Divider().PassThrough(true)
+	ui.Dynamic(func() {
+		_ = a.sig.status.Get()
+		renderRecorderRows(recorderEncodingRows(a.currentCaptureSettings()))
+	})
+}
+
+func reviewRecorderStatusTrigger(stateSig *ui.Memo[string]) ui.Element {
+	label := func() string { return reviewRecorderAppearance(sunbeam.Colors(), stateSig.Get()).label }
+	color := func() mygostyle.Color { return reviewRecorderAppearance(sunbeam.Colors(), stateSig.Get()).color }
+	trigger := ui.ButtonBase().Style(
+		mygostyle.Width(reviewRecorderTriggerWidth), mygostyle.Height(reviewRecorderTriggerHeight),
+		mygostyle.NoShrink(true), mygostyle.Radius(reviewRecorderTriggerHeight/2),
+		mygostyle.Padding(0, reviewRecorderTriggerPaddingX, 0, 0),
+		mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.End), mygostyle.Cursor(mygostyle.CursorPointer),
+	).Label(label)
+	return trigger.Children(func() {
+		sunbeam.Badge(label).Style(
+			mygostyle.PaddingLeft(reviewRecorderTriggerPaddingX+reviewRecorderIconSize+reviewRecorderIconGap),
+			mygostyle.TextColor(color),
+		).IgnoreInput(true).AccessHidden(true).Children(func() {
+			ui.Column().Style(
+				mygostyle.Position(mygostyle.Absolute), mygostyle.InsetStart(reviewRecorderTriggerPaddingX),
+				mygostyle.Top(0), mygostyle.Bottom(0), mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center),
+			).Children(func() {
+				ui.Icon(reviewRecorderIcon).Style(mygostyle.Width(reviewRecorderIconSize), mygostyle.Height(reviewRecorderIconSize))
+			})
+		})
+	})
 }
 
 func reviewRecorderAppearance(p *sunbeam.Palette, state string) reviewRecorderStatusAppearance {
@@ -166,17 +164,18 @@ type recorderStatusRow struct {
 	value string
 }
 
-func renderRecorderRows(c *ui.Context, rows []recorderStatusRow) {
-	style := sunbeam.TypeBodySM
-	fg := sunbeam.Colors(c).Foreground
-	ui.Column(c).FillWidth().Gap(sunbeam.SpaceUnit).Children(func() {
+func renderRecorderRows(rows []recorderStatusRow) {
+	st := sunbeam.TypeBodySM
+	fg := func() mygostyle.Color { return sunbeam.Colors().Foreground }
+	ui.Column().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Gap(sunbeam.SpaceUnit)).Children(func() {
 		for _, row := range rows {
-			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(sunbeam.SpaceCardInsetSM).Children(func() {
-				reviewMuted(c, row.label).SingleLine().Shrink(0)
-				ui.Spacer(c).Grow(1)
-				ui.Text(c, row.value).FontSize(style.Size).FontWeight(style.Weight).
-					LineHeight(style.LineHeight).TextColor(fg).
-					FontFeatures("tnum").SingleLine().Shrink(0)
+			ui.Row().Style(mygostyle.Width(mygostyle.Fill), mygostyle.Align(mygostyle.Center), mygostyle.Gap(sunbeam.SpaceCardInsetSM)).Children(func() {
+				reviewMuted(row.label).Style(mygostyle.SingleLine(true), mygostyle.NoShrink(true))
+				ui.Spacer().Style(mygostyle.Grow(1))
+				ui.Text(row.value).Style(
+					mygostyle.FontSize(st.Size), mygostyle.FontWeight(st.Weight), mygostyle.LineHeight(st.LineHeight),
+					mygostyle.TextColor(fg), mygostyle.FontFeatures("tnum"), mygostyle.SingleLine(true), mygostyle.NoShrink(true),
+				)
 			})
 		}
 	})

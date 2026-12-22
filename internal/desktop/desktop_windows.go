@@ -41,6 +41,7 @@ type app struct {
 	map3dPackDraft    string
 	map3dPackBrowsing bool
 	map3dPackStatus   string
+	sig               appSignals
 }
 
 type Options struct {
@@ -92,6 +93,7 @@ func (a *app) saveCaptureSettings(settings autorecord.CaptureSettings) error {
 }
 
 func (a *app) open() {
+	a.ensureSignals()
 	a.window = mygo.NewWindow(mygo.WindowOptions{
 		Title: locales.AppTitle(), Width: 1240, Height: 680,
 		MinWidth: 1080, MinHeight: 540, UseContentSize: true,
@@ -112,16 +114,19 @@ func (a *app) open() {
 	a.openReview()
 	go a.runAutomatic(a.ctx)
 	go a.runRecorderStatus(a.ctx)
-	a.window.Invalidate()
+	a.notifyStatus()
+	a.notifyReview()
 }
 
-func (a *app) view(c *ui.Context) {
+func (a *app) view() {
+	c := ui.Current()
 	theme := sunbeam.Theme(true)
 	if a.reviewFont != "" {
 		theme.Font = a.reviewFont
 	}
 	c.SetTheme(theme)
-	a.reviewView(c)
+	a.installSignalMirrors()
+	a.reviewView()
 }
 
 func (a *app) runRecorderStatus(ctx context.Context) {
@@ -146,8 +151,8 @@ func (a *app) runRecorderStatus(ctx context.Context) {
 }
 
 func (a *app) applyRecorderStatus(ctx context.Context, heading, detail string) {
-	mygo.RunOnMain(func() {
-		if a.closed || ctx.Err() != nil {
+	a.postUI(func() {
+		if ctx.Err() != nil {
 			return
 		}
 		if a.heading == heading && a.detail == detail {
@@ -155,7 +160,7 @@ func (a *app) applyRecorderStatus(ctx context.Context, heading, detail string) {
 		}
 		a.heading = heading
 		a.detail = detail
-		a.window.Invalidate()
+		a.notifyStatus()
 	})
 }
 

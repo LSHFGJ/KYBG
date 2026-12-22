@@ -5,6 +5,7 @@ package desktop
 import (
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
 	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -26,81 +27,118 @@ const (
 // Lucide Settings glyph, matching the rest of the Sunbeam icon set.
 var reviewSettingsIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.38a2 2 0 0 0-.73-2.73l-.15-.09a2 2 0 0 1-1-1.74v-.51a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/></svg>`))
 
-func (a *app) reviewView(c *ui.Context) {
-	r := &a.review
-	ui.Row(c).Fill().AlignItems(ui.Stretch).Children(func() {
-		history := ui.Column(c).Shrink(0)
-		windowWidth, _ := c.Size()
-		width := r.reviewSplitter(c, windowWidth)
-		history.Width(width).Role(ui.RoleGroup).Label(locales.MatchHistory()).Children(func() {
-			reviewMatchTable(c, &r.table, reviewTableProps{
-				Recordings: r.recordings, SelectedID: r.selected.ID, Select: a.selectReviewRecording,
-				Width: width, AssetPackDir: a.map3dCfg.PackDir, Stats: r.summaries,
-				Starred: a.starredRecordings, ToggleStar: a.toggleReviewStar, Busy: r.busy,
-			}).MinHeight(0).Clip()
-			a.reviewHistoryFooter(c, width)
+func (a *app) reviewView() {
+	c := ui.Current()
+	widthVal := ui.NewMemo(func() float32 {
+		minimum, maximum := reviewHistoryWidthRange(c.Size().Get().Width)
+		return min(max(a.sig.historyWidth.Get(), minimum), maximum)
+	})
+	ui.Row().Style(s.Width(s.Fill), s.Height(s.Fill), s.Align(s.Stretch)).Children(func() {
+		ui.Column().Role(ui.RoleGroup).Label(locales.MatchHistory()).Style(
+			s.NoShrink(true),
+			s.Width(func() s.Length { return s.Px(widthVal.Get()) }),
+		).Children(func() {
+			a.reviewMatchTableView(widthVal)
+			a.reviewHistoryFooter(widthVal)
 		})
-		a.reviewPane(c)
+		a.reviewSplitter(widthVal)
+		a.reviewPane()
 	})
-	a.reviewSettingsDialog(c)
-	a.reviewImportDialog(c)
-	sunbeam.Dialog(c, &r.accountDialog, locales.AddReviewAccount(), func() {
-		a.reviewAccountForm(c)
+	a.reviewSettingsDialog()
+	a.reviewImportDialog()
+	sunbeam.Dialog(a.sig.accountDialog, locales.AddReviewAccount(), func() {
+		a.reviewAccountForm()
 	})
-	if !r.accountDialog {
-		r.cancelAccountCheck()
-	}
-	a.reviewRemoveAccountDialog(c)
+	a.reviewRemoveAccountDialog()
 }
 
-func (a *app) reviewHistoryFooter(c *ui.Context, width float32) {
-	ui.Column(c).FillWidth().Height(reviewBarHeight(c)).Shrink(0).Children(func() {
-		sunbeam.Divider(c).Shrink(0).PassThrough()
-		ui.Row(c).FillWidth().Grow(1).AlignItems(ui.Center).PaddingX(sunbeam.SpaceUnit).Gap(sunbeam.SpaceUnit).Children(func() {
-			accountWidth := width - reviewRecorderTriggerWidth - 2*reviewSettingsSize - 6*sunbeam.SpaceUnit
-			a.reviewAccountSelector(c, accountWidth)
-			ui.Spacer(c).Grow(1)
-			a.reviewRecorderStatusControl(c)
-			a.reviewImportButton(c)
-			a.reviewSettingsButton(c)
+func (a *app) reviewHistoryFooter(widthVal *ui.Memo[float32]) {
+	ui.Column().Style(
+		s.Width(s.Fill),
+		s.Height(func() s.Length { return s.Px(reviewBarHeight()) }),
+		s.NoShrink(true),
+	).Children(func() {
+		sunbeam.Divider().Style(s.NoShrink(true)).PassThrough(true)
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Grow(1),
+			s.Align(s.Center),
+			s.PaddingX(sunbeam.SpaceUnit),
+			s.Gap(sunbeam.SpaceUnit),
+		).Children(func() {
+			accountWidth := ui.NewMemo(func() float32 {
+				return max(0, widthVal.Get()-reviewRecorderTriggerWidth-2*reviewSettingsSize-6*sunbeam.SpaceUnit)
+			})
+			a.reviewAccountSelector(accountWidth)
+			ui.Spacer().Style(s.Grow(1))
+			a.reviewRecorderStatusControl()
+			a.reviewImportButton()
+			a.reviewSettingsButton()
 		})
 	})
 }
 
-// Footer actions use Sunbeam's ghost treatment on flat window chrome.
-func reviewFooterIconStyle(c *ui.Context, button ui.Element) {
-	if !button.Hovered() && !button.Pressed() {
-		button.Background(ui.Transparent).TextColor(sunbeam.Colors(c).MutedForeground)
-	}
+func reviewFooterIconStyle(button ui.Element) {
+	p := sunbeam.Colors()
+	button.Style(
+		s.Background(s.Transparent),
+		s.TextColor(p.MutedForeground),
+		s.Hover(s.Background(p.FlatFaceHover), s.TextColor(p.Foreground)),
+		s.Pressed(s.Background(p.FlatFacePressed), s.TextColor(p.Foreground)),
+	)
 }
 
-func (r *reviewState) reviewSplitter(c *ui.Context, windowWidth float32) float32 {
-	minimum, maximum := reviewHistoryWidthRange(windowWidth)
-	width := min(max(r.historyWidth, minimum), maximum)
-	handle := ui.Box(c).Width(reviewSplitterWidth).FillHeight().Shrink(0).
-		Role(ui.RoleSplitter).Orientation(ui.Vertical).Label(locales.ResizeMatchHistory()).
-		Cursor(ui.CursorResizeEW).Focusable().FocusRing(true).FocusRingOffset(-sunbeam.SpaceHairline)
-	dx, _, _ := handle.Dragged()
-	switch {
-	case handle.Shortcut(0, ui.KeyLeft):
-		dx = -reviewResizeStep
-	case handle.Shortcut(0, ui.KeyRight):
-		dx = reviewResizeStep
+func (a *app) reviewSplitter(widthVal *ui.Memo[float32]) {
+	c := ui.Current()
+	active := ui.NewSignal(false)
+	dragging := false
+	dragStartX := float32(0)
+	dragStartW := float32(0)
+	resize := func(next float32) {
+		minimum, maximum := reviewHistoryWidthRange(c.Size().Peek().Width)
+		clamped := min(max(next, minimum), maximum)
+		a.sig.historyWidth.Set(clamped)
 	}
-	resized := min(max(width+dx, minimum), maximum)
-	if resized != width {
-		r.historyWidth = resized
-	}
-	handle.Range(float64(minimum), float64(maximum), float64(resized)).Step(float64(reviewResizeStep))
-	ink := sunbeam.Colors(c).Border
-	if handle.Hovered() || handle.Pressed() {
-		ink = sunbeam.Colors(c).MutedForeground
-	}
-	handle.Draw(func(p *ui.Painter, bounds ui.Rect) {
+	handle := ui.Box().Style(
+		s.Width(reviewSplitterWidth),
+		s.Height(s.Fill),
+		s.NoShrink(true),
+		s.Cursor(s.CursorResizeEW),
+	).Role(ui.RoleSplitter).Orientation(ui.Vertical).Label(locales.ResizeMatchHistory()).
+		Focusable().FocusRing(true).FocusRingOffset(-sunbeam.SpaceHairline)
+	handle.OnHover(func(in bool) {
+		active.Set(in || dragging)
+		handle.Repaint()
+	}).OnPointer(func(ev ui.PointerEvent) {
+		switch ev.Kind {
+		case ui.PointerPress:
+			dragging = true
+			dragStartX = handle.Bounds().X + ev.X
+			dragStartW = widthVal.Peek()
+			active.Set(true)
+			handle.Repaint()
+		case ui.PointerMove:
+			if dragging {
+				resize(dragStartW + (handle.Bounds().X + ev.X - dragStartX))
+			}
+		case ui.PointerRelease, ui.PointerCancel:
+			dragging = false
+			active.Set(false)
+			handle.Repaint()
+		}
+	}).OnShortcut(0, ui.KeyLeft, func() {
+		resize(widthVal.Peek() - reviewResizeStep)
+	}).OnShortcut(0, ui.KeyRight, func() {
+		resize(widthVal.Peek() + reviewResizeStep)
+	}).Draw(func(p *ui.Painter, bounds ui.Rect) {
+		colors := sunbeam.Colors()
+		ink := colors.Border
+		if active.Peek() {
+			ink = colors.MutedForeground
+		}
 		bounds.W = sunbeam.SpaceHairline
 		p.Fill(bounds, ink, 0)
 	})
-	return resized
 }
 
 func (a *app) toggleReviewStar(id string) {
@@ -112,70 +150,106 @@ func (a *app) toggleReviewStar(id string) {
 	} else {
 		a.starredRecordings[id] = true
 	}
-	a.window.Invalidate()
+	a.notifyCatalog()
 }
 
-func (a *app) reviewPane(c *ui.Context) {
-	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
-		a.reviewTitleBar(c)
-		ui.Column(c).AlignSelf(ui.Stretch).Margin(0, 0, 0, sunbeam.SpaceHairline-reviewSplitterWidth).Shrink(0).Children(func() {
-			a.reviewPreview(c)
+func (a *app) reviewPane() {
+	ui.Column().Style(s.Grow(1), s.MinWidth(0), s.MinHeight(0)).Children(func() {
+		a.reviewTitleBar()
+		ui.Column().Style(
+			s.AlignSelf(s.Stretch),
+			s.Margin(0, 0, 0, sunbeam.SpaceHairline-reviewSplitterWidth),
+			s.NoShrink(true),
+		).Children(func() {
+			a.reviewPreview()
 		})
-		reviewPaneDivider(c, 0)
-		ui.Column(c).Grow(1).MinHeight(0).Padding(reviewGap, reviewInset, reviewGap, reviewInset).Gap(reviewTimelineSpace).Children(func() {
-			reviewTimelineBar(c, &a.review.timeline, a.reviewTimelineProps(c.Now()))
-			if a.review.map3d.mode != map3dModeVideo {
-				a.map3dToolbar(c)
-			}
+		reviewPaneDivider(0)
+		ui.Column().Style(
+			s.Grow(1),
+			s.MinHeight(0),
+			s.Padding(reviewGap, reviewInset, reviewGap, reviewInset),
+			s.Gap(reviewTimelineSpace),
+		).Children(func() {
+			a.reviewTimelineSection()
+			ui.Show(func() bool { return a.sig.map3dMode.Get() != map3dModeVideo }, func() {
+				a.map3dToolbar()
+			})
 		})
 	})
 }
 
-func (a *app) reviewTitleBar(c *ui.Context) {
-	bar := c.TitleBar()
-	ui.Column(c).FillWidth().Height(reviewBarHeight(c)).Shrink(0).Children(func() {
-		ui.Row(c).FillWidth().Grow(1).AlignItems(ui.Center).PaddingRight(bar.Right + reviewGap).Children(func() {
-			a.reviewTitleBarLeft(c)
-			a.reviewModeSwitcher(c)
-			a.reviewAutoImportRetry(c)
+func (a *app) reviewTitleBar() {
+	c := ui.Current()
+	ui.Column().Style(
+		s.Width(s.Fill),
+		s.Height(func() s.Length { return s.Px(reviewBarHeight()) }),
+		s.NoShrink(true),
+	).Children(func() {
+		ui.Row().Style(
+			s.Width(s.Fill),
+			s.Grow(1),
+			s.Align(s.Center),
+			s.PaddingRight(func() float32 { return c.TitleBar().Get().Right + reviewGap }),
+		).Children(func() {
+			a.reviewTitleBarLeft()
+			a.reviewModeSwitcher()
+			a.reviewAutoImportRetry()
 		})
-		reviewPaneDivider(c, 0)
+		reviewPaneDivider(0)
 	})
 }
 
-func reviewBarHeight(c *ui.Context) float32 {
-	return max(reviewTitleBarHeight, c.TitleBar().Height)
+func reviewBarHeight() float32 {
+	return max(reviewTitleBarHeight, ui.Current().TitleBar().Get().Height)
 }
 
-func reviewPaneDivider(c *ui.Context, inset float32) {
-	ui.Row(c).Height(sunbeam.SpaceHairline).AlignSelf(ui.Stretch).Shrink(0).
-		Margin(0, -inset, 0, -inset-reviewSplitterWidth).PassThrough().Children(func() {
-		sunbeam.Divider(c).PassThrough()
+func reviewPaneDivider(inset float32) {
+	ui.Row().Style(
+		s.Height(sunbeam.SpaceHairline),
+		s.AlignSelf(s.Stretch),
+		s.NoShrink(true),
+		s.Margin(0, -inset, 0, -inset-reviewSplitterWidth),
+	).PassThrough(true).Children(func() {
+		sunbeam.Divider().PassThrough(true)
 	})
 }
 
-func (a *app) reviewPreview(c *ui.Context) {
-	_, windowHeight := c.Size()
+func (a *app) reviewPreviewHeight() float32 {
+	c := ui.Current()
+	windowHeight := c.Size().Get().Height
 	lowerReserve := reviewLowerMinHeight
 	if a.review.timeline.teamMode {
 		lowerReserve = reviewLowerExpandedMinHeight
 	}
-	if a.review.map3d.mode != map3dModeVideo {
+	if a.sig.map3dMode.Get() != map3dModeVideo {
 		lowerReserve += map3dToolbarReserveHeight
 	}
-	available := windowHeight - reviewBarHeight(c) - lowerReserve - 4*reviewTimelineSpace
-	height := min(reviewVideoHeight, max(reviewVideoMinHeight, available))
-	if a.review.map3d.mode == map3dModeVideo {
-		a.review.map3d.overlaySnapshot = nil
-		a.review.map3d.host.hide()
-		a.reviewVideoSurface(c, height)
-		return
-	}
-	a.renderMap3DReviewArea(c, height)
+	available := windowHeight - reviewBarHeight() - lowerReserve - 4*reviewTimelineSpace
+	return min(reviewVideoHeight, max(reviewVideoMinHeight, available))
 }
 
-func reviewMuted(c *ui.Context, label string) ui.Element {
-	style := sunbeam.TypeBodySM
-	return ui.Text(c, label).FontSize(style.Size).FontWeight(style.Weight).
-		LineHeight(style.LineHeight).TextColor(sunbeam.Colors(c).MutedForeground)
+func (a *app) reviewPreview() {
+	heightVal := ui.NewMemo(func() float32 {
+		_ = a.sig.review.Get()
+		return a.reviewPreviewHeight()
+	})
+	ui.Dynamic(func() {
+		if a.sig.map3dMode.Get() == map3dModeVideo {
+			a.review.map3d.overlaySnapshot = nil
+			a.review.map3d.host.hide()
+			a.reviewVideoSurface(heightVal)
+			return
+		}
+		a.renderMap3DReviewArea(heightVal)
+	})
+}
+
+func reviewMuted(label string) ui.Element {
+	st := sunbeam.TypeBodySM
+	return ui.Text(label).Style(
+		s.FontSize(st.Size),
+		s.FontWeight(st.Weight),
+		s.LineHeight(st.LineHeight),
+		s.TextColor(func() s.Color { return sunbeam.Colors().MutedForeground }),
+	)
 }

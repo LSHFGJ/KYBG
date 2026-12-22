@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/LSHFGJ/KYBG/internal/map3d"
-	"github.com/egoist/mygo"
 )
 
 type map3dFloorProbe struct {
@@ -87,9 +86,9 @@ type map3dFloorQuery struct {
 func (a *app) probeMap3DFloor(point [3]float32, q map3dFloorQuery) {
 	jobs := map3d.FloorProbes(point)
 	err := q.world.QueryRayWorld(jobs)
-	mygo.RunOnMain(func() {
+	a.postUI(func() {
 		state := &a.review.map3d
-		if a.closed || q.ctx.Err() != nil || state.worldGen != q.gen {
+		if q.ctx.Err() != nil || state.worldGen != q.gen {
 			return
 		}
 		state.floorProbe.inFlight = false
@@ -104,7 +103,7 @@ func (a *app) probeMap3DFloor(point [3]float32, q map3dFloorQuery) {
 		if state.camera.autoFloor != floor {
 			state.camera.autoFloor = floor
 			state.camera.bump()
-			a.window.Invalidate()
+			a.notifyMap3D()
 		}
 	})
 }

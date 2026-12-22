@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,6 +30,8 @@ type timelineClusterDraw struct {
 	active  bool
 }
 
+const timelineLabelPadX float32 = 3
+
 func drawTimelineCanvas(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
 	pt.Clip(r, sunbeam.RadiusLG, func() {
 		drawTimelineRuler(pt, r, d)
@@ -39,21 +42,20 @@ func drawTimelineCanvas(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
 	})
 }
 
-const timelineLabelPadX float32 = 3
-
 func drawTimelineRuler(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
 	p, l := d.palette, d.layout
 	drawPhaseBands(pt, r, d)
 	timeBandY := r.Y + timelineZoneBandHeight
 	timeBandH := l.rulerH - timelineZoneBandHeight
+	labelStyle := s.Of(s.FontSize(10))
 	for _, tick := range computeTimelineTicks(d.props.Duration, l.trackWidth) {
 		tx := r.X + l.trackLeft + timelineXForTime(tick.Time, d.props.Duration, l.trackWidth)
 		tickH := float32(3.5)
 		if tick.Major {
 			tickH = 5.5
 			if tx+34 < r.X+r.W {
-				_, th := pt.MeasureText(0, ui.Span{Text: tick.Label, Size: 10})
-				pt.Text(tx+timelineLabelPadX, timeBandY+(timeBandH-th)/2+0.5, tick.Label, 10, p.MutedForeground)
+				layout := pt.ShapeText(tick.Label, labelStyle, 0)
+				pt.Text(layout, tx+timelineLabelPadX, timeBandY+(timeBandH-layout.Height)/2+0.5, p.MutedForeground)
 			}
 		}
 		pt.Line(tx, r.Y+l.rulerH-tickH, tx, r.Y+l.rulerH, sunbeam.SpaceHairline, p.Faint)
@@ -110,22 +112,23 @@ func phaseBandEdges(r ui.Rect, d timelineDrawArgs, index int) (float32, float32)
 type zoneLabelSpec struct {
 	box   ui.Rect
 	phase int
-	color ui.Color
+	color s.Color
 }
 
 func drawZoneBandLabel(pt *ui.Painter, spec zoneLabelSpec) {
 	const fontSize float32 = 9.5
+	labelStyle := s.Of(s.FontSize(fontSize))
 	for _, text := range zoneLabelCandidates(spec.phase) {
-		tw, th := pt.MeasureText(0, ui.Span{Text: text, Size: fontSize})
+		layout := pt.ShapeText(text, labelStyle, 0)
 		// All-caps labels carry no descenders; offset slightly down to center cap height optically.
-		textY := spec.box.Y + (spec.box.H-th)/2 + fontSize*0.14
+		textY := spec.box.Y + (spec.box.H-layout.Height)/2 + fontSize*0.14
 		padX := timelineLabelPadX
-		if tw+2*padX <= spec.box.W {
-			pt.Text(spec.box.X+padX, textY, text, fontSize, spec.color)
+		if layout.Width+2*padX <= spec.box.W {
+			pt.Text(layout, spec.box.X+padX, textY, spec.color)
 			return
 		}
-		if tw+2 <= spec.box.W {
-			pt.Text(spec.box.X+(spec.box.W-tw)/2, textY, text, fontSize, spec.color)
+		if layout.Width+2 <= spec.box.W {
+			pt.Text(layout, spec.box.X+(spec.box.W-layout.Width)/2, textY, spec.color)
 			return
 		}
 	}
@@ -191,7 +194,8 @@ func drawTimelineLaneChrome(pt *ui.Painter, in timelineLaneDraw) {
 	}
 	pt.Fill(ui.Rect{X: in.rect.X, Y: in.rect.Y + 3, W: 2.5, H: in.rect.H - 6}, accent, 1)
 	if in.lane.Label != "" {
-		pt.Text(in.rect.X+timelineTrackPadX, in.rect.Y+2, in.lane.Label, 9.5, labelColor)
+		layout := pt.ShapeText(in.lane.Label, s.Of(s.FontSize(9.5)), 0)
+		pt.Text(layout, in.rect.X+timelineTrackPadX, in.rect.Y+2, labelColor)
 	}
 }
 
@@ -232,11 +236,11 @@ func drawTimelineCluster(pt *ui.Painter, d timelineClusterDraw) {
 	drawSingleTimelineMarker(pt, d, tint)
 }
 
-func drawTimelineClusterCapsule(pt *ui.Painter, d timelineClusterDraw, tint ui.Color) {
+func drawTimelineClusterCapsule(pt *ui.Painter, d timelineClusterDraw, tint s.Color) {
 	label := fmt.Sprintf("%d", len(d.cluster.Markers))
 	const fontSize float32 = 10.5
-	tw, th := pt.MeasureText(0, ui.Span{Text: label, Size: fontSize})
-	w := max(float32(20), tw+12)
+	layout := pt.ShapeText(label, s.Of(s.FontSize(fontSize)), 0)
+	w := max(float32(20), layout.Width+12)
 	const h float32 = 18
 	rect := ui.Rect{X: d.cx - w/2, Y: d.cy - h/2, W: w, H: h}
 	fill := d.palette.Secondary
@@ -244,11 +248,11 @@ func drawTimelineClusterCapsule(pt *ui.Painter, d timelineClusterDraw, tint ui.C
 		fill = d.palette.FlatFacePressed
 	}
 	pt.Fill(rect, fill, h/2)
-	pt.Stroke(rect, tint, h/2, 1)
-	pt.Text(rect.X+(rect.W-tw)/2, rect.Y+(rect.H-th)/2, label, fontSize, d.palette.Foreground)
+	pt.Border(rect, tint, 1, h/2)
+	pt.Text(layout, rect.X+(rect.W-layout.Width)/2, rect.Y+(rect.H-layout.Height)/2, d.palette.Foreground)
 }
 
-func drawSingleTimelineMarker(pt *ui.Painter, d timelineClusterDraw, tint ui.Color) {
+func drawSingleTimelineMarker(pt *ui.Painter, d timelineClusterDraw, tint s.Color) {
 	if d.active {
 		pt.Fill(ui.Rect{X: d.cx - 8, Y: d.cy - 8, W: 16, H: 16}, d.palette.FlatFaceHover, 8)
 	}
@@ -271,7 +275,7 @@ func drawSingleTimelineMarker(pt *ui.Painter, d timelineClusterDraw, tint ui.Col
 	}
 }
 
-func timelineMarkerColor(p *sunbeam.Palette, kind timelineMarkerKind) ui.Color {
+func timelineMarkerColor(p *sunbeam.Palette, kind timelineMarkerKind) s.Color {
 	const semanticTint = 0.25
 	switch kind {
 	case timelineKindSuccess:

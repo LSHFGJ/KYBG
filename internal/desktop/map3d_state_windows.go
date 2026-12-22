@@ -6,7 +6,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
 	"github.com/LSHFGJ/KYBG/internal/map3d"
 	"github.com/egoist/mygo/ui"
 )
@@ -23,7 +22,7 @@ type map3dState struct {
 	boundsPrimed    bool
 	camera          map3dCameraState
 	clock           map3dIndependentClock
-	floorSelect     sunbeam.SelectState
+	floorSelectOpen bool
 	host            map3dHWNDHost
 	overlaySnapshot *ui.Bitmap
 	view            *map3d.View

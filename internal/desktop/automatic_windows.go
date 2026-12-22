@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 
 	"github.com/LSHFGJ/KYBG/internal/autorecord"
-	"github.com/egoist/mygo"
 	"golang.org/x/sys/windows"
 )
 
@@ -28,10 +27,10 @@ func (a *app) runAutomatic(ctx context.Context) {
 	defer func() { _ = windows.CloseHandle(mutex) }()
 	if ctx.Err() == nil {
 		if err := autorecord.Run(ctx, config, a.notify); err != nil && ctx.Err() == nil {
-			mygo.RunOnMain(func() {
-				if !a.closed && a.auto.State != "error" {
+			a.postUI(func() {
+				if a.auto.State != "error" {
 					a.auto = autorecord.Status{State: "error", Detail: "Automatic recording stopped unexpectedly."}
-					a.window.Invalidate()
+					a.notifyStatus()
 				}
 			})
 		}
@@ -70,10 +69,7 @@ func (a *app) automaticConfig() (autorecord.Config, error) {
 }
 
 func (a *app) notify(status autorecord.Status) {
-	mygo.RunOnMain(func() {
-		if a.closed {
-			return
-		}
+	a.postUI(func() {
 		if status.Latest != "" && status.Latest != a.auto.Latest {
 			select {
 			case a.review.catalogWake <- struct{}{}:
@@ -81,7 +77,7 @@ func (a *app) notify(status autorecord.Status) {
 			}
 		}
 		a.auto = status
-		a.window.Invalidate()
+		a.notifyStatus()
 	})
 }
 

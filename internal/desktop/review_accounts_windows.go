@@ -7,6 +7,7 @@ import (
 
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
 	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -29,181 +30,225 @@ const (
 	reviewAccountMenuActionWidth   = reviewAccountMenuAddSize + sunbeam.SpaceUnit
 )
 
-func (a *app) reviewAccountSelector(c *ui.Context, width float32) {
+type reviewAccountTriggerKey struct {
+	player string
+	label  string
+	linked bool
+	avatar *ui.Bitmap
+}
+
+func (a *app) reviewIsBusy() bool {
+	_ = a.sig.review.Get()
+	return a.review.busy
+}
+
+func (a *app) reviewAccountTriggerState() reviewAccountTriggerKey {
 	accounts := &a.reviewAccounts
-	if accounts.isEmpty() {
-		a.renderEmptyAccountControl(c, width)
-		return
-	}
-	player := accounts.active
-	label := player
+	player, label := accounts.active, accounts.active
 	if label == "" {
 		label = locales.UnknownReviewAccount()
 	}
 	if accounts.showAll {
-		player = ""
-		label = locales.AllReviewRecordings()
+		player, label = "", locales.AllReviewRecordings()
 	}
-	trigger := sunbeam.Menu(c, &a.review.accountMenu, label, func(menu sunbeam.MenuBuilder) {
-		a.reviewAccountOptions(c, menu)
-	}).MaxWidth(width).Shrink(1).Justify(ui.Start).PaddingEnd(sunbeam.SpaceTileInset).Label(label)
-	if !a.review.accountMenu {
-		a.review.accountMenuBounds = ui.Rect{}
+	return reviewAccountTriggerKey{
+		player: player,
+		label:  label,
+		linked: accounts.matchesSteamOwner(player),
+		avatar: accounts.avatar(player),
 	}
-	if !trigger.Pressed() && !trigger.Hovered() {
-		trigger.Background(ui.Transparent)
-	}
-	linked := accounts.matchesSteamOwner(player)
-	if linked {
+}
+
+func (a *app) reviewAccountSelector(widthVal *ui.Memo[float32]) {
+	ui.Show(func() bool {
+		_ = a.sig.catalog.Get()
+		_ = a.sig.review.Get()
+		return a.reviewAccounts.isEmpty()
+	}, func() {
+		a.renderEmptyAccountControl(widthVal)
+	}, func() {
+		ui.DynamicOn(func() reviewAccountTriggerKey {
+			_ = a.sig.catalog.Get()
+			_ = a.sig.review.Get()
+			return a.reviewAccountTriggerState()
+		}, func(key reviewAccountTriggerKey) {
+			a.renderAccountMenuTrigger(widthVal, key)
+		})
+	})
+}
+
+func (a *app) renderAccountMenuTrigger(widthVal *ui.Memo[float32], key reviewAccountTriggerKey) {
+	trigger := sunbeam.Menu(a.sig.accountMenu, key.label, a.reviewAccountOptions).Label(key.label).Style(
+		s.Dynamic(func() s.Attr {
+			p := sunbeam.Colors()
+			return s.Of(s.Background(s.Transparent), s.Hover(s.Background(p.FlatFaceHover)), s.Pressed(s.Background(p.FlatFacePressed)))
+		}),
+		s.MaxWidth(func() s.Length { return s.Px(widthVal.Get()) }), s.Shrink(1), s.Justify(s.Start),
+		s.PaddingStart(sunbeam.SpaceTileInset*2+reviewAccountTriggerAvatarSize), s.PaddingEnd(sunbeam.SpaceTileInset), s.Gap(sunbeam.SpaceUnit),
+	)
+	if key.linked {
 		trigger.Description(locales.SteamLinked())
 	}
-	trigger.PaddingStart(sunbeam.SpaceTileInset*2 + reviewAccountTriggerAvatarSize).Gap(sunbeam.SpaceUnit).Children(func() {
-		reviewAccountAvatar(c, reviewAccountAvatarProps{player, accounts.avatar(player), reviewAccountTriggerAvatarSize}).
-			Absolute().Start(sunbeam.SpaceTileInset).Top(sunbeam.SpaceUnit)
-		if linked {
-			reviewLinkedSteamIcon(c)
+	trigger.Children(func() {
+		reviewAccountAvatar(reviewAccountAvatarProps{key.player, key.avatar, reviewAccountTriggerAvatarSize}).
+			Style(s.Position(s.Absolute), s.InsetStart(sunbeam.SpaceTileInset), s.Top(sunbeam.SpaceUnit))
+		if key.linked {
+			reviewLinkedSteamIcon()
 		}
 	})
 }
 
-func (a *app) reviewAccountOptions(c *ui.Context, menu sunbeam.MenuBuilder) {
-	profiles := a.reviewAccounts.profiles()
-	var bounds ui.Rect
-	for _, player := range profiles {
-		bounds = unionRects(bounds, a.reviewAccountOption(c.Key(player), menu, player).Bounds())
-	}
-	bounds = unionRects(bounds, a.reviewAddAccountMenuButton(c, menu, len(profiles) > 0).Bounds())
-	if len(profiles) > 0 {
-		menu.Separator()
-		bounds = unionRects(bounds, a.reviewAllRecordingsOption(menu).Bounds())
-	}
-	a.review.accountMenuBounds = syncFloatingOverlayBounds(c, a.review.accountMenu, expandMenuBounds(bounds, reviewMenuMinWidth))
+func (a *app) reviewAccountOptions(menu sunbeam.MenuBuilder) {
+	ui.Dynamic(func() {
+		_ = a.sig.catalog.Get()
+		profiles := a.reviewAccounts.profiles()
+		var bounds ui.Rect
+		for _, player := range profiles {
+			bounds = unionRects(bounds, a.reviewAccountOption(menu, player).Key(player).Bounds())
+		}
+		bounds = unionRects(bounds, a.reviewAddAccountMenuButton(menu, len(profiles) > 0).Bounds())
+		if len(profiles) > 0 {
+			menu.Separator()
+			bounds = unionRects(bounds, a.reviewAllRecordingsOption(menu).Bounds())
+		}
+		a.review.accountMenuBounds = syncFloatingOverlayBounds(true, expandMenuBounds(bounds, reviewMenuMinWidth), a.notifyOverlay)
+	})
 }
 
 func (a *app) reviewAllRecordingsOption(menu sunbeam.MenuBuilder) ui.Element {
 	label := locales.AllReviewRecordings()
-	item := menu.Item(label).Role(ui.RoleMenuItemRadio).Label(label).
-		Checked(a.reviewAccounts.showAll).Disabled(a.review.busy)
-	if item.Clicked() {
+	return menu.Item(label).Role(ui.RoleMenuItemRadio).Label(label).
+		Checked(func() bool {
+			_ = a.sig.catalog.Get()
+			return a.reviewAccounts.showAll
+		}).Disabled(a.reviewIsBusy).OnClick(func() {
 		a.reviewAccounts.showAll = true
 		a.refreshReviewRecordings()
-	}
-	return item
+		a.notifyCatalog()
+		a.notifyReview()
+	})
 }
 
-func (a *app) reviewAccountOption(c *ui.Context, menu sunbeam.MenuBuilder, player string) ui.Element {
+func (a *app) reviewAccountOption(menu sunbeam.MenuBuilder, player string) ui.Element {
 	accounts := &a.reviewAccounts
-	item := menu.Item(player).MarginEnd(reviewAccountMenuActionWidth).
-		PaddingStart(reviewAccountMenuItemInset + reviewAccountMenuAvatarSize + sunbeam.SpaceTileInset).
-		Role(ui.RoleMenuItemRadio).Label(player).Checked(!accounts.showAll && strings.EqualFold(player, accounts.active)).Disabled(a.review.busy)
-	removable := accounts.canRemove(player)
+	removable, linked := accounts.canRemove(player), accounts.matchesSteamOwner(player)
+	item := menu.Item(player).Group().Role(ui.RoleMenuItemRadio).Label(player).
+		Checked(func() bool {
+			_ = a.sig.catalog.Get()
+			return !accounts.showAll && strings.EqualFold(player, accounts.active)
+		}).Disabled(a.reviewIsBusy).Style(
+		s.MarginEnd(reviewAccountMenuActionWidth),
+		s.PaddingStart(reviewAccountMenuItemInset+reviewAccountMenuAvatarSize+sunbeam.SpaceTileInset),
+	)
 	if removable {
-		item.PaddingEnd(reviewAccountMenuAvatarSize + sunbeam.SpaceTileInset)
+		item.Style(s.PaddingEnd(reviewAccountMenuAvatarSize + sunbeam.SpaceTileInset))
 	}
-	linked := accounts.matchesSteamOwner(player)
 	if linked {
 		item.Description(locales.SteamLinked())
 	}
 	item.Children(func() {
-		reviewAccountAvatar(c, reviewAccountAvatarProps{player, accounts.avatar(player), reviewAccountMenuAvatarSize}).
-			Absolute().Start(reviewAccountMenuItemInset).Top(sunbeam.SpaceUnit)
+		reviewAccountAvatar(reviewAccountAvatarProps{player, accounts.avatar(player), reviewAccountMenuAvatarSize}).
+			Style(s.Position(s.Absolute), s.InsetStart(reviewAccountMenuItemInset), s.Top(sunbeam.SpaceUnit))
 		if linked {
-			reviewLinkedSteamIcon(c)
+			reviewLinkedSteamIcon()
 		}
 		if removable {
-			a.reviewRemoveAccountButton(c, item, player)
+			a.reviewRemoveAccountButton(player)
 		}
 	})
-	if item.Clicked() {
+	return item.OnClick(func() {
 		a.selectReviewAccount(player)
-	}
-	return item
+		a.notifyCatalog()
+		a.notifyReview()
+	})
 }
 
-func (a *app) reviewRemoveAccountButton(c *ui.Context, item ui.Element, player string) {
+func (a *app) reviewRemoveAccountButton(player string) {
 	const iconSize = 4 * sunbeam.SpaceUnit
 	label := locales.RemoveReviewAccount()
-	button := sunbeam.GhostButton(c, "").Absolute().End(sunbeam.SpaceUnit).Top(sunbeam.SpaceUnit).
-		MinWidth(0).MinHeight(0).Size(reviewAccountMenuAvatarSize, reviewAccountMenuAvatarSize).Padding(0).
-		Radius(reviewAccountMenuAvatarSize / 2).Label(label).Disabled(a.review.busy)
-	visible := item.Hovered() || item.Highlighted() || button.Hovered() || button.Focused()
-	if visible {
-		sunbeam.Tooltip(button, label)
-	} else {
-		button.Opacity(0).AccessHidden(true)
-	}
+	button := sunbeam.GhostButton("").Label(label).Tooltip(label).Disabled(a.reviewIsBusy).Style(
+		s.Position(s.Absolute), s.InsetEnd(sunbeam.SpaceUnit), s.Top(sunbeam.SpaceUnit),
+		s.MinWidth(0), s.MinHeight(0), s.Width(reviewAccountMenuAvatarSize), s.Height(reviewAccountMenuAvatarSize),
+		s.Padding(0), s.Radius(reviewAccountMenuAvatarSize/2), s.Opacity(0),
+		s.GroupHover(s.Opacity(1)), s.GroupFocusWithin(s.Opacity(1)), s.Hover(s.Opacity(1)), s.Focused(s.Opacity(1)),
+	)
 	button.Children(func() {
-		ui.Box(c).Absolute().Start(0).End(0).Top(0).Bottom(0).Center().PassThrough().Children(func() {
-			ui.Icon(c, reviewRemoveAccountIcon).Size(iconSize, iconSize).TextColor(sunbeam.Colors(c).Danger).
-				PassThrough().AccessHidden(true)
+		ui.Box().Style(s.Position(s.Absolute), s.InsetStart(0), s.InsetEnd(0), s.Top(0), s.Bottom(0), s.Align(s.Center), s.Justify(s.Center)).
+			PassThrough(true).Children(func() {
+			ui.Icon(reviewRemoveAccountIcon).Style(
+				s.Width(iconSize), s.Height(iconSize),
+				s.TextColor(func() s.Color { return sunbeam.Colors().Danger }),
+			).PassThrough(true).AccessHidden(true)
 		})
 	})
-	if button.Clicked() {
+	button.OnClick(func() {
 		a.review.accountToRemove = player
 		a.review.accountMenu = false
 		a.review.removeAccountOpen = true
-	}
-}
-
-func (a *app) renderEmptyAccountControl(c *ui.Context, width float32) {
-	a.review.accountMenu = false
-	a.review.accountMenuBounds = ui.Rect{}
-	label := locales.UnknownReviewAccount()
-	style := sunbeam.TypeLabelMD
-	ui.Row(c).MaxWidth(width).Shrink(1).Height(reviewSettingsSize).
-		AlignItems(ui.Center).Gap(sunbeam.SpaceUnit).PaddingStart(sunbeam.SpaceTileInset).Children(func() {
-		reviewAccountAvatar(c, reviewAccountAvatarProps{size: reviewAccountTriggerAvatarSize}).Shrink(0)
-		ui.Text(c, label).FontSize(style.Size).FontWeight(style.Weight).
-			LineHeight(style.LineHeight).TextColor(sunbeam.Colors(c).Foreground).
-			SingleLine().MinWidth(0).PaddingStart(sunbeam.SpaceTileInset)
-		a.reviewInlineAddAccountButton(c)
+		a.notifyReview()
 	})
 }
 
-func (a *app) reviewInlineAddAccountButton(c *ui.Context) {
+func (a *app) renderEmptyAccountControl(widthVal *ui.Memo[float32]) {
+	if a.review.accountMenu {
+		a.review.accountMenu = false
+		a.review.accountMenuBounds = ui.Rect{}
+		ui.Current().After(0, func() { a.sig.accountMenu.Set(false) })
+	}
+	st := sunbeam.TypeLabelMD
+	ui.Row().Style(
+		s.MaxWidth(func() s.Length { return s.Px(widthVal.Get()) }), s.Shrink(1),
+		s.Height(reviewSettingsSize), s.Align(s.Center), s.Gap(sunbeam.SpaceUnit), s.PaddingStart(sunbeam.SpaceTileInset),
+	).Children(func() {
+		reviewAccountAvatar(reviewAccountAvatarProps{size: reviewAccountTriggerAvatarSize}).Style(s.NoShrink(true))
+		ui.Text(locales.UnknownReviewAccount()).Style(
+			s.FontSize(st.Size), s.FontWeight(st.Weight), s.LineHeight(st.LineHeight),
+			s.TextColor(func() s.Color { return sunbeam.Colors().Foreground }),
+			s.SingleLine(true), s.MinWidth(0), s.PaddingStart(sunbeam.SpaceTileInset),
+		)
+		a.reviewInlineAddAccountButton()
+	})
+}
+
+func (a *app) reviewInlineAddAccountButton() {
 	const (
 		targetSize = 6 * sunbeam.SpaceUnit
 		faceSize   = 4.5 * sunbeam.SpaceUnit
 		iconSize   = 3 * sunbeam.SpaceUnit
 	)
-	label := locales.AddReviewAccount()
-	button := ui.ButtonBase(c).Size(targetSize, targetSize).
-		Shrink(0).Radius(targetSize / 2).Center().
-		Cursor(ui.CursorPointer).Label(label).Disabled(a.review.busy)
-	button.Children(func() {
-		renderReviewAddAccountFace(c, faceSize, iconSize)
-	})
-	if button.Clicked() {
-		a.openAddReviewAccountDialog()
-	}
+	ui.ButtonBase().Style(
+		s.Width(targetSize), s.Height(targetSize), s.NoShrink(true),
+		s.Radius(targetSize/2), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
+	).Label(locales.AddReviewAccount()).Disabled(a.reviewIsBusy).Children(func() {
+		renderReviewAddAccountFace(faceSize, iconSize)
+	}).OnClick(a.openAddReviewAccountDialog)
 }
 
-func (a *app) reviewAddAccountMenuButton(c *ui.Context, menu sunbeam.MenuBuilder, besideAccounts bool) ui.Element {
+func (a *app) reviewAddAccountMenuButton(menu sunbeam.MenuBuilder, besideAccounts bool) ui.Element {
 	const (
 		faceSize = 6 * sunbeam.SpaceUnit
 		iconSize = 18
 	)
 	label := locales.AddReviewAccount()
-	button := menu.Item("").Size(reviewAccountMenuAddSize, reviewAccountMenuAddSize).
-		Padding(0).Label(label).Tooltip(label).Cursor(ui.CursorPointer).AlignSelf(ui.End).Disabled(a.review.busy)
+	button := menu.Item("").Label(label).Tooltip(label).Disabled(a.reviewIsBusy).Style(
+		s.Width(reviewAccountMenuAddSize), s.Height(reviewAccountMenuAddSize),
+		s.Padding(0), s.Cursor(s.CursorPointer), s.AlignSelf(s.End),
+	)
 	if besideAccounts {
-		button.Absolute().Top(sunbeam.SpaceUnit).End(sunbeam.SpaceUnit)
+		button.Style(s.Position(s.Absolute), s.Top(sunbeam.SpaceUnit), s.InsetEnd(sunbeam.SpaceUnit))
 	}
 	button.Children(func() {
-		ui.Box(c).Absolute().Top(0).Bottom(0).Start(0).End(0).Center().PassThrough().Children(func() {
-			renderReviewAddAccountFace(c, faceSize, iconSize)
-		})
+		ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.InsetStart(0), s.InsetEnd(0), s.Align(s.Center), s.Justify(s.Center)).
+			PassThrough(true).Children(func() { renderReviewAddAccountFace(faceSize, iconSize) })
 	})
-	if button.Clicked() {
-		a.openAddReviewAccountDialog()
-	}
-	return button
+	return button.OnClick(a.openAddReviewAccountDialog)
 }
 
-func renderReviewAddAccountFace(c *ui.Context, faceSize, iconSize float32) {
-	face := ui.Box(c).Size(faceSize, faceSize).Center().Radius(faceSize / 2).PassThrough().AccessHidden(true)
-	sunbeam.PrimaryFace(c, face).TextColor(sunbeam.Colors(c).PrimaryForeground).Children(func() {
-		ui.Icon(c, reviewAddAccountIcon).Size(iconSize, iconSize).PassThrough().AccessHidden(true)
+func renderReviewAddAccountFace(faceSize, iconSize float32) {
+	face := ui.Box().Style(s.Width(faceSize), s.Height(faceSize), s.Align(s.Center), s.Justify(s.Center), s.Radius(faceSize/2)).
+		PassThrough(true).AccessHidden(true)
+	sunbeam.PrimaryFace(face).Style(s.TextColor(func() s.Color { return sunbeam.Colors().PrimaryForeground })).Children(func() {
+		ui.Icon(reviewAddAccountIcon).Style(s.Width(iconSize), s.Height(iconSize)).PassThrough(true).AccessHidden(true)
 	})
 }
 
@@ -214,6 +259,7 @@ func (a *app) openAddReviewAccountDialog() {
 	r.accountMessage = ""
 	r.accountMenu = false
 	r.accountDialog = true
+	a.notifyReview()
 }
 
 type reviewAccountAvatarProps struct {
@@ -222,26 +268,26 @@ type reviewAccountAvatarProps struct {
 	size   float32
 }
 
-func reviewAccountAvatar(c *ui.Context, avatar reviewAccountAvatarProps) ui.Element {
+func reviewAccountAvatar(avatar reviewAccountAvatarProps) ui.Element {
 	var image ui.Element
 	if avatar.bitmap == nil {
-		image = sunbeam.Avatar(c, avatar.label)
+		image = sunbeam.Avatar(avatar.label)
 		if avatar.label == "" {
 			image.Children(func() {
-				ui.Box(c).Absolute().Start(0).End(0).Top(0).Bottom(0).Center().PassThrough().Children(func() {
+				ui.Box().Style(s.Position(s.Absolute), s.InsetStart(0), s.InsetEnd(0), s.Top(0), s.Bottom(0), s.Align(s.Center), s.Justify(s.Center)).
+					PassThrough(true).Children(func() {
 					const iconSize = 4.5 * sunbeam.SpaceUnit
-					ui.Icon(c, reviewUnknownAccountIcon).Size(iconSize, iconSize).PassThrough().AccessHidden(true)
+					ui.Icon(reviewUnknownAccountIcon).Style(s.Width(iconSize), s.Height(iconSize)).PassThrough(true).AccessHidden(true)
 				})
 			})
 		}
 	} else {
-		image = ui.Image(c, avatar.bitmap).Fit(ui.Cover).Clip()
+		image = ui.Image(avatar.bitmap).Fit(ui.Cover).Style(s.Overflow(s.Clip))
 	}
-	return image.Size(avatar.size, avatar.size).Radius(avatar.size / 2).PassThrough().AccessHidden(true)
+	return image.Style(s.Width(avatar.size), s.Height(avatar.size), s.Radius(avatar.size/2)).PassThrough(true).AccessHidden(true)
 }
 
-func reviewLinkedSteamIcon(c *ui.Context) {
+func reviewLinkedSteamIcon() {
 	const size = 3.5 * sunbeam.SpaceUnit
-	ui.Icon(c, reviewSteamIcon).Size(size, size).Shrink(0).PassThrough().
-		AccessHidden(true)
+	ui.Icon(reviewSteamIcon).Style(s.Width(size), s.Height(size), s.NoShrink(true)).PassThrough(true).AccessHidden(true)
 }

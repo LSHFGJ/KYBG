@@ -10,7 +10,6 @@ import (
 	"github.com/LSHFGJ/KYBG/internal/matchreview"
 	"github.com/LSHFGJ/KYBG/internal/matchsignal"
 	"github.com/LSHFGJ/KYBG/internal/recordinglibrary"
-	"github.com/egoist/mygo"
 )
 
 // The periodic scan catches changes outside this window, including removals.
@@ -33,8 +32,8 @@ func (a *app) watchReviewCatalog(ctx context.Context, service *matchreview.Servi
 		owners := matchsignal.ScanReplayOwners(ctx, source.demos)
 		avatar = readReviewSteamAvatar(avatar)
 		currentAvatar := avatar
-		mygo.RunOnMain(func() {
-			if ctx.Err() == nil && !a.closed {
+		a.postUI(func() {
+			if ctx.Err() == nil {
 				a.updateReviewAccountSources(owners, currentAvatar)
 				a.updateReviewCatalog(recordings, err)
 			}
@@ -62,7 +61,7 @@ func (a *app) updateReviewAccountSources(owners []matchsignal.ReplayOwner, avata
 		accounts.active = accounts.preferredDiscoveredPlayer()
 	}
 	a.updateReviewDefaultPlayer(previous)
-	a.window.Invalidate()
+	a.notifyCatalog()
 }
 
 func (a *app) updateReviewCatalog(recordings []recordinglibrary.Recording, err error) {
@@ -73,7 +72,7 @@ func (a *app) updateReviewCatalog(recordings []recordinglibrary.Recording, err e
 	}
 	if message != r.catalogError {
 		r.catalogError = message
-		a.window.Invalidate()
+		a.notifyReview()
 	}
 	if err == nil {
 		r.catalogRecordings = recordings
@@ -91,6 +90,7 @@ func (a *app) refreshReviewRecordings() {
 	recordings := accounts.history(r.catalogRecordings)
 	if !slices.Equal(r.recordings, recordings) {
 		a.applyReviewRecordings(recordings)
-		a.window.Invalidate()
+		a.notifyCatalog()
+		a.notifyReview()
 	}
 }

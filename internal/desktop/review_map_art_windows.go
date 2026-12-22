@@ -14,6 +14,7 @@ import (
 	"sync"
 
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -127,7 +128,7 @@ func fadeReviewMapArt(source image.Image) *image.NRGBA {
 	return art
 }
 
-func reviewMapCellBackground(c *ui.Context, props reviewMapArtBgProps) {
+func reviewMapCellBackground(props reviewMapArtBgProps) {
 	if props.offset >= reviewMapArtWidth {
 		return
 	}
@@ -135,10 +136,10 @@ func reviewMapCellBackground(c *ui.Context, props reviewMapArtBgProps) {
 	if art == nil {
 		return
 	}
-	scrim := sunbeam.Colors(c).Scrim
-	shade := scrim.Alpha(0.48)
-	ui.Box(c).Absolute().Top(0).Bottom(0).Left(0).Right(0).ZIndex(-1).
-		PassThrough().AccessHidden(true).Draw(func(p *ui.Painter, bounds ui.Rect) {
+	ui.Box().Style(s.Position(s.Absolute), s.Top(0), s.Bottom(0), s.Left(0), s.Right(0), s.ZIndex(-1)).
+		PassThrough(true).AccessHidden(true).Draw(func(p *ui.Painter, bounds ui.Rect) {
+		scrim := sunbeam.Colors().Scrim
+		shade := scrim.Alpha(0.48)
 		strip := ui.Rect{X: bounds.X - props.offset, Y: bounds.Y, W: reviewMapArtWidth, H: bounds.H}
 		p.Image(art, strip, ui.FillBox)
 		p.FillGradient(strip, ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{

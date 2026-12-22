@@ -3,60 +3,32 @@
 package desktop
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
+	"github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
 const (
-	timelinePopoverInset    float32 = sunbeam.SpaceCardInsetSM - sunbeam.SpaceTileInset // 16 DIP
-	timelinePopoverMinWidth float32 = 56 * sunbeam.SpaceUnit                            // 224 DIP
-	timelinePopoverMaxWidth float32 = 80 * sunbeam.SpaceUnit                            // 320 DIP
-	timelinePopoverMaxItems         = 6
-	timelineHoverCloseDelay         = 180 * time.Millisecond
-	timelineScrubSeekGap            = 45 * time.Millisecond
-	timelineScrubHoldWindow         = 350 * time.Millisecond
-	timelineScrubCatchupTol         = 150 * time.Millisecond
+	timelinePopoverInset, timelinePopoverMinWidth, timelinePopoverMaxWidth float32 = sunbeam.SpaceCardInsetSM - sunbeam.SpaceTileInset, 56 * sunbeam.SpaceUnit, 80 * sunbeam.SpaceUnit
+	timelinePopoverMaxItems                                                        = 6
+	timelineHoverCloseDelay, timelineScrubSeekGap                                  = 180 * time.Millisecond, 45 * time.Millisecond
+	timelineScrubHoldWindow, timelineScrubCatchupTol                               = 350 * time.Millisecond, 150 * time.Millisecond
 )
 
 type reviewTimelineState struct {
-	teamMode       bool
-	canvasWidth    float32
-	scrubbing      bool
-	scrubResume    bool
-	scrubTarget    time.Duration
-	scrubLastSent  time.Duration
-	scrubLastAt    time.Time
-	scrubHoldUntil time.Time
-	popoverOpen    bool
-	pinned         bool
-	activeKey      string
-	anchorX        float32
-	hoverOutAt     time.Time
-	popoverBounds  ui.Rect
-}
-
-type timelinePopoverArgs struct {
-	canvas       ui.Element
-	layout       timelineLayout
-	laneClusters [][]timelineCluster
-	props        reviewTimelineProps
-}
-
-type timelinePopoverRowArgs struct {
-	marker timelineMarker
-	props  reviewTimelineProps
+	teamMode, scrubbing, scrubResume, popoverOpen, pinned bool
+	canvasWidth, anchorX                                  float32
+	scrubTarget, scrubLastSent                            time.Duration
+	scrubLastAt, scrubHoldUntil, hoverOutAt               time.Time
+	activeKey                                             string
+	popoverBounds                                         ui.Rect
 }
 
 func (s *reviewTimelineState) reset() {
-	s.scrubbing = false
-	s.scrubResume = false
-	s.scrubTarget = 0
-	s.scrubLastSent = -1
-	s.scrubLastAt = time.Time{}
-	s.scrubHoldUntil = time.Time{}
+	s.scrubbing, s.scrubResume, s.scrubTarget = false, false, 0
+	s.scrubLastSent, s.scrubLastAt, s.scrubHoldUntil = -1, time.Time{}, time.Time{}
 	s.closePopover()
 }
 
@@ -68,11 +40,7 @@ func (s *reviewTimelineState) displayPosition(actual, duration time.Duration, no
 	if s.scrubHoldUntil.IsZero() {
 		return clamped
 	}
-	delta := clamped - s.scrubTarget
-	if delta < 0 {
-		delta = -delta
-	}
-	if delta <= timelineScrubCatchupTol || !now.Before(s.scrubHoldUntil) {
+	if abs := max(clamped-s.scrubTarget, s.scrubTarget-clamped); abs <= timelineScrubCatchupTol || !now.Before(s.scrubHoldUntil) {
 		s.scrubHoldUntil = time.Time{}
 		return clamped
 	}
@@ -81,10 +49,7 @@ func (s *reviewTimelineState) displayPosition(actual, duration time.Duration, no
 
 func (s *reviewTimelineState) updateScrub(now time.Time, target time.Duration, props reviewTimelineProps) {
 	if !s.scrubbing {
-		s.scrubbing = true
-		s.scrubLastSent = -1
-		s.scrubLastAt = time.Time{}
-		s.scrubHoldUntil = time.Time{}
+		s.scrubbing, s.scrubLastSent, s.scrubLastAt, s.scrubHoldUntil = true, -1, time.Time{}, time.Time{}
 		if props.Playing && props.TogglePlay != nil {
 			s.scrubResume = true
 			props.TogglePlay(now)
@@ -95,8 +60,7 @@ func (s *reviewTimelineState) updateScrub(now time.Time, target time.Duration, p
 		return
 	}
 	if s.scrubLastAt.IsZero() || now.Sub(s.scrubLastAt) >= timelineScrubSeekGap {
-		s.scrubLastSent = s.scrubTarget
-		s.scrubLastAt = now
+		s.scrubLastSent, s.scrubLastAt = s.scrubTarget, now
 		props.Seek(s.scrubTarget)
 	}
 }
@@ -120,21 +84,15 @@ func (s *reviewTimelineState) finishScrub(now time.Time, props reviewTimelinePro
 }
 
 func (s *reviewTimelineState) closePopover() {
-	s.popoverOpen = false
-	s.pinned = false
-	s.activeKey = ""
-	s.hoverOutAt = time.Time{}
-	s.popoverBounds = ui.Rect{}
+	s.popoverOpen, s.pinned, s.activeKey = false, false, ""
+	s.hoverOutAt, s.popoverBounds = time.Time{}, ui.Rect{}
 }
 
 func (s *reviewTimelineState) hoverCluster(laneIdx int, cluster timelineCluster, anchorX float32) {
 	if s.pinned {
 		return
 	}
-	s.popoverOpen = true
-	s.activeKey = laneClusterKey(laneIdx, cluster)
-	s.anchorX = anchorX
-	s.hoverOutAt = time.Time{}
+	s.popoverOpen, s.activeKey, s.anchorX, s.hoverOutAt = true, laneClusterKey(laneIdx, cluster), anchorX, time.Time{}
 }
 
 func (s *reviewTimelineState) pinCluster(laneIdx int, cluster timelineCluster, anchorX float32) {
@@ -143,134 +101,200 @@ func (s *reviewTimelineState) pinCluster(laneIdx int, cluster timelineCluster, a
 		s.closePopover()
 		return
 	}
-	s.popoverOpen = true
-	s.pinned = true
-	s.activeKey = key
-	s.anchorX = anchorX
-	s.hoverOutAt = time.Time{}
+	s.popoverOpen, s.pinned, s.activeKey, s.anchorX, s.hoverOutAt = true, true, key, anchorX, time.Time{}
 }
 
-func (s *reviewTimelineState) noteHoverOut(c *ui.Context) {
-	if !s.popoverOpen || s.pinned {
+func (s *reviewTimelineState) scrubAt(now time.Time, x float32, tl *timelineController) {
+	s.updateScrub(now, timelineTimeForX(x-tl.curLayout.trackLeft, tl.curLayout.trackWidth, tl.curProps.Duration), tl.curProps)
+	tl.refreshPlayback()
+}
+
+func stopTimer(fn *func()) {
+	if *fn != nil {
+		(*fn)()
+		*fn = nil
+	}
+}
+func (tl *timelineController) cancelTimers() { tl.cancelHoverClose(); stopTimer(&tl.holdCancel) }
+func (tl *timelineController) cancelHoverClose() {
+	stopTimer(&tl.hoverCancel)
+	tl.state.hoverOutAt = time.Time{}
+}
+func (tl *timelineController) dismissPopover() {
+	tl.cancelHoverClose()
+	tl.state.closePopover()
+	tl.syncPopoverSignals()
+	tl.app.notifyOverlay()
+}
+func (tl *timelineController) scheduleHoverClose() {
+	if !tl.state.popoverOpen || tl.state.pinned || tl.canvasHover || tl.panelHover {
 		return
 	}
-	now := c.Now()
-	if s.hoverOutAt.IsZero() {
-		s.hoverOutAt = now
-	}
-	remaining := timelineHoverCloseDelay - now.Sub(s.hoverOutAt)
-	if remaining <= 0 {
-		s.closePopover()
-		c.Invalidate()
-		return
-	}
-	c.After(remaining)
-}
-
-type timelineClusterListArgs struct {
-	cluster timelineCluster
-	props   reviewTimelineProps
-}
-
-func renderTimelinePopover(c *ui.Context, state *reviewTimelineState, args timelinePopoverArgs) {
-	cluster, ok := findLaneClusterByKey(args.laneClusters, state.activeKey)
-	if !state.popoverOpen || !ok {
-		state.popoverBounds = ui.Rect{}
-		if !ok && state.popoverOpen {
-			state.closePopover()
+	tl.cancelHoverClose()
+	tl.state.hoverOutAt = tl.c.Now()
+	tl.hoverCancel = tl.c.After(timelineHoverCloseDelay, func() {
+		tl.hoverCancel = nil
+		if !tl.state.pinned && !tl.canvasHover && !tl.panelHover {
+			tl.dismissPopover()
 		}
+	})
+}
+func (tl *timelineController) syncPopoverSignals() {
+	tl.popoverOpen.Set(tl.state.popoverOpen)
+	tl.activeKey.Set(tl.state.activeKey)
+	tl.anchorX.Set(tl.state.anchorX)
+	if !tl.state.popoverOpen {
+		tl.state.popoverBounds = ui.Rect{}
+	}
+}
+func (tl *timelineController) scheduleHoldRefresh() {
+	stopTimer(&tl.holdCancel)
+	rem := time.Until(tl.state.scrubHoldUntil)
+	if tl.state.scrubHoldUntil.IsZero() || rem <= 0 {
+		tl.refreshPlayback()
 		return
 	}
-	panel := ui.PopoverBase(c, args.canvas, &state.popoverOpen, func(panel ui.Element) {
-		panel.AttachTo(args.canvas, ui.AnchorTopStart, ui.AnchorBottomStart).
-			Margin(0, 0, sunbeam.SpaceTileInset, max(0, state.anchorX-timelinePopoverMinWidth/2)).
-			Padding(timelinePopoverInset).Gap(sunbeam.SpaceUnit).
-			MinWidth(timelinePopoverMinWidth).MaxWidth(timelinePopoverMaxWidth)
-		sunbeam.PanelSurface(c, panel)
-		panel.Radius(sunbeam.RadiusFocus).Children(func() {
+	tl.holdCancel = tl.c.After(min(rem, timelineScrubSeekGap), func() {
+		tl.holdCancel = nil
+		tl.refreshPlayback()
+		if !tl.state.scrubHoldUntil.IsZero() {
+			tl.scheduleHoldRefresh()
+		}
+	})
+}
+
+func (tl *timelineController) clusterAt(hit timelineHoverHit) (timelineCluster, bool) {
+	if hit.lane < 0 || hit.lane >= len(tl.curClusters) || hit.cluster < 0 || hit.cluster >= len(tl.curClusters[hit.lane]) {
+		return timelineCluster{}, false
+	}
+	return tl.curClusters[hit.lane][hit.cluster], true
+}
+func (tl *timelineController) canSeek() bool {
+	return tl.curProps.Ready && !tl.curProps.Busy && tl.curProps.Seek != nil
+}
+func (tl *timelineController) handlePointer(ev ui.PointerEvent) {
+	if ev.Kind == ui.PointerPress && ev.Button != 0 {
+		return
+	}
+	now, hit := tl.c.Now(), tl.hitTest(ev.X, ev.Y)
+	if ev.Kind == ui.PointerPress {
+		tl.pressPointer(ev, hit, tl.canSeek())
+		return
+	}
+	if ev.Kind == ui.PointerMove && tl.state.scrubbing && tl.canSeek() {
+		tl.state.scrubAt(now, ev.X, tl)
+		return
+	}
+	if (ev.Kind == ui.PointerRelease || ev.Kind == ui.PointerCancel) && tl.state.scrubbing {
+		tl.state.finishScrub(now, tl.curProps)
+		tl.scheduleHoldRefresh()
+	}
+	tl.updateHover(hit)
+}
+func (tl *timelineController) pressPointer(ev ui.PointerEvent, hit timelineHoverHit, canSeek bool) {
+	if c, ok := tl.clusterAt(hit); ok && len(c.Markers) > 1 {
+		tl.cancelHoverClose()
+		tl.state.pinCluster(hit.lane, c, tl.curLayout.trackLeft+c.X)
+		tl.syncPopoverSignals()
+	} else if canSeek {
+		tl.dismissPopover()
+		tl.state.scrubAt(tl.c.Now(), ev.X, tl)
+	}
+}
+func (tl *timelineController) setHoverHit(hit timelineHoverHit) {
+	if tl.curHit != hit {
+		tl.curHit = hit
+		tl.hoverHitSig.Set(hit)
+	}
+}
+func (tl *timelineController) updateHover(hit timelineHoverHit) {
+	tl.setHoverHit(hit)
+	if tl.state.scrubbing {
+		return
+	}
+	if c, ok := tl.clusterAt(hit); ok {
+		tl.cancelHoverClose()
+		tl.state.hoverCluster(hit.lane, c, tl.curLayout.trackLeft+c.X)
+		tl.syncPopoverSignals()
+	} else if !tl.state.pinned {
+		tl.scheduleHoverClose()
+	}
+}
+func (tl *timelineController) hitTest(px, py float32) timelineHoverHit {
+	laneIdx := int((py - tl.curLayout.laneY) / tl.curLayout.laneH)
+	if py < tl.curLayout.laneY || px < tl.curLayout.trackLeft-timelineClusterHitRadius || laneIdx < 0 || laneIdx >= len(tl.curClusters) {
+		return timelineHoverHit{-1, -1}
+	}
+	if ci := findNearestCluster(tl.curClusters[laneIdx], px-tl.curLayout.trackLeft, timelineClusterHitRadius); ci >= 0 {
+		return timelineHoverHit{laneIdx, ci}
+	}
+	return timelineHoverHit{-1, -1}
+}
+
+func renderTimelinePopover(canvas ui.Element, tl *timelineController) {
+	state, place := tl.state, ui.Placement{Side: ui.SideTop, Align: style.Start, Offset: sunbeam.SpaceTileInset}
+	ui.PopoverBase(canvas, tl.popoverOpen, func(panel ui.Element) {
+		panel.Style(sunbeam.PanelSurfaceStyle(), style.Radius(sunbeam.RadiusFocus), style.Padding(timelinePopoverInset),
+			style.Gap(sunbeam.SpaceUnit), style.MinWidth(timelinePopoverMinWidth), style.MaxWidth(timelinePopoverMaxWidth),
+			style.MarginLeft(func() float32 { return max(0, tl.anchorX.Get()-timelinePopoverMinWidth/2) }),
+		).OnHover(func(in bool) {
+			tl.panelHover = in
+			if in {
+				tl.cancelHoverClose()
+			} else {
+				tl.scheduleHoverClose()
+			}
+		}).Children(func() {
 			sunbeam.Layer(sunbeam.Raised, func() {
-				renderTimelineClusterList(c, state, timelineClusterListArgs{cluster, args.props})
+				ui.Dynamic(func() {
+					_ = tl.modelRev.Get()
+					if c, ok := findLaneClusterByKey(tl.curClusters, tl.activeKey.Get()); ok {
+						renderTimelineClusterList(tl, c)
+					}
+				})
 			})
 		})
+		size := panel.Size()
+		ui.Effect(func() {
+			_ = size.Get()
+			if next := panel.Bounds(); tl.popoverOpen.Get() && next != state.popoverBounds {
+				state.popoverBounds = syncFloatingOverlayBounds(state.popoverOpen, next, tl.app.notifyOverlay)
+			}
+		})
+	}, place)
+	ui.Effect(func() {
+		if !tl.popoverOpen.Get() && state.popoverOpen {
+			tl.dismissPopover()
+		}
 	})
-	if panel.Dismissed() {
-		state.closePopover()
-		return
-	}
-	state.popoverBounds = syncFloatingOverlayBounds(c, state.popoverOpen, panel.Bounds())
-	if panel.Hovered() || panel.FocusWithin() {
-		state.hoverOutAt = time.Time{}
-	}
 }
 
-func renderTimelineClusterList(c *ui.Context, state *reviewTimelineState, args timelineClusterListArgs) {
-	p := sunbeam.Colors(c)
-	shown := min(len(args.cluster.Markers), timelinePopoverMaxItems)
+func renderTimelineClusterList(tl *timelineController, cluster timelineCluster) {
+	shown := min(len(cluster.Markers), timelinePopoverMaxItems)
 	for i := range shown {
-		renderTimelinePopoverRow(c, state, timelinePopoverRowArgs{args.cluster.Markers[i], args.props})
+		renderTimelinePopoverRow(tl, cluster.Markers[i])
 	}
-	if extra := len(args.cluster.Markers) - shown; extra > 0 {
-		ui.Text(c, fmt.Sprintf("+%d more events", extra)).
-			FontSize(sunbeam.TypeCaption.Size).TextColor(p.MutedForeground).PaddingLeft(sunbeam.SpaceTileInset)
+	if extra := len(cluster.Markers) - shown; extra > 0 {
+		ui.Textf("+%d more events", extra).Style(style.FontSize(sunbeam.TypeCaption.Size),
+			style.TextColor(func() style.Color { return sunbeam.Colors().MutedForeground }), style.Padding(0, 0, 0, sunbeam.SpaceTileInset))
 	}
 }
 
-func renderTimelinePopoverRow(c *ui.Context, state *reviewTimelineState, args timelinePopoverRowArgs) {
-	p := sunbeam.Colors(c)
-	marker := args.marker
+func renderTimelinePopoverRow(tl *timelineController, marker timelineMarker) {
 	text := marker.Label
 	if marker.Detail != "" {
 		text = marker.Detail + " · " + marker.Label
 	}
-	row := ui.ButtonBase(c).Key(marker.ID).FillWidth().Padding(sunbeam.SpaceUnit, sunbeam.SpaceTileInset).
-		Radius(sunbeam.RadiusLG).Row().AlignItems(ui.Center).Gap(sunbeam.SpaceTileInset).
-		Cursor(ui.CursorPointer).Label(text)
-	if row.Hovered() {
-		row.Background(p.FlatFaceHover)
-	}
-	row.Children(func() {
-		ui.Box(c).Size(8, 8).Radius(4).Shrink(0).Background(timelineMarkerColor(p, marker.Kind))
-		ui.Text(c, reviewTimelineClock(marker.Time)).SingleLine().Shrink(0).
-			FontFeatures("tnum").FontSize(sunbeam.TypeCaption.Size).TextColor(p.MutedForeground)
-		ui.Text(c, text).SingleLine().Grow(1).MinWidth(0).
-			FontSize(sunbeam.TypeBodySM.Size).TextColor(p.Foreground)
+	ui.ButtonBase().Key(marker.ID).Label(text).Style(
+		style.Width(style.Fill), style.Padding(sunbeam.SpaceUnit, sunbeam.SpaceTileInset), style.Radius(sunbeam.RadiusLG),
+		style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(sunbeam.SpaceTileInset), style.Cursor(style.CursorPointer),
+		style.Dynamic(func() style.Attr { return style.Hover(style.Background(sunbeam.Colors().FlatFaceHover)) }),
+	).OnClick(func() { jumpToTimelineMarker(tl.curProps, marker); tl.dismissPopover() }).Children(func() {
+		ui.Box().Style(style.Width(8), style.Height(8), style.Radius(4), style.NoShrink(true),
+			style.Background(func() style.Color { return timelineMarkerColor(sunbeam.Colors(), marker.Kind) }))
+		ui.Text(reviewTimelineClock(marker.Time)).Style(style.SingleLine(true), style.NoShrink(true), style.FontFeatures("tnum"),
+			style.FontSize(sunbeam.TypeCaption.Size), style.TextColor(func() style.Color { return sunbeam.Colors().MutedForeground }))
+		ui.Text(text).Style(style.SingleLine(true), style.Grow(1), style.MinWidth(0),
+			style.FontSize(sunbeam.TypeBodySM.Size), style.TextColor(func() style.Color { return sunbeam.Colors().Foreground }))
 	})
-	if row.Clicked() {
-		jumpToTimelineMarker(args.props, marker)
-		state.closePopover()
-	}
-}
-
-func jumpToTimelineMarker(props reviewTimelineProps, marker timelineMarker) {
-	if !props.Ready || props.Busy {
-		return
-	}
-	if marker.JumpEventID != "" && props.Jump != nil {
-		props.Jump(marker.JumpEventID)
-		return
-	}
-	if props.Seek != nil {
-		props.Seek(marker.Time)
-	}
-}
-
-func laneClusterKey(laneIdx int, cluster timelineCluster) string {
-	if len(cluster.Markers) == 0 {
-		return ""
-	}
-	return fmt.Sprintf("%d:%s:%d", laneIdx, cluster.Markers[0].ID, len(cluster.Markers))
-}
-
-func findLaneClusterByKey(laneClusters [][]timelineCluster, key string) (timelineCluster, bool) {
-	if key == "" {
-		return timelineCluster{}, false
-	}
-	for laneIdx, clusters := range laneClusters {
-		for _, cluster := range clusters {
-			if laneClusterKey(laneIdx, cluster) == key {
-				return cluster, true
-			}
-		}
-	}
-	return timelineCluster{}, false
 }

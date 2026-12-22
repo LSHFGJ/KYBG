@@ -5,6 +5,7 @@ package desktop
 import (
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
 	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -15,27 +16,29 @@ var reviewImportJSONIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org
 
 var reviewImportMatchIDIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/></svg>`))
 
-func (a *app) reviewImportButton(c *ui.Context) {
+func (a *app) reviewImportButton() {
 	r := &a.review
 	label := locales.ImportTelemetry()
-	trigger := sunbeam.Menu(c, &r.importMenu, "", func(menu sunbeam.MenuBuilder) {
-		json := reviewImportMenuItem(c, menu, reviewImportSource{locales.FromTelemetryJSON(), reviewImportJSONIcon})
-		if json.Clicked() {
-			openReviewImportDialog(r, true)
-		}
-		matchID := reviewImportMenuItem(c, menu, reviewImportSource{locales.FromTelemetryMatchID(), reviewImportMatchIDIcon})
-		if matchID.Clicked() {
-			openReviewImportDialog(r, false)
-		}
+	trigger := sunbeam.Menu(a.sig.importMenu, "", func(menu sunbeam.MenuBuilder) {
+		json := reviewImportMenuItem(menu, reviewImportSource{locales.FromTelemetryJSON(), reviewImportJSONIcon})
+		json.OnClick(func() {
+			a.openReviewImportDialog(true)
+		})
+		matchID := reviewImportMenuItem(menu, reviewImportSource{locales.FromTelemetryMatchID(), reviewImportMatchIDIcon})
+		matchID.OnClick(func() {
+			a.openReviewImportDialog(false)
+		})
 		menuBounds := expandMenuBounds(unionRects(json.Bounds(), matchID.Bounds()), reviewMenuMinWidth)
-		r.importMenuBounds = syncFloatingOverlayBounds(c, r.importMenu, menuBounds)
-	}).Size(reviewSettingsSize, reviewSettingsSize).Padding(0).Gap(0).Label(label).Tooltip(label)
-	if !r.importMenu {
-		r.importMenuBounds = ui.Rect{}
-	}
-	reviewFooterIconStyle(c, trigger)
+		r.importMenuBounds = syncFloatingOverlayBounds(true, menuBounds, a.notifyOverlay)
+	}).Label(label).Tooltip(label).Style(
+		s.Width(reviewSettingsSize),
+		s.Height(reviewSettingsSize),
+		s.Padding(0),
+		s.Gap(0),
+	)
+	reviewFooterIconStyle(trigger)
 	trigger.Children(func() {
-		ui.Icon(c, reviewImportIcon).Size(reviewFooterIconSize, reviewFooterIconSize).PassThrough().AccessHidden(true)
+		ui.Icon(reviewImportIcon).Style(s.Width(reviewFooterIconSize), s.Height(reviewFooterIconSize)).PassThrough(true).AccessHidden(true)
 	})
 }
 
@@ -44,70 +47,138 @@ type reviewImportSource struct {
 	icon  *ui.SVG
 }
 
-func reviewImportMenuItem(c *ui.Context, menu sunbeam.MenuBuilder, source reviewImportSource) ui.Element {
+type reviewImportSignals struct {
+	path    *ui.Signal[string]
+	matchID *ui.Signal[string]
+	player  *ui.Signal[string]
+}
+
+type reviewImportFieldSpec struct {
+	key    string
+	label  string
+	sig    *ui.Signal[string]
+	target *string
+}
+
+func reviewImportMenuItem(menu sunbeam.MenuBuilder, source reviewImportSource) ui.Element {
 	const iconSize = 3.5 * sunbeam.SpaceUnit
-	return menu.Item("").Label(source.label).Gap(0).Children(func() {
-		ui.Row(c).Gap(sunbeam.SpaceTileInset).AlignItems(ui.Center).PassThrough().Children(func() {
-			ui.Icon(c, source.icon).Size(iconSize, iconSize).PassThrough().AccessHidden(true)
-			ui.Text(c, source.label).SingleLine().FontSize(sunbeam.TypeBodySM.Size)
+	return menu.Item("").Label(source.label).Style(s.Gap(0)).Children(func() {
+		ui.Row().Style(s.Gap(sunbeam.SpaceTileInset), s.Align(s.Center)).PassThrough(true).Children(func() {
+			ui.Icon(source.icon).Style(s.Width(iconSize), s.Height(iconSize)).PassThrough(true).AccessHidden(true)
+			ui.Text(source.label).Style(s.SingleLine(true), s.FontSize(sunbeam.TypeBodySM.Size))
 		})
 	})
 }
 
-func (a *app) reviewImportDialog(c *ui.Context) {
+func (a *app) reviewImportDialog() {
+	sigs := reviewImportSignals{
+		path:    ui.NewSignal(a.review.path),
+		matchID: ui.NewSignal(a.review.matchID),
+		player:  ui.NewSignal(a.review.player),
+	}
+	a.syncImportSignals(sigs)
+	ui.DynamicOn(func() bool {
+		_ = a.sig.review.Get()
+		return a.review.importLocal
+	}, func(local bool) {
+		a.renderReviewImportDialog(local, sigs)
+	})
+}
+
+func (a *app) syncImportSignals(sigs reviewImportSignals) {
 	r := &a.review
-	if !r.importOpen {
-		return
+	type importSnap struct {
+		open                  bool
+		path, matchID, player string
 	}
+	ui.Watch(func() importSnap {
+		_ = a.sig.review.Get()
+		return importSnap{a.sig.importOpen.Get(), r.path, r.matchID, r.player}
+	}, func(snap, _ importSnap) {
+		syncStringSignal(sigs.path, snap.path)
+		syncStringSignal(sigs.matchID, snap.matchID)
+		syncStringSignal(sigs.player, snap.player)
+	})
+}
+
+func syncStringSignal(sig *ui.Signal[string], value string) {
+	if sig.Peek() != value {
+		sig.Set(value)
+	}
+}
+
+func (a *app) renderReviewImportDialog(local bool, sigs reviewImportSignals) {
 	title := locales.FromTelemetryMatchID()
-	sourceKey := "import-match-id"
-	sourceLabel := locales.MatchID()
-	sourceValue := &r.matchID
-	if r.importLocal {
+	spec := reviewImportFieldSpec{"import-match-id", locales.MatchID(), sigs.matchID, &a.review.matchID}
+	if local {
 		title = locales.FromTelemetryJSON()
-		sourceKey = "import-telemetry-path"
-		sourceLabel = locales.TelemetryPath()
-		sourceValue = &r.path
+		spec = reviewImportFieldSpec{"import-telemetry-path", locales.TelemetryPath(), sigs.path, &a.review.path}
 	}
-	sunbeam.Dialog(c, &r.importOpen, title, func() {
-		if !a.canImportReview() {
-			reviewMuted(c, locales.ChooseRecordingForImport())
-			ui.Row(c).Justify(ui.End).Children(func() {
-				if sunbeam.Button(c, locales.Close()).Clicked() {
-					r.importOpen = false
-				}
-			})
-			return
-		}
-		a.reviewImportField(c.Key(sourceKey), sourceLabel, sourceValue)
-		a.reviewImportField(c.Key("import-player"), locales.PlayerName(), &r.player)
-		if r.message != "" {
-			reviewMuted(c, r.message)
-		}
-		ui.Row(c).Gap(reviewGap).Justify(ui.End).Children(func() {
-			if sunbeam.Button(c, locales.Cancel()).Clicked() {
-				r.importOpen = false
-			}
-			if sunbeam.PrimaryButton(c, locales.ImportTelemetry()).Disabled(r.busy).Clicked() {
-				a.importReview(r.importLocal)
-			}
+	sunbeam.Dialog(a.sig.importOpen, title, func() {
+		ui.Show(func() bool {
+			_ = a.sig.review.Get()
+			return !a.canImportReview()
+		}, a.reviewImportEmptyState, func() {
+			a.reviewImportForm(local, spec, sigs.player)
 		})
 	})
 }
 
-func openReviewImportDialog(r *reviewState, local bool) {
+func (a *app) reviewImportEmptyState() {
+	reviewMuted(locales.ChooseRecordingForImport())
+	ui.Row().Style(s.Justify(s.End)).Children(func() {
+		sunbeam.Button(locales.Close()).OnClick(func() {
+			a.review.importOpen = false
+			a.notifyReview()
+		})
+	})
+}
+
+func (a *app) reviewImportForm(local bool, source reviewImportFieldSpec, player *ui.Signal[string]) {
+	r := &a.review
+	a.reviewImportField(source)
+	a.reviewImportField(reviewImportFieldSpec{"import-player-name", locales.PlayerName(), player, &r.player})
+	ui.Dynamic(func() {
+		_ = a.sig.review.Get()
+		if r.message != "" {
+			reviewMuted(r.message)
+		}
+	})
+	ui.Row().Style(s.Gap(reviewGap), s.Justify(s.End)).Children(func() {
+		sunbeam.Button(locales.Cancel()).OnClick(func() {
+			r.importOpen = false
+			a.notifyReview()
+		})
+		sunbeam.PrimaryButton(locales.ImportTelemetry()).Disabled(func() bool {
+			_ = a.sig.review.Get()
+			return r.busy
+		}).OnClick(func() {
+			a.importReview(local)
+			a.notifyReview()
+		})
+	})
+}
+
+func (a *app) openReviewImportDialog(local bool) {
+	r := &a.review
 	r.importMenu = false
 	r.importLocal = local
 	r.path = ""
 	r.matchID = ""
 	r.message = ""
 	r.importOpen = true
+	a.notifyReview()
 }
 
-func (a *app) reviewImportField(c *ui.Context, label string, value *string) {
-	ui.Field(c, label, func() {
-		if sunbeam.TextInput(c, value, "").FillWidth().Label(label).Disabled(a.review.busy).Changed() {
+func (a *app) reviewImportField(spec reviewImportFieldSpec) {
+	ui.Field(spec.label, func() {
+		sunbeam.TextInput(spec.sig, "").OnChange(func() {
+			*spec.target = spec.sig.Peek()
 			a.review.message = ""
-		}
+			a.notifyReview()
+		}).Disabled(func() bool {
+			_ = a.sig.review.Get()
+			return a.review.busy
+		}).Style(s.Width(s.Fill)).Label(spec.label).Key(spec.key)
 	})
 }

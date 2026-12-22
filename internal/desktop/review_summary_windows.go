@@ -7,7 +7,6 @@ import (
 
 	"github.com/LSHFGJ/KYBG/internal/matchreview"
 	"github.com/LSHFGJ/KYBG/internal/pubgapi"
-	"github.com/egoist/mygo"
 )
 
 type reviewSummarySource struct {
@@ -31,8 +30,8 @@ func (a *app) loadReviewSummary(data matchreview.Review) {
 	ctx := r.ctx
 	go func() {
 		summary, err := pubgapi.FetchMatchSummary(ctx, source.matchID, data.Player)
-		mygo.RunOnMain(func() {
-			if a.closed || ctx.Err() != nil || a.review.summarySources[id] != source {
+		a.postUI(func() {
+			if ctx.Err() != nil || a.review.summarySources[id] != source {
 				return
 			}
 			if err != nil {
@@ -40,7 +39,8 @@ func (a *app) loadReviewSummary(data matchreview.Review) {
 				return
 			}
 			a.review.summaries[id] = summary
-			a.window.Invalidate()
+			a.notifyCatalog()
+			a.notifyReview()
 		})
 	}()
 }

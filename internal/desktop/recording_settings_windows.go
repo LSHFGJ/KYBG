@@ -11,6 +11,7 @@ import (
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
 	"github.com/LSHFGJ/KYBG/internal/autorecord"
 	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -20,21 +21,51 @@ const recordingFieldFocusOffset = -2 * sunbeam.SpaceHairline
 // Match the default menu width of the pinned Sunbeam Select for these short options.
 const recordingSelectWidth = 176
 
+var recordingColors = []autorecord.RecordingColor{
+	autorecord.ColorSDR,
+	autorecord.ColorHDR,
+	autorecord.ColorAuto,
+}
+
 type recordingSettingsForm struct {
 	size, fps recordingSettingChoice
-	bitrate   float64
-	color     autorecord.RecordingColor
-	message   string
+	bitrate   *ui.Signal[float64]
+	colorIdx  *ui.Signal[int]
+	message   *ui.Signal[string]
 }
 
 type recordingSettingChoice struct {
-	value   string
+	value   *ui.Signal[string]
 	options []string
-	menu    sunbeam.SelectState
+	menu    *ui.Signal[bool]
+}
+
+func (choice *recordingSettingChoice) ensure() {
+	if choice.value == nil {
+		choice.value = ui.NewSignal("")
+	}
+	if choice.menu == nil {
+		choice.menu = ui.NewSignal(false)
+	}
+}
+
+func (f *recordingSettingsForm) ensure() {
+	f.size.ensure()
+	f.fps.ensure()
+	if f.bitrate == nil {
+		f.bitrate = ui.NewSignal(float64(0))
+	}
+	if f.colorIdx == nil {
+		f.colorIdx = ui.NewSignal(0)
+	}
+	if f.message == nil {
+		f.message = ui.NewSignal("")
+	}
 }
 
 func formFromSettings(settings autorecord.CaptureSettings) recordingSettingsForm {
 	var form recordingSettingsForm
+	form.ensure()
 	form.setValues(settings)
 	form.size.setOptions([]string{"1280 × 720", "1920 × 1080", "2560 × 1440", "3840 × 2160"})
 	form.fps.setOptions([]string{"24", "30", "60", "90", "120", "144", "165", "240"})
@@ -42,74 +73,87 @@ func formFromSettings(settings autorecord.CaptureSettings) recordingSettingsForm
 }
 
 func (f *recordingSettingsForm) setValues(settings autorecord.CaptureSettings) {
-	f.size.value = strings.Replace(settings.Size, "x", " × ", 1)
-	f.fps.value = strconv.FormatUint(uint64(settings.FPS), 10)
-	f.bitrate = float64(settings.BitrateMbps)
-	f.color = settings.Color
-	f.message = ""
+	f.ensure()
+	f.size.value.Set(strings.Replace(settings.Size, "x", " × ", 1))
+	f.fps.value.Set(strconv.FormatUint(uint64(settings.FPS), 10))
+	f.bitrate.Set(float64(settings.BitrateMbps))
+	f.colorIdx.Set(max(0, slices.Index(recordingColors, settings.Color)))
+	f.message.Set("")
 }
 
 func (choice *recordingSettingChoice) setOptions(options []string) {
+	choice.ensure()
 	choice.options = options
-	if !slices.Contains(options, choice.value) {
-		choice.options = append(options, choice.value)
+	current := choice.value.Peek()
+	if !slices.Contains(options, current) {
+		choice.options = append(options, current)
 	}
 }
 
-func (a *app) recordingSettingsFields(c *ui.Context) {
+func (a *app) recordingSettingsFields() {
 	f := &a.captureForm
-	recordingSettingSelect(c, locales.RecordingResolution(), &f.size)
-	recordingSettingSelect(c, locales.RecordingFrameRate(), &f.fps)
-	recordingBitrateSlider(c, &f.bitrate)
-	recordingColorControls(c, f)
-	if f.message != "" {
-		reviewMuted(c, f.message).Role(ui.RoleAlert).TextColor(sunbeam.Colors(c).Danger)
-	}
+	f.ensure()
+	recordingSettingSelect(locales.RecordingResolution(), &f.size)
+	recordingSettingSelect(locales.RecordingFrameRate(), &f.fps)
+	recordingBitrateSlider(f.bitrate)
+	recordingColorControls(f.colorIdx)
+	ui.Dynamic(func() {
+		if msg := f.message.Get(); msg != "" {
+			reviewMuted(msg).Role(ui.RoleAlert).Style(
+				s.TextColor(func() s.Color { return sunbeam.Colors().Danger }),
+			)
+		}
+	})
 }
 
-func (a *app) recordingSettingsActions(c *ui.Context) {
-	ui.Row(c).Wrap().Gap(reviewGap).AlignItems(ui.Center).Children(func() {
-		if sunbeam.Button(c, locales.RecordingDefaults()).Clicked() {
+func (a *app) recordingSettingsActions() {
+	ui.Row().Style(s.Wrap(true), s.Gap(reviewGap), s.Align(s.Center)).Children(func() {
+		sunbeam.Button(locales.RecordingDefaults()).OnClick(func() {
 			a.captureForm.setValues(autorecord.DefaultCaptureSettings())
-		}
-		ui.Spacer(c).Grow(1)
-		if sunbeam.Button(c, locales.Cancel()).Clicked() {
+		})
+		ui.Spacer().Style(s.Grow(1))
+		sunbeam.Button(locales.Cancel()).OnClick(func() {
 			a.review.settingsOpen = false
-		}
-		if sunbeam.PrimaryButton(c, locales.Save()).Clicked() {
-			a.saveRecordingSettings()
-		}
+			a.notifyReview()
+		})
+		sunbeam.PrimaryButton(locales.Save()).OnClick(a.saveRecordingSettings)
 	})
 }
 
-func recordingSettingSelect(c *ui.Context, label string, choice *recordingSettingChoice) {
-	ui.Field(c, label, func() {
-		sunbeam.Select(c, &choice.menu, &choice.value, choice.options).
-			Width(recordingSelectWidth).AlignSelf(ui.Start).Label(label).
-			FocusRingOffset(recordingFieldFocusOffset)
+func recordingSettingSelect(label string, choice *recordingSettingChoice) {
+	ui.Field(label, func() {
+		sunbeam.Select(choice.value, choice.options, choice.menu).
+			Style(s.Width(recordingSelectWidth), s.AlignSelf(s.Start)).
+			Label(label).FocusRingOffset(recordingFieldFocusOffset)
 	})
 }
 
-func recordingBitrateSlider(c *ui.Context, value *float64) {
+func recordingBitrateSlider(value *ui.Signal[float64]) {
 	label := locales.RecordingBitrate()
-	ui.Field(c, label, func() {
-		ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(reviewGap).Children(func() {
-			sunbeam.Slider(c, value, 1, autorecord.MaxBitrateMbps).
-				Step(1).Grow(1).Label(label).FocusRingOffset(recordingFieldFocusOffset)
-			reading := locales.RecordingBitrateValue(int(math.Round(*value)))
-			reviewMuted(c, reading).Width(20 * sunbeam.SpaceUnit).TextAlign(ui.End).AccessHidden(true)
+	st := sunbeam.TypeBodySM
+	ui.Field(label, func() {
+		ui.Row().Style(s.Width(s.Fill), s.Align(s.Center), s.Gap(reviewGap)).Children(func() {
+			sunbeam.Slider(value, 1, autorecord.MaxBitrateMbps).
+				Style(s.Grow(1)).Step(1).Label(label).FocusRingOffset(recordingFieldFocusOffset)
+			ui.Text(func() string {
+				return locales.RecordingBitrateValue(int(math.Round(value.Get())))
+			}).Style(
+				s.FontSize(st.Size),
+				s.FontWeight(st.Weight),
+				s.LineHeight(st.LineHeight),
+				s.TextColor(func() s.Color { return sunbeam.Colors().MutedForeground }),
+				s.Width(20*sunbeam.SpaceUnit),
+				s.TextAlign(s.End),
+			).AccessHidden(true)
 		})
 	})
 }
 
-func recordingColorControls(c *ui.Context, f *recordingSettingsForm) {
-	colors := []autorecord.RecordingColor{autorecord.ColorSDR, autorecord.ColorHDR, autorecord.ColorAuto}
-	index := max(0, slices.Index(colors, f.color))
-	ui.Field(c, locales.RecordingColor(), func() {
-		sunbeam.Segmented(c, &index, locales.RecordingSDR(), locales.RecordingHDR(), locales.RecordingAuto()).
-			AlignSelf(ui.Start)
+func recordingColorControls(colorIdx *ui.Signal[int]) {
+	ui.Field(locales.RecordingColor(), func() {
+		sunbeam.Segmented(colorIdx, locales.RecordingSDR(), locales.RecordingHDR(), locales.RecordingAuto()).
+			Style(s.AlignSelf(s.Start))
 	})
-	f.color = colors[index]
 }
 
 func (a *app) saveRecordingSettings() {
@@ -118,22 +162,29 @@ func (a *app) saveRecordingSettings() {
 		err = a.saveCaptureSettings(settings)
 	}
 	if err != nil {
-		a.captureForm.message = err.Error()
+		a.captureForm.ensure()
+		a.captureForm.message.Set(err.Error())
 		return
 	}
 	a.review.settingsOpen = false
-	a.window.Invalidate()
+	a.notifyReview()
+	a.notifyStatus()
 }
 
 func (f recordingSettingsForm) settings() (autorecord.CaptureSettings, error) {
-	fps, err := strconv.ParseUint(f.fps.value, 10, 32)
+	f.ensure()
+	fps, err := strconv.ParseUint(f.fps.value.Peek(), 10, 32)
 	if err != nil {
 		return autorecord.CaptureSettings{}, err
 	}
+	idx := f.colorIdx.Peek()
+	if idx < 0 || idx >= len(recordingColors) {
+		idx = 0
+	}
 	return autorecord.CaptureSettings{
-		Size:        strings.Replace(f.size.value, " × ", "x", 1),
+		Size:        strings.Replace(f.size.value.Peek(), " × ", "x", 1),
 		FPS:         uint32(fps),
-		BitrateMbps: uint32(math.Round(f.bitrate)),
-		Color:       f.color,
+		BitrateMbps: uint32(math.Round(f.bitrate.Peek())),
+		Color:       recordingColors[idx],
 	}, nil
 }

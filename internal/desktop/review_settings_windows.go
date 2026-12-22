@@ -9,6 +9,7 @@ import (
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
 	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -18,82 +19,107 @@ const (
 	reviewAdvancedTab
 )
 
-const reviewSettingsHeight = 140 * sunbeam.SpaceUnit
+const (
+	reviewSettingsHeight       = 140 * sunbeam.SpaceUnit
+	reviewSettingsChromeHeight = 47 * sunbeam.SpaceUnit
+)
 
-func (a *app) reviewSettingsButton(c *ui.Context) {
+func (a *app) reviewSettingsButton() {
 	r := &a.review
-	trigger := sunbeam.IconButton(c, reviewSettingsIcon, locales.Settings())
-	reviewFooterIconStyle(c, trigger)
-	if trigger.Clicked() {
+	trigger := sunbeam.IconButton(reviewSettingsIcon, locales.Settings())
+	reviewFooterIconStyle(trigger)
+	trigger.Expanded(a.sig.settingsOpen).OnClick(func() {
 		a.captureForm = formFromSettings(a.currentCaptureSettings())
 		a.map3dPackDraft = a.map3dCfg.PackDir
 		a.map3dPackStatus = formatMap3DPackStatus(probeMap3DPack(a.map3dCfg.PackDir), "")
 		r.settingsTab = reviewRecordingTab
 		r.settingsOpen = true
-	}
-	trigger.Expanded(r.settingsOpen)
+		a.notifyReview()
+	})
 }
 
-func (a *app) reviewSettingsDialog(c *ui.Context) {
+func (a *app) reviewSettingsDialog() {
+	c := ui.Current()
 	r := &a.review
-	_, height := c.Size()
-	sunbeam.Dialog(c, &r.settingsOpen, locales.Settings(), func() {
+	sunbeam.Dialog(a.sig.settingsOpen, locales.Settings(), func() {
 		tabs := []string{locales.SettingsGeneral(), locales.RecordingSettings(), locales.SettingsAdvanced()}
-		sunbeam.Tabs(c, &r.settingsTab, tabs...).AlignSelf(ui.Start)
-		reviewSettingsPage(c.Key(r.settingsTab), tabs[r.settingsTab], func() { a.reviewSettingsContent(c) })
-		if r.settingsTab == reviewRecordingTab {
-			a.recordingSettingsActions(c)
-			return
-		}
-		ui.Row(c).Shrink(0).Justify(ui.End).Children(func() {
-			if sunbeam.Button(c, locales.Close()).Clicked() {
-				r.settingsOpen = false
+		sunbeam.Tabs(a.sig.settingsTab, tabs...).Style(s.AlignSelf(s.Start))
+		ui.ScrollView().Style(
+			s.Width(s.Fill),
+			s.Height(func() s.Length {
+				return s.Px(max(0, min(reviewSettingsHeight, c.Size().Get().Height-2*reviewInset)-reviewSettingsChromeHeight))
+			}),
+			s.MinHeight(0),
+			s.Gap(reviewGap),
+		).Role(ui.RoleTabPanel).Label(func() string {
+			tab := a.sig.settingsTab.Get()
+			if tab >= 0 && tab < len(tabs) {
+				return tabs[tab]
 			}
+			return locales.Settings()
+		}).Children(func() {
+			ui.Dynamic(func() {
+				a.reviewSettingsContent(a.sig.settingsTab.Get())
+			})
 		})
-	}).Height(min(reviewSettingsHeight, height-2*reviewInset))
+		ui.Show(func() bool {
+			return a.sig.settingsTab.Get() == reviewRecordingTab
+		}, a.recordingSettingsActions, func() {
+			ui.Row().Style(s.NoShrink(true), s.Justify(s.End)).Children(func() {
+				sunbeam.Button(locales.Close()).OnClick(func() {
+					r.settingsOpen = false
+					a.notifyReview()
+				})
+			})
+		})
+	})
 }
 
-func (a *app) reviewSettingsContent(c *ui.Context) {
-	switch a.review.settingsTab {
+func (a *app) reviewSettingsContent(tab int) {
+	switch tab {
 	case reviewGeneralTab:
 		label := locales.SettingsLanguage()
-		english := locales.SettingsEnglish()
-		ui.Field(c, label, func() {
-			sunbeam.Select(c, &sunbeam.SelectState{}, &english, []string{english}).
-				AlignSelf(ui.Start).Label(label).Disabled(true)
+		english := ui.NewSignal(locales.SettingsEnglish())
+		ui.Field(label, func() {
+			sunbeam.Select(english, []string{english.Peek()}).
+				Style(s.AlignSelf(s.Start)).Label(label).Disabled(true)
 		})
-		a.map3dPackDirectorySettings(c)
+		a.map3dPackDirectorySettings()
 	case reviewRecordingTab:
-		a.recordingSettingsFields(c)
+		a.recordingSettingsFields()
 	case reviewAdvancedTab:
 		label := locales.SettingsPUBGAPIKey()
-		var key string
-		ui.Field(c, label, func() {
-			sunbeam.TextInput(c, &key, "").FillWidth().Label(label).Password().Disabled(true)
+		key := ui.NewSignal("")
+		ui.Field(label, func() {
+			sunbeam.TextInput(key, "").Password(true).Style(s.Width(s.Fill)).Label(label).Disabled(true)
 		})
 	}
 }
 
-func reviewSettingsPage(c *ui.Context, title string, build func()) {
-	ui.Scroll(c).FillWidth().Grow(1).MinHeight(0).Gap(reviewGap).Role(ui.RoleTabPanel).Label(title).Children(build)
-}
-
-func (a *app) map3dPackDirectorySettings(c *ui.Context) {
-	ui.Field(c, map3dPackDirLabel, func() {
-		ui.Column(c).FillWidth().Gap(sunbeam.SpaceUnit).Children(func() {
-			sunbeam.TextInput(c, &a.map3dPackDraft, map3dPackDirPlaceholder).
-				FillWidth().Label(map3dPackDirLabel)
-			ui.Row(c).Gap(reviewGap).AlignItems(ui.Center).Children(func() {
-				if sunbeam.Button(c, map3dBrowseButtonLabel).Disabled(a.map3dPackBrowsing).Clicked() {
-					a.browseMap3DPackDir()
-				}
-				if sunbeam.PrimaryButton(c, map3dSaveButtonLabel).Clicked() {
-					a.saveMap3DPackDir()
+func (a *app) map3dPackDirectorySettings() {
+	draft := ui.NewSignal(a.map3dPackDraft)
+	ui.Effect(func() {
+		_ = a.sig.review.Get()
+		syncStringSignal(draft, a.map3dPackDraft)
+	})
+	ui.Field(map3dPackDirLabel, func() {
+		ui.Column().Style(s.Width(s.Fill), s.Gap(sunbeam.SpaceUnit)).Children(func() {
+			sunbeam.TextInput(draft, map3dPackDirPlaceholder).OnChange(func() {
+				a.map3dPackDraft = draft.Peek()
+			}).Style(s.Width(s.Fill)).Label(map3dPackDirLabel)
+			ui.Row().Style(s.Gap(reviewGap), s.Align(s.Center)).Children(func() {
+				sunbeam.Button(map3dBrowseButtonLabel).Disabled(func() bool {
+					_ = a.sig.review.Get()
+					return a.map3dPackBrowsing
+				}).OnClick(a.browseMap3DPackDir)
+				sunbeam.PrimaryButton(map3dSaveButtonLabel).OnClick(a.saveMap3DPackDir)
+			})
+			ui.Dynamic(func() {
+				_ = a.sig.review.Get()
+				if status := a.map3dPackStatus; status != "" {
+					reviewMuted(status)
 				}
 			})
-			if status := a.map3dPackStatus; status != "" {
-				reviewMuted(c, status)
-			}
 		})
 	})
 }
@@ -103,6 +129,7 @@ func (a *app) browseMap3DPackDir() {
 		return
 	}
 	a.map3dPackBrowsing = true
+	a.notifyReview()
 	defaultPath := resolveMap3DPackDir(a.map3dPackDraft, defaultMap3DPackEnv())
 	ctx := a.ctx
 	go func() {
@@ -112,14 +139,15 @@ func (a *app) browseMap3DPackDir() {
 			DefaultPath: defaultPath,
 			Directory:   true,
 		})
-		mygo.RunOnMain(func() {
+		a.postUI(func() {
 			a.map3dPackBrowsing = false
-			if a.closed || ctx.Err() != nil || err != nil || len(paths) == 0 {
+			if ctx.Err() != nil || err != nil || len(paths) == 0 {
+				a.notifyReview()
 				return
 			}
 			a.map3dPackDraft = filepath.Clean(paths[0])
 			a.map3dPackStatus = formatMap3DPackStatus(probeMap3DPack(a.map3dPackDraft), "")
-			a.window.Invalidate()
+			a.notifyReview()
 		})
 	}()
 }
@@ -133,7 +161,7 @@ func (a *app) saveMap3DPackDir() {
 	a.map3dCfg.PackDir = trimmed
 	if err := saveMap3DConfig(a.map3dCfg); err != nil {
 		a.map3dPackStatus = map3dPackSaveFailedPrefix + err.Error()
-		a.window.Invalidate()
+		a.notifyReview()
 		return
 	}
 	probe := probeMap3DPack(a.map3dCfg.PackDir)
@@ -143,7 +171,8 @@ func (a *app) saveMap3DPackDir() {
 	if a.review.map3d.mode != map3dModeVideo {
 		a.ensureMap3DWorld()
 	}
-	a.window.Invalidate()
+	a.notifyReview()
+	a.notifyMap3D()
 }
 
 func formatMap3DPackStatus(probe map3dPackProbe, prefix string) string {

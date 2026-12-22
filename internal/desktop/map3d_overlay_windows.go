@@ -7,10 +7,8 @@ import (
 	"math"
 	"time"
 
-	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
 	"github.com/LSHFGJ/KYBG/internal/map3d"
 	"github.com/LSHFGJ/KYBG/internal/pubgtelemetry"
-	"github.com/egoist/mygo/ui"
 )
 
 type map3dLOSRay struct {
@@ -141,13 +139,9 @@ func buildMap3DOverlay(m *map3dState, at time.Duration) map3d.Overlay {
 	return o
 }
 
-func (a *app) map3dOverlayToggles(c *ui.Context, m *map3dState) {
-	if sunbeam.Checkbox(c, &m.zonesEnabled, map3dZonesLabel).Changed() {
-		a.window.Invalidate()
-	}
-	if sunbeam.Checkbox(c, &m.fullTrail, map3dFullTrailLabel).Changed() {
-		a.window.Invalidate()
-	}
+func (a *app) map3dOverlayToggles(m *map3dState) {
+	a.map3dCameraToggle(&m.zonesEnabled, map3dZonesLabel)
+	a.map3dCameraToggle(&m.fullTrail, map3dFullTrailLabel)
 }
 
 func nearestOtherSample(loaded *map3dLoadedReplay, gameTime time.Duration, self [3]float32) (string, map3d.Sample, bool) {

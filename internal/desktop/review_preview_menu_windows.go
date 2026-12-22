@@ -8,6 +8,7 @@ import (
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
 	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
 	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -22,39 +23,50 @@ var reviewOpenPlayerMenuIcon = sync.OnceValue(func() *mygo.MenuIcon {
 	return icon
 })
 
-func (a *app) attachVideoContextMenu(c *ui.Context, surface ui.Element) {
+func (a *app) attachVideoContextMenu(surface ui.Element) {
+	c := ui.Current()
 	r := &a.review
-	r.previewMenuOpen = false
-	r.previewMenuBounds = ui.Rect{}
-	if r.selected.ID == "" {
-		return
-	}
-	p := sunbeam.Colors(c)
 	surface.PopoverMenu(func(m *ui.Menu) {
+		if r.selected.ID == "" {
+			return
+		}
+		p := sunbeam.Colors()
+		m.Style(
+			sunbeam.PanelSurfaceStyle(),
+			s.Radius(sunbeam.RadiusXL),
+			s.Padding(sunbeam.SpaceUnit),
+			s.Gap(2),
+			s.MinWidth(reviewMenuMinWidth),
+		)
+		m.ItemStyle(
+			s.Height(8*sunbeam.SpaceUnit),
+			s.PaddingX(2.5*sunbeam.SpaceUnit),
+			s.Radius(sunbeam.RadiusLG),
+			s.Cursor(s.CursorDefault),
+			s.TextColor(p.Foreground),
+			s.Hover(s.Background(p.FlatFaceHover)),
+		)
+		b := surface.LayoutBounds()
+		r.previewMenuOpen = true
+		r.previewMenuBounds = syncFloatingOverlayBounds(true, ui.Rect{
+			X: b.X, Y: b.Y, W: b.W + reviewMenuMinWidth, H: b.H,
+		}, nil)
+		c.After(0, a.notifyOverlay)
+		ui.OnCleanup(func() {
+			r.previewMenuOpen = false
+			r.previewMenuBounds = ui.Rect{}
+			c.After(0, a.notifyOverlay)
+		})
 		item := m.Item(locales.OpenSeparatePlayer()).
-			Disabled(r.selected.ID == "" || r.busy)
+			Disabled(r.selected.ID == "" || r.busy).
+			OnClick(func() {
+				if r.preview.player != nil {
+					r.preview.player.Pause()
+				}
+				a.openReviewInDefaultPlayer()
+			})
 		if icon := reviewOpenPlayerMenuIcon(); icon != nil {
 			item.Icon(icon).IconColor(p.MutedForeground)
 		}
-		if item.Chosen() {
-			if r.preview.player != nil {
-				r.preview.player.Pause()
-			}
-			a.openReviewInDefaultPlayer()
-		}
-	}, ui.PopoverMenuOptions{
-		Panel: func(panel ui.Element) {
-			sunbeam.PanelSurface(c, panel)
-			panel.Radius(sunbeam.RadiusXL).Padding(sunbeam.SpaceUnit).Gap(2).MinWidth(reviewMenuMinWidth)
-			r.previewMenuOpen = true
-			r.previewMenuBounds = syncFloatingOverlayBounds(c, true, panel.Bounds())
-		},
-		Item: func(item ui.Element) {
-			item.Height(8 * sunbeam.SpaceUnit).PaddingX(2.5 * sunbeam.SpaceUnit).
-				Radius(sunbeam.RadiusLG).Cursor(ui.CursorDefault).TextColor(p.Foreground)
-			if item.Highlighted() {
-				item.Background(p.FlatFaceHover)
-			}
-		},
 	})
 }

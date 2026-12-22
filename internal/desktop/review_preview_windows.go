@@ -10,7 +10,7 @@ import (
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
 	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
 	"github.com/LSHFGJ/KYBG/internal/recordinglibrary"
-	"github.com/egoist/mygo"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 	"github.com/egoist/mygo/ui/video"
 )
@@ -58,16 +58,16 @@ func (a *app) loadReviewPreview() {
 	go func() {
 		recording, lease, err := lockReviewPreview(root, id)
 		if err != nil {
-			mygo.RunOnMain(func() {
+			a.postUI(func() {
 				if ctx.Err() == nil {
 					a.review.preview.failed = true
-					a.window.Invalidate()
+					a.notifyReview()
 				}
 			})
 			return
 		}
 		release := context.AfterFunc(ctx, func() { _ = lease.Close() })
-		mygo.RunOnMain(func() {
+		a.postUI(func() {
 			if !release() {
 				return
 			}
@@ -100,68 +100,128 @@ func (a *app) startReviewPreview(path string, lease io.Closer) {
 		p.player, p.lease = player, lease
 		p.refreshUntil = time.Now().Add(reviewFrameRefreshWindow)
 	}
-	a.window.Invalidate()
+	a.notifyReview()
 }
 
-func (a *app) reviewVideoSurface(c *ui.Context, height float32) {
-	a.reviewVideoSurfaceBox(c, height).FillWidth()
+func (a *app) reviewVideoSurface(heightVal *ui.Memo[float32]) {
+	a.reviewVideoSurfaceBox(heightVal).Style(s.Width(s.Fill))
 }
 
-func (a *app) reviewVideoSurfaceBox(c *ui.Context, height float32) ui.Element {
-	r := &a.review
-	p := &r.preview
-	if p.player != nil && p.player.Err() != nil {
-		p.close()
-		p.failed = true
-	}
-	var surface ui.Element
-	if p.player == nil {
-		surface = ui.Box(c)
-	} else {
-		surface = a.reviewVideoClickTarget(c, p.player)
-	}
-	surface.Height(height).Shrink(0).Center().Background(sunbeam.Substrate).Children(func() {
-		a.reviewVideoContent(c)
+func (a *app) reviewVideoSurfaceBox(heightVal *ui.Memo[float32]) ui.Element {
+	surface := ui.Box().Style(
+		s.Height(func() s.Length { return s.Px(heightVal.Get()) }),
+		s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Background(sunbeam.Substrate),
+	).Children(func() {
+		ui.Dynamic(func() {
+			_ = a.sig.review.Get()
+			a.reviewVideoContent()
+		})
 	})
-	a.attachVideoContextMenu(c, surface)
+	a.attachVideoContextMenu(surface)
 	return surface
 }
 
-func (a *app) reviewVideoContent(c *ui.Context) {
+func (a *app) reviewVideoContent() {
 	r := &a.review
 	p := &r.preview
-	if p.player != nil {
-		if remaining := p.refreshUntil.Sub(c.Now()); remaining > 0 {
-			c.After(min(reviewFrameRefreshInterval, remaining))
-		}
-		ui.Video(c.Key(r.selected.ID), p.player).Absolute().Top(0).Right(0).Bottom(0).Left(0).
-			Fit(ui.Contain).IgnoreInput(true)
-	}
 	switch {
 	case r.selected.ID == "":
-		reviewMuted(c, locales.ChooseRecording())
+		reviewMuted(locales.ChooseRecording())
 	case p.failed:
-		reviewMuted(c, locales.CannotPreview())
-	case p.player == nil || !p.player.Ready():
-		reviewMuted(c, locales.LoadingPreview())
+		reviewMuted(locales.CannotPreview())
+	case p.player == nil:
+		reviewMuted(locales.LoadingPreview())
+	default:
+		player := p.player
+		a.reviewVideoErrorWatch(player)
+		a.reviewVideoRefreshEffect(player)
+		a.reviewVideoClickTarget(player)
+		ui.Video(player).Fit(ui.Contain).Key(r.selected.ID).Style(
+			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
+		).IgnoreInput(true)
+		ui.Show(func() bool { return player.Err() == nil && !player.Ready() }, func() {
+			reviewMuted(locales.LoadingPreview())
+		})
 	}
 }
 
-func (a *app) reviewVideoClickTarget(c *ui.Context, player *ui.VideoPlayer) ui.Element {
-	target := ui.ButtonBase(c).Role(ui.RoleButton).Cursor(ui.CursorPointer)
-	if target.Clicked() {
-		if player.Playing() {
-			player.Pause()
-		} else {
-			a.player.stop()
-			player.Play()
+func (a *app) reviewVideoErrorWatch(player *ui.VideoPlayer) {
+	p := &a.review.preview
+	ui.Watch(func() bool { return player.Err() != nil }, func(failed, _ bool) {
+		if failed && p.player == player {
+			p.close()
+			p.failed = true
+			a.notifyReview()
+		}
+	})
+}
+
+func (a *app) reviewVideoRefreshEffect(player *ui.VideoPlayer) {
+	c, p := ui.Current(), &a.review.preview
+	var cancel func()
+	stop := func() {
+		if cancel != nil {
+			cancel()
+			cancel = nil
 		}
 	}
-	label := locales.Play()
-	if player.Playing() {
-		label = locales.Pause()
+	var tick func()
+	tick = func() {
+		cancel = nil
+		if a.closed || p.player != player {
+			return
+		}
+		if d := previewRefreshDelay(player, p.refreshUntil, c.Now()); d > 0 {
+			cancel = c.After(d, tick)
+		}
+		a.notifyPlayback()
 	}
-	return target.Label(label)
+	ui.OnCleanup(stop)
+	ui.Effect(func() {
+		_ = a.sig.playback.Get()
+		if !player.IsPlaying() && !c.Now().Before(p.refreshUntil) {
+			stop()
+			return
+		}
+		if d := previewRefreshDelay(player, p.refreshUntil, c.Now()); cancel == nil && d > 0 {
+			cancel = c.After(d, tick)
+		}
+	})
+}
+
+func previewRefreshDelay(player *ui.VideoPlayer, refreshUntil, now time.Time) time.Duration {
+	if player.Playing() {
+		return reviewFrameRefreshInterval
+	}
+	if remaining := refreshUntil.Sub(now); remaining > 0 {
+		return min(reviewFrameRefreshInterval, remaining)
+	}
+	return 0
+}
+
+func (a *app) reviewVideoClickTarget(player *ui.VideoPlayer) ui.Element {
+	target := ui.ButtonBase().Role(ui.RoleButton).Style(
+		s.Cursor(s.CursorPointer),
+		s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
+	)
+	target.OnClick(func() { a.toggleReviewVideo(player) })
+	return target.Label(func() string {
+		if player.IsPlaying() {
+			return locales.Pause()
+		}
+		return locales.Play()
+	})
+}
+
+func (a *app) toggleReviewVideo(player *ui.VideoPlayer) {
+	if player.Playing() {
+		player.Pause()
+	} else {
+		a.player.stop()
+		player.Play()
+	}
+	a.notifyPlayback()
+	a.notifyMap3D()
 }
 
 func (a *app) reviewTimelineProps(now time.Time) reviewTimelineProps {
@@ -183,7 +243,6 @@ func (a *app) usesIndependentMap3DTimeline(now time.Time) bool {
 func (a *app) map3dIndependentTimelineProps() reviewTimelineProps {
 	m := &a.review.map3d
 	duration := a.activeMap3DDuration()
-	pos := clampMatchTime(m.clock.position, duration)
 	var phases []timelineSpan
 	var markers []timelineMarker
 	var teamLanes []timelineLane
@@ -193,46 +252,33 @@ func (a *app) map3dIndependentTimelineProps() reviewTimelineProps {
 		teamLanes = extractTeamTimelineLanes(m.loaded.replay, m.loaded.playerID, duration)
 	}
 	return reviewTimelineProps{
-		Duration:  duration,
-		Position:  pos,
-		Phases:    phases,
-		Markers:   markers,
-		TeamLanes: teamLanes,
-		Playing:   m.clock.playing,
-		Ready:     duration > 0,
-		Busy:      a.review.busy,
+		Duration: duration, Position: clampMatchTime(m.clock.position, duration),
+		Phases: phases, Markers: markers, TeamLanes: teamLanes,
+		Playing: m.clock.playing, Ready: duration > 0, Busy: a.review.busy,
 		TogglePlay: func(now time.Time) {
 			m.clock.toggle(now)
-			a.window.Invalidate()
+			a.notifyPlayback()
+			a.notifyMap3D()
 		},
 		Seek: func(target time.Duration) {
 			m.clock.seek(target, duration)
-			a.window.Invalidate()
+			a.notifyPlayback()
+			a.notifyMap3D()
 		},
 	}
 }
 
 func (a *app) videoReviewTimelineProps() reviewTimelineProps {
 	r := &a.review
-	props := reviewTimelineProps{
-		Duration: r.data.Duration,
-		Jump:     a.playReview,
-		Busy:     r.busy,
-	}
+	props := reviewTimelineProps{Duration: r.data.Duration, Jump: a.playReview, Busy: r.busy}
 	if p := r.preview.player; p != nil && p.Ready() && p.Err() == nil {
-		props.Position = p.Position()
-		props.Seek = r.preview.seek
-		props.Playing = p.Playing()
-		props.Ready = true
-		props.TogglePlay = func(time.Time) {
-			if p.Playing() {
-				p.Pause()
-			} else {
-				a.player.stop()
-				p.Play()
-			}
-			a.window.Invalidate()
+		props.Position, props.Playing, props.Ready = p.Position(), p.Playing(), true
+		props.Seek = func(target time.Duration) {
+			r.preview.seek(target)
+			a.notifyPlayback()
+			a.notifyMap3D()
 		}
+		props.TogglePlay = func(time.Time) { a.toggleReviewVideo(p) }
 		if duration := p.Duration(); duration > 0 {
 			props.Duration = duration
 		}

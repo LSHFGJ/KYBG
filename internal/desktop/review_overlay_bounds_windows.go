@@ -36,13 +36,12 @@ func map3dRectsOverlap(a, b ui.Rect) bool {
 	return a.X < b.X+b.W && a.X+a.W > b.X && a.Y < b.Y+b.H && a.Y+a.H > b.Y
 }
 
-func syncFloatingOverlayBounds(c *ui.Context, open bool, bounds ui.Rect) ui.Rect {
+func syncFloatingOverlayBounds(open bool, bounds ui.Rect, notify func()) ui.Rect {
 	if !open {
 		return ui.Rect{}
 	}
-	if bounds.W <= 0 || bounds.H <= 0 {
-		// Bounds come from the previous frame; re-render once after first layout.
-		c.Invalidate()
+	if notify != nil {
+		notify()
 	}
 	return bounds
 }
