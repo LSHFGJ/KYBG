@@ -30,17 +30,21 @@ impl OverviewMesh {
         let (tile, camera, env, active) = scene;
         let mut data = super::mesh::draw_constants(camera, tile.origin(), env);
         let biome = super::palette::biome_for_effects(camera.effects);
+        let mut last_role = None;
         self.mesh.bind(gpu);
         for batch in tile.batches() {
-            if !batch_visible(camera, batch.role, batch.floor) {
+            if batch.triangles.is_empty() || !batch_visible(camera, batch.role, batch.floor) {
                 continue;
             }
             let runs = overview_runs(&self.spans[batch.spans.clone()], active);
             if runs.is_empty() {
                 continue;
             }
-            super::mesh::set_material(&mut data, biome, batch.role);
-            gpu.uniform(&data);
+            if last_role != Some(batch.role) {
+                super::mesh::set_material(&mut data, biome, batch.role);
+                gpu.uniform(&data);
+                last_role = Some(batch.role);
+            }
             for range in runs {
                 draw_indexed(gpu, &range);
             }

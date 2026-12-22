@@ -1,7 +1,7 @@
 mod load;
 mod snapshot;
 pub use load::load_tiles;
-use snapshot::TileSlot;
+use snapshot::{SnapshotTile, TileSlot};
 pub use snapshot::{Stats, Window, WorldRay, WorldResult, WorldSnapshot};
 
 use crate::{Basemap, Bvh, Cell, Error, Hit, Query, Result, Segment, Source, Tile, atlas::Atlas};
@@ -82,7 +82,16 @@ impl World {
         let tiles = self
             .tiles
             .iter()
-            .map(|(&k, v)| (k, (Arc::clone(&v.slot), v.revision)))
+            .map(|(&k, v)| {
+                (
+                    k,
+                    SnapshotTile {
+                        slot: Arc::clone(&v.slot),
+                        revision: v.revision,
+                        bounds: self.atlas.bounds(k),
+                    },
+                )
+            })
             .collect();
         WorldSnapshot {
             sea_level: self.atlas.sea_level(),

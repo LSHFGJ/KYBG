@@ -63,11 +63,18 @@ impl TileSlot {
 }
 
 #[derive(Clone)]
+pub(super) struct SnapshotTile {
+    pub(super) slot: Arc<TileSlot>,
+    pub(super) revision: u64,
+    pub(super) bounds: Option<[Point; 2]>,
+}
+
+#[derive(Clone)]
 pub struct WorldSnapshot {
     pub(super) sea_level: Option<f32>,
     pub(super) overview: Option<Arc<Tile>>,
     pub(super) basemap: Option<Arc<Basemap>>,
-    pub(super) tiles: BTreeMap<Cell, (Arc<TileSlot>, u64)>,
+    pub(super) tiles: BTreeMap<Cell, SnapshotTile>,
 }
 
 impl WorldSnapshot {
@@ -84,10 +91,14 @@ impl WorldSnapshot {
     }
 
     pub fn mesh(&self, cell: Cell) -> Option<&Tile> {
-        self.tiles.get(&cell).map(|(slot, _)| slot.tile())
+        self.tiles.get(&cell).map(|entry| entry.slot.tile())
+    }
+
+    pub fn bounds(&self, cell: Cell) -> Option<[Point; 2]> {
+        self.tiles.get(&cell).and_then(|entry| entry.bounds)
     }
 
     pub fn revisions(&self) -> impl Iterator<Item = (Cell, u64)> + '_ {
-        self.tiles.iter().map(|(&k, &(_, rev))| (k, rev))
+        self.tiles.iter().map(|(&k, entry)| (k, entry.revision))
     }
 }

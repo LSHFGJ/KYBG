@@ -27,38 +27,40 @@ const (
 )
 
 type map3dState struct {
-	mode            int
-	prevMode        int
-	boundsPrimed    bool
-	camera          map3dCameraState
-	clock           map3dIndependentClock
-	floorSelectOpen bool
-	texture         *native.Texture
-	sharedPool      map[uint64]*native.SharedTexture
-	sharedW         uint32
-	sharedH         uint32
-	pixelW          uint32
-	pixelH          uint32
-	resizePending   bool
-	resizeW         uint32
-	resizeH         uint32
-	resizeAt        time.Time
-	hasSentCam      bool
-	lastCamGen      uint64
-	lastCamW        uint32
-	lastCamH        uint32
-	hasSentOverlay  bool
-	lastSentOverlay map3d.Overlay
-	zoneCache       map3dZoneCache
-	drag            map3dDragMode
-	lastX           float32
-	lastY           float32
-	view            *map3d.View
-	viewFailed      bool
-	worldBound      bool
-	tracksAppended  bool
-	hasSeek         bool
-	lastSeekUs      int64
+	mode               int
+	prevMode           int
+	boundsPrimed       bool
+	camera             map3dCameraState
+	clock              map3dIndependentClock
+	floorSelectOpen    bool
+	texture            *native.Texture
+	sharedPool         map[uint64]*native.SharedTexture
+	sharedW            uint32
+	sharedH            uint32
+	pixelW             uint32
+	pixelH             uint32
+	resizePending      bool
+	resizeW            uint32
+	resizeH            uint32
+	resizeAt           time.Time
+	hasSentCam         bool
+	lastCamGen         uint64
+	lastCamW           uint32
+	lastCamH           uint32
+	lastCamInteractive bool
+	ssaoSettleAt       time.Time
+	hasSentOverlay     bool
+	lastSentOverlay    map3d.Overlay
+	zoneCache          map3dZoneCache
+	drag               map3dDragMode
+	lastX              float32
+	lastY              float32
+	view               *map3d.View
+	viewFailed         bool
+	worldBound         bool
+	tracksAppended     bool
+	hasSeek            bool
+	lastSeekUs         int64
 
 	replayCancel  context.CancelFunc
 	replayGen     uint64
@@ -154,7 +156,7 @@ func (m *map3dState) resetViewForReload() {
 	m.clearSharedPool()
 	m.pixelW, m.pixelH = 0, 0
 	m.resizePending, m.resizeW, m.resizeH, m.resizeAt = false, 0, 0, time.Time{}
-	m.hasSentCam = false
+	m.hasSentCam, m.lastCamInteractive, m.ssaoSettleAt = false, false, time.Time{}
 	m.hasSentOverlay = false
 	m.zoneCache = map3dZoneCache{}
 	m.drag = map3dDragNone
@@ -222,7 +224,11 @@ func (a *app) handleMap3DPointer(ev ui.PointerEvent, scale float32) {
 	case ui.PointerMove:
 		a.moveMap3DDrag(ev.X, ev.Y, scale)
 	case ui.PointerRelease, ui.PointerCancel:
+		wasDragging := m.drag != map3dDragNone
 		m.drag = map3dDragNone
+		if wasDragging && m.camera.ssao {
+			a.notifyMap3DFrame()
+		}
 	}
 }
 
@@ -262,7 +268,9 @@ func (a *app) handleMap3DScroll(ev ui.ScrollEvent) bool {
 	if ev.DY == 0 {
 		return true
 	}
-	a.review.map3d.camera.zoomScroll(ev.DY)
+	m := &a.review.map3d
+	m.camera.zoomScroll(ev.DY)
+	m.markScrollInteractive(time.Now())
 	a.notifyMap3DFrame()
 	return true
 }

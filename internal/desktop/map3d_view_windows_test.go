@@ -96,22 +96,22 @@ func TestMap3DSignalIsolation(t *testing.T) {
 	a.handleMap3DPointer(ui.PointerEvent{Kind: ui.PointerPress, Button: 0, X: 0, Y: 0}, 1)
 	a.handleMap3DPointer(ui.PointerEvent{Kind: ui.PointerMove, Button: 0, X: 10, Y: 5}, 1)
 	a.handleMap3DPointer(ui.PointerEvent{Kind: ui.PointerRelease, Button: 0, X: 10, Y: 5}, 1)
-	if a.sig.map3d.Peek() != mapRev0 || a.sig.map3dFrame.Peek() != frameRev0+1 {
+	if a.sig.map3d.Peek() != mapRev0 || a.sig.map3dFrame.Peek() != frameRev0+2 {
 		t.Fatalf("orbit drag: map3d=%d frame=%d", a.sig.map3d.Peek()-mapRev0, a.sig.map3dFrame.Peek()-frameRev0)
 	}
 
 	a.handleMap3DScroll(ui.ScrollEvent{DY: -map3dScrollNotchDIP})
-	if a.sig.map3d.Peek() != mapRev0 || a.sig.map3dFrame.Peek() != frameRev0+2 {
+	if a.sig.map3d.Peek() != mapRev0 || a.sig.map3dFrame.Peek() != frameRev0+3 {
 		t.Fatalf("scroll: map3d=%d frame=%d", a.sig.map3d.Peek()-mapRev0, a.sig.map3dFrame.Peek()-frameRev0)
 	}
 
 	a.handleMap3DPointer(ui.PointerEvent{Kind: ui.PointerPress, Button: 2, X: 0, Y: 0}, 1)
 	a.handleMap3DPointer(ui.PointerEvent{Kind: ui.PointerMove, Button: 2, X: 10, Y: 0}, 1)
-	if a.sig.map3d.Peek() != mapRev0+1 || a.sig.map3dFrame.Peek() != frameRev0+2 {
+	if a.sig.map3d.Peek() != mapRev0+1 || a.sig.map3dFrame.Peek() != frameRev0+3 {
 		t.Fatalf("first pan disabling follow: map3d=%d frame=%d", a.sig.map3d.Peek()-mapRev0, a.sig.map3dFrame.Peek()-frameRev0)
 	}
 	a.handleMap3DPointer(ui.PointerEvent{Kind: ui.PointerMove, Button: 2, X: 20, Y: 0}, 1)
-	if a.sig.map3d.Peek() != mapRev0+1 || a.sig.map3dFrame.Peek() != frameRev0+3 {
+	if a.sig.map3d.Peek() != mapRev0+1 || a.sig.map3dFrame.Peek() != frameRev0+4 {
 		t.Fatalf("subsequent pan: map3d=%d frame=%d", a.sig.map3d.Peek()-mapRev0, a.sig.map3dFrame.Peek()-frameRev0)
 	}
 }
@@ -149,5 +149,81 @@ func TestMap3DSharedPoolAndResizeDebounce(t *testing.T) {
 	}
 	if w, h, doResize, wait := m.pendingResizeTarget(900, 700, t0.Add(map3dResizeDebounce)); !doResize || wait || w != 900 || h != 700 {
 		t.Fatalf("expected resize at debounce elapsed: %d %d %v %v", w, h, doResize, wait)
+	}
+}
+
+func TestMap3DAdaptiveSSAODrag(t *testing.T) {
+	a := &app{review: reviewState{map3d: newMap3DState()}}
+	a.ensureSignals()
+	m := &a.review.map3d
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	if m.camera.buildCamera(800, 600).Effects&map3d.EffectSSAO == 0 {
+		t.Fatal("default camera must include EffectSSAO")
+	}
+
+	frameRev := a.sig.map3dFrame.Peek()
+	a.handleMap3DPointer(ui.PointerEvent{Kind: ui.PointerPress, Button: 0, X: 0, Y: 0}, 1)
+	if !m.isInteractiveSSAO(t0) || m.needsSSAOSettleTick(t0) {
+		t.Fatalf("during drag: interactive=%v tick=%v", m.isInteractiveSSAO(t0), m.needsSSAOSettleTick(t0))
+	}
+	dragCam := m.camera.buildCameraInteractive(800, 600, m.isInteractiveSSAO(t0))
+	if dragCam.Effects&map3d.EffectSSAO != 0 || !m.camera.ssao {
+		t.Fatalf("drag must suppress EffectSSAO without clearing toggle: effects=0x%x ssao=%v", dragCam.Effects, m.camera.ssao)
+	}
+	if dragCam.Effects&map3d.EffectCrease == 0 || dragCam.Effects&map3d.EffectBasemap == 0 {
+		t.Fatalf("drag must preserve non-SSAO effects: effects=0x%x", dragCam.Effects)
+	}
+
+	a.handleMap3DPointer(ui.PointerEvent{Kind: ui.PointerRelease, Button: 0, X: 0, Y: 0}, 1)
+	if m.isInteractiveSSAO(t0) || a.sig.map3dFrame.Peek() != frameRev+1 {
+		t.Fatalf("after drag release: interactive=%v frame=%d", m.isInteractiveSSAO(t0), a.sig.map3dFrame.Peek()-frameRev)
+	}
+	restCam := m.camera.buildCameraInteractive(800, 600, m.isInteractiveSSAO(t0))
+	if restCam.Effects&map3d.EffectSSAO == 0 {
+		t.Fatalf("after drag release camera must restore EffectSSAO: effects=0x%x", restCam.Effects)
+	}
+
+	m.camera.ssao = false
+	frameRev = a.sig.map3dFrame.Peek()
+	a.handleMap3DPointer(ui.PointerEvent{Kind: ui.PointerPress, Button: 0, X: 0, Y: 0}, 1)
+	a.handleMap3DPointer(ui.PointerEvent{Kind: ui.PointerCancel}, 1)
+	if a.sig.map3dFrame.Peek() != frameRev {
+		t.Fatalf("drag release with SSAO disabled must not wake frame loop: delta=%d", a.sig.map3dFrame.Peek()-frameRev)
+	}
+}
+
+func TestMap3DAdaptiveSSAOScrollGrace(t *testing.T) {
+	a := &app{review: reviewState{map3d: newMap3DState()}}
+	a.ensureSignals()
+	m := &a.review.map3d
+	t0 := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	m.markScrollInteractive(t0)
+	beforeGrace := t0.Add(map3dInteractiveSSAOGrace - time.Millisecond)
+	if !m.isInteractiveSSAO(beforeGrace) || !m.needsSSAOSettleTick(beforeGrace) {
+		t.Fatalf("before grace expires: interactive=%v tick=%v", m.isInteractiveSSAO(beforeGrace), m.needsSSAOSettleTick(beforeGrace))
+	}
+	if cam := m.camera.buildCameraInteractive(800, 600, m.isInteractiveSSAO(beforeGrace)); cam.Effects&map3d.EffectSSAO != 0 {
+		t.Fatalf("during scroll grace EffectSSAO must be suppressed: effects=0x%x", cam.Effects)
+	}
+
+	atGrace := t0.Add(map3dInteractiveSSAOGrace)
+	if m.isInteractiveSSAO(atGrace) || m.needsSSAOSettleTick(atGrace) {
+		t.Fatalf("at grace boundary: interactive=%v tick=%v", m.isInteractiveSSAO(atGrace), m.needsSSAOSettleTick(atGrace))
+	}
+	if cam := m.camera.buildCameraInteractive(800, 600, m.isInteractiveSSAO(atGrace)); cam.Effects&map3d.EffectSSAO == 0 {
+		t.Fatalf("after scroll grace EffectSSAO must be restored: effects=0x%x", cam.Effects)
+	}
+
+	m.camera.ssao = false
+	if m.needsSSAOSettleTick(beforeGrace) {
+		t.Fatal("needsSSAOSettleTick must be false when SSAO toggle is off")
+	}
+
+	beforeScroll := time.Now()
+	a.handleMap3DScroll(ui.ScrollEvent{DY: -map3dScrollNotchDIP})
+	if m.ssaoSettleAt.Before(beforeScroll.Add(map3dInteractiveSSAOGrace)) {
+		t.Fatalf("handleMap3DScroll must schedule settle grace: settleAt=%v before=%v", m.ssaoSettleAt, beforeScroll)
 	}
 }

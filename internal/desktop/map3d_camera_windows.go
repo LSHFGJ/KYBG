@@ -139,6 +139,10 @@ func (c *map3dCameraState) bump() {
 }
 
 func (c *map3dCameraState) buildCamera(widthPx, heightPx uint32) map3d.Camera {
+	return c.buildCameraInteractive(widthPx, heightPx, false)
+}
+
+func (c *map3dCameraState) buildCameraInteractive(widthPx, heightPx uint32, suppressSSAO bool) map3d.Camera {
 	eye := c.eyePosition()
 	target := vec3{c.target[0], c.target[1], c.target[2]}
 	forward := normalize3(sub3(target, eye))
@@ -149,6 +153,10 @@ func (c *map3dCameraState) buildCamera(widthPx, heightPx uint32) map3d.Camera {
 	up := cross3(right, forward)
 	back := vec3{-forward.x, -forward.y, -forward.z}
 
+	effects := c.effectsMask()
+	if suppressSSAO {
+		effects &^= map3d.EffectSSAO
+	}
 	return map3d.Camera{
 		Generation: c.generation,
 		EyeWorld:   [3]float64{eye.x, eye.y, eye.z},
@@ -160,7 +168,7 @@ func (c *map3dCameraState) buildCamera(widthPx, heightPx uint32) map3d.Camera {
 		Projection:   map3dProjectionMatrix(widthPx, heightPx, c.distance),
 		VisibleRoles: map3dVisibleRoles(c.hideRoofs),
 		VisibleFloor: c.visibleFloor(),
-		Effects:      c.effectsMask(),
+		Effects:      effects,
 	}
 }
 

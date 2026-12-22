@@ -75,7 +75,9 @@ impl Device {
         };
         let uniform = D3D11_BUFFER_DESC {
             ByteWidth: size_of::<Uniform>() as u32,
+            Usage: D3D11_USAGE_DYNAMIC,
             BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
+            CPUAccessFlags: D3D11_CPU_ACCESS_WRITE.0 as u32,
             ..Default::default()
         };
         unsafe {
@@ -115,11 +117,28 @@ impl Device {
     }
 
     pub fn uniform(&self, data: &Uniform) {
-        // SAFETY: the constant buffer and data are the same size, with no padding.
+        let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+        // SAFETY: constants is D3D11_USAGE_DYNAMIC | D3D11_CPU_ACCESS_WRITE with size_of::<Uniform>().
         unsafe {
-            self.ctx
-                .UpdateSubresource(&self.constants, 0, None, data.as_ptr().cast(), 0, 0)
-        };
+            if self
+                .ctx
+                .Map(
+                    &self.constants,
+                    0,
+                    D3D11_MAP_WRITE_DISCARD,
+                    0,
+                    Some(&mut mapped),
+                )
+                .is_ok()
+            {
+                std::ptr::copy_nonoverlapping(
+                    data.as_ptr(),
+                    mapped.pData.cast::<f32>(),
+                    data.len(),
+                );
+                self.ctx.Unmap(&self.constants, 0);
+            }
+        }
     }
 
     pub fn vertex_pixel(&self, vertex: &ID3D11VertexShader, pixel: &ID3D11PixelShader) {

@@ -61,8 +61,10 @@ float occlusion(int2 p) {
         float angle = 2.39996323 * i + 6.2831853 * seed;
         float stepPx = max(1.0, pixels * (i + 0.5) / taps);
         int2 q = p + int2(round(stepPx * float2(cos(angle), sin(angle))));
-        if (!inside(q) || depthTex[q] >= 1) continue;
-        float3 delta = reconstruct(q) - v;
+        if (!inside(q)) continue;
+        float d = depthTex[q];
+        if (d >= 1.0) continue;
+        float3 delta = reconstructAt(q, d) - v;
         float dist = max(length(delta), 1e-4);
         float horizon = max(0.0, (dot(n, delta) - bias) / dist);
         sum += horizon * (1.0 - smoothstep(0, radius, dist));
@@ -119,8 +121,9 @@ float crease(int2 p, Guide g) {
     [unroll] for (int i = 0; i < 4; i++) {
         int2 q = p + offsets[i];
         if (!inside(q)) continue;
-        if (depthTex[q] >= 1.0) return 1.0;
-        float3 delta = reconstruct(q) - g.position;
+        float d = depthTex[q];
+        if (d >= 1.0) return 1.0;
+        float3 delta = reconstructAt(q, d) - g.position;
         float height = abs(dot(delta, g.normal)) / max(0.02, g.pixel);
         float bend = 1.0 - dot(g.normal, normalAt(q));
         edge = max(edge, max(smoothstep(0.08, 0.32, bend), smoothstep(0.3, 1.2, height)));
@@ -164,7 +167,8 @@ float4 shadePS(float4 pos : SV_Position) : SV_Target {
     float upLen = length(seaView.xyz);
     bool seaActive = skyTop.w > 0.5 && skyHorizon.w > 0.05 && upLen > 0.5 && abs(projection[3][3] - 1.0) > 1e-4;
     float3 viewUp = upLen > 0.5 ? (seaView.xyz / upLen) : float3(0, 1, 0);
-    if (depthTex[p] >= 1.0) {
+    float centerDepth = depthTex[p];
+    if (centerDepth >= 1.0) {
         if (seaActive) {
             float3 rayDir = normalize(reconstructAt(p, 0.5));
             float down = -dot(rayDir, viewUp);
@@ -177,7 +181,7 @@ float4 shadePS(float4 pos : SV_Position) : SV_Target {
         return float4(toSrgb(sky), 1);
     }
     Guide g;
-    g.position = reconstruct(p);
+    g.position = reconstructAt(p, centerDepth);
     float relY = skyHorizon.w + dot(g.position, viewUp);
     if (seaActive && relY < 0.0) {
         float dist = length(g.position);

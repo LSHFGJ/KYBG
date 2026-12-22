@@ -208,12 +208,13 @@ func (a *app) presentMap3DFrame(w, h uint32, now time.Time) bool {
 	a.maybeUpdateMap3DNeighborhood()
 	a.maybeUpdateMap3DLOS(step.gameTime)
 	a.maybeUpdateMap3DAutoFloor(step.gameTime)
-	m.syncOverlayAndCamera(w, h, step.gameTime)
+	m.syncOverlay(step.gameTime)
+	m.syncCamera(w, h, now)
 	frameStatus, status, err := m.view.PresentIfDirty()
 	if err == nil && status == map3d.OK {
 		a.presentSharedMap3DFrame(m)
 	}
-	return needsMap3DFrameTick(step.playing, status, frameStatus.Flags)
+	return needsMap3DFrameTick(step.playing, status, frameStatus.Flags) || m.needsSSAOSettleTick(now)
 }
 
 func (a *app) presentSharedMap3DFrame(m *map3dState) {

@@ -1,53 +1,17 @@
+pub(super) use super::mesh_common::{DrawEnv, draw_constants, draw_indexed, set_material};
 use super::{mesh_overview::OverviewMesh, *};
-use crate::state::{batch_visible, theme_id};
-use map3d_core::{Basemap, Cell, Point, Tile, WorldSnapshot};
+use crate::{
+    frustum::{Frustum, center_dist_sq, relative_bounds},
+    state::batch_visible,
+};
+use map3d_core::{Basemap, Cell, Tile, WorldSnapshot};
 use std::{
     collections::BTreeMap,
-    ops::Range,
     time::{Duration, Instant},
 };
 
 const MAX_UPLOADS_PER_FRAME: usize = 4;
 const UPLOAD_BUDGET: Duration = Duration::from_millis(5);
-
-#[derive(Clone, Copy, Default)]
-pub struct DrawEnv {
-    pub sea: Option<f32>,
-    pub basemap: Option<[f32; 4]>,
-}
-
-pub fn draw_constants(camera: &KybgCamera, origin: Point, env: DrawEnv) -> Uniform {
-    let mut data = [0.; 52];
-    data[..16].copy_from_slice(&camera.projection);
-    data[16..28].copy_from_slice(&camera.rotation);
-    for i in 0..3 {
-        data[28 + i] = (f64::from(origin[i]) - camera.eye_world[i]) as f32;
-    }
-    data[31] = origin[1];
-    let theme = theme_id(camera.effects);
-    let biome = palette::biome(theme);
-    let sea_on = biome.has_sea > 0.5 && env.sea.is_some() && camera.visible_floor >= 0;
-    let basemap_on = camera.effects & KYBG_EFFECT_BASEMAP != 0 && env.basemap.is_some();
-    data[36..39].copy_from_slice(&biome.low);
-    data[39] = if sea_on { 1.0 } else { 0.0 };
-    data[40..43].copy_from_slice(&biome.high);
-    data[43] = theme as f32;
-    data[44] = env.sea.unwrap_or(0.0);
-    data[45] = origin[0];
-    data[46] = origin[2];
-    data[47] = if basemap_on { 1.0 } else { 0.0 };
-    if basemap_on && let Some([west, north, east, south]) = env.basemap {
-        let w = f64::from(east) - f64::from(west);
-        let h = f64::from(south) - f64::from(north);
-        if w > 0.0 && h > 0.0 {
-            data[48] = ((f64::from(origin[0]) - f64::from(west)) / w) as f32;
-            data[49] = ((f64::from(origin[2]) - f64::from(north)) / h) as f32;
-            data[50] = (1.0 / w) as f32;
-            data[51] = (1.0 / h) as f32;
-        }
-    }
-    data
-}
 
 pub fn view(
     device: &Device,
@@ -100,26 +64,6 @@ fn stream<T>(
     view(gpu, &buffer, (format, data.len() as u32)).map(Some)
 }
 
-pub(super) fn set_material(data: &mut Uniform, biome: &palette::Biome, role: u16) {
-    let rgb = if role == 0 {
-        biome.slope
-    } else {
-        biome.roles[role as usize]
-    };
-    data[32..35].copy_from_slice(&rgb);
-    data[35] = f32::from(role);
-}
-
-pub(super) fn draw_indexed(gpu: &Device, range: &Range<usize>) {
-    if range.is_empty() {
-        return;
-    }
-    unsafe {
-        gpu.ctx
-            .DrawIndexed(range.len() as u32 * 3, range.start as u32 * 3, 0);
-    }
-}
-
 fn tile_bytes(tile: &Tile) -> u64 {
     (size_of_val(tile.pages())
         + size_of_val(tile.packed())
@@ -156,13 +100,17 @@ impl Mesh {
         let (tile, camera, env) = scene;
         let mut data = draw_constants(camera, tile.origin(), env);
         let biome = palette::biome_for_effects(camera.effects);
+        let mut last_role = None;
         self.bind(gpu);
         for batch in tile.batches() {
-            if !batch_visible(camera, batch.role, batch.floor) {
+            if batch.triangles.is_empty() || !batch_visible(camera, batch.role, batch.floor) {
                 continue;
             }
-            set_material(&mut data, biome, batch.role);
-            gpu.uniform(&data);
+            if last_role != Some(batch.role) {
+                set_material(&mut data, biome, batch.role);
+                gpu.uniform(&data);
+                last_role = Some(batch.role);
+            }
             draw_indexed(gpu, &batch.triangles);
         }
     }
@@ -171,6 +119,13 @@ impl Mesh {
 struct UploadBudget {
     count: usize,
     start: Instant,
+}
+
+struct TileDraw<'a> {
+    world: &'a WorldSnapshot,
+    camera: &'a KybgCamera,
+    env: DrawEnv,
+    frustum: &'a Frustum,
 }
 
 #[derive(Default)]
@@ -226,13 +181,33 @@ impl Meshes {
         Ok(Some(self.tiles.entry(key).or_insert(Mesh::new(gpu, tile)?)))
     }
 
-    fn draw_tiles(
-        &mut self,
-        gpu: &Device,
-        scene: (&WorldSnapshot, &KybgCamera, DrawEnv),
-    ) -> Win<BTreeMap<Cell, u64>> {
-        let (world, camera, env) = scene;
-        let active: BTreeMap<_, _> = world.revisions().collect();
+    fn draw_visible(&self, gpu: &Device, pass: (&TileDraw<'_>, &BTreeMap<Cell, u64>)) {
+        let (draw, uploaded) = pass;
+        let mut order: Vec<(f32, Cell, u64)> = uploaded
+            .iter()
+            .filter_map(|(&cell, &rev)| {
+                let dist = match draw.world.bounds(cell) {
+                    Some(bounds) => {
+                        let (lo, hi) = relative_bounds(bounds, draw.camera.eye_world);
+                        if !draw.frustum.intersects_aabb(lo, hi) {
+                            return None;
+                        }
+                        center_dist_sq(lo, hi)
+                    }
+                    None => 0.0,
+                };
+                Some((dist, cell, rev))
+            })
+            .collect();
+        order.sort_unstable_by(|a, b| a.0.total_cmp(&b.0).then(a.1.cmp(&b.1)));
+        for (_, cell, rev) in order {
+            let tile = draw.world.mesh(cell).unwrap();
+            self.tiles[&(cell, rev)].draw(gpu, (tile, draw.camera, draw.env));
+        }
+    }
+
+    fn upload_and_draw(&mut self, gpu: &Device, draw: &TileDraw<'_>) -> Win<BTreeMap<Cell, u64>> {
+        let active: BTreeMap<_, _> = draw.world.revisions().collect();
         self.tiles
             .retain(|(cell, rev), _| active.get(cell) == Some(rev));
         let mut uploaded = BTreeMap::new();
@@ -242,16 +217,18 @@ impl Meshes {
         };
         let mut remaining = 0usize;
         for (&cell, &rev) in &active {
-            let tile = world.mesh(cell).unwrap();
-            match self.prepare_mesh(gpu, (tile, (cell, rev), &mut budget))? {
-                Some(mesh) => {
-                    uploaded.insert(cell, rev);
-                    mesh.draw(gpu, (tile, camera, env));
-                }
-                None => remaining += 1,
+            let tile = draw.world.mesh(cell).unwrap();
+            if self
+                .prepare_mesh(gpu, (tile, (cell, rev), &mut budget))?
+                .is_some()
+            {
+                uploaded.insert(cell, rev);
+            } else {
+                remaining += 1;
             }
         }
         self.pending_uploads = remaining > 0;
+        self.draw_visible(gpu, (draw, &uploaded));
         Ok(uploaded)
     }
 
@@ -285,7 +262,14 @@ impl Meshes {
             sea: world.sea_level(),
             basemap: world.basemap().map(Basemap::bounds),
         };
-        let uploaded = self.draw_tiles(gpu, (world, camera, env))?;
+        let frustum = Frustum::from_camera(camera);
+        let draw = TileDraw {
+            world,
+            camera,
+            env,
+            frustum: &frustum,
+        };
+        let uploaded = self.upload_and_draw(gpu, &draw)?;
         if let (Some(tile), Some(mesh)) = (world.overview(), &self.overview) {
             mesh.draw(gpu, (tile, camera, env, &uploaded));
         }

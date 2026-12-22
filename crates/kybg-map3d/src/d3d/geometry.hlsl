@@ -48,9 +48,10 @@ float vnoise(float2 p) {
 }
 
 float detailGrain(float2 worldXZ, float pixM, float scaleM) {
+    float fade = saturate(1.0 - pixM * scaleM * 1.4);
+    if (fade <= 0.001) return 0.0;
     float n0 = vnoise(worldXZ * scaleM) - 0.5;
     float n1 = vnoise(worldXZ * (scaleM * 3.1) + 17.3) - 0.5;
-    float fade = saturate(1.0 - pixM * scaleM * 1.4);
     return (n0 * 0.65 + n1 * 0.35) * fade;
 }
 
@@ -123,12 +124,14 @@ float3 terrainColor(float4 worldPos, float2 uv, float fw, float pixM) {
 }
 
 Surface meshPS(Vertex v) {
-    float3 face = cross(ddx(v.view), ddy(v.view));
     float fw = max(fwidth(v.worldPos.y), 1e-4);
     float pixM = max(length(fwidth(v.worldPos.xz)), 1e-4);
     uint role = (uint)(material.w + 0.5);
     bool materialFlat = (role != 0 && role != 7 && role != 9);
-    float3 n = materialFlat ? face : v.normal;
+    float3 n = v.normal;
+    if (materialFlat) {
+        n = cross(ddx(v.view), ddy(v.view));
+    }
     n *= rsqrt(max(1e-20, dot(n, n)));
     float3 eye = projection[3][3] == 1.0 ? float3(0, 0, 1) : -v.view;
     if (dot(n, eye) < 0.0) n = -n;

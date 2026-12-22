@@ -11,8 +11,9 @@ import (
 )
 
 const (
-	map3dResizeDebounce = 48 * time.Millisecond
-	map3dSharedPoolMax  = 4
+	map3dResizeDebounce       = 48 * time.Millisecond
+	map3dInteractiveSSAOGrace = 120 * time.Millisecond
+	map3dSharedPoolMax        = 4
 )
 
 type map3dZoneCache struct {
@@ -115,7 +116,26 @@ func (m *map3dState) cachedZones(at time.Duration) (*pubgtelemetry.Circle, *pubg
 	return blue, safe
 }
 
-func (m *map3dState) syncOverlayAndCamera(w, h uint32, gameTime time.Duration) {
+func (m *map3dState) markScrollInteractive(now time.Time) {
+	m.ssaoSettleAt = now.Add(map3dInteractiveSSAOGrace)
+}
+
+func (m *map3dState) isInteractiveSSAO(now time.Time) bool {
+	return m.drag != map3dDragNone || (!m.ssaoSettleAt.IsZero() && now.Before(m.ssaoSettleAt))
+}
+
+func (m *map3dState) needsSSAOSettleTick(now time.Time) bool {
+	return m.camera.ssao && m.drag == map3dDragNone && !m.ssaoSettleAt.IsZero() && now.Before(m.ssaoSettleAt)
+}
+
+func (m *map3dState) cameraUnchanged(w, h uint32, suppressSSAO bool) bool {
+	if !m.hasSentCam || m.lastCamInteractive != suppressSSAO {
+		return false
+	}
+	return m.lastCamGen == m.camera.generation && m.lastCamW == w && m.lastCamH == h
+}
+
+func (m *map3dState) syncOverlay(gameTime time.Duration) {
 	overlay := buildMap3DOverlay(m, gameTime)
 	if !m.hasSentOverlay || overlay != m.lastSentOverlay {
 		if m.view.SetOverlay(overlay) == nil {
@@ -128,11 +148,20 @@ func (m *map3dState) syncOverlayAndCamera(w, h uint32, gameTime time.Duration) {
 			m.hasSeek, m.lastSeekUs = true, us
 		}
 	}
-	if !m.hasSentCam || m.lastCamGen != m.camera.generation || m.lastCamW != w || m.lastCamH != h {
-		if m.view.SetCamera(m.camera.buildCamera(w, h)) == nil {
-			m.hasSentCam = true
-			m.lastCamGen = m.camera.generation
-			m.lastCamW, m.lastCamH = w, h
-		}
+}
+
+func (m *map3dState) syncCamera(w, h uint32, now time.Time) {
+	suppressSSAO := m.camera.ssao && m.isInteractiveSSAO(now)
+	if m.cameraUnchanged(w, h, suppressSSAO) {
+		return
+	}
+	if m.hasSentCam && m.lastCamInteractive != suppressSSAO {
+		m.camera.bump()
+	}
+	if m.view.SetCamera(m.camera.buildCameraInteractive(w, h, suppressSSAO)) == nil {
+		m.hasSentCam = true
+		m.lastCamGen = m.camera.generation
+		m.lastCamW, m.lastCamH = w, h
+		m.lastCamInteractive = suppressSSAO
 	}
 }
