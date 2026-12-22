@@ -137,7 +137,7 @@ func collectZonePhaseSpans(zones []pubgtelemetry.ZoneSnapshot, matchStart time.T
 		if matchStart.IsZero() || z.At.IsZero() {
 			at = time.Duration(z.ElapsedTime * float64(time.Second))
 		}
-		raw = append(raw, timelineSpan{Start: max(time.Duration(0), min(at, duration)), Label: fmt.Sprintf("P%d", *z.Phase), Index: *z.Phase})
+		raw = append(raw, timelineSpan{Start: max(time.Duration(0), min(at, duration)), Label: fmt.Sprintf("ZONE %d", *z.Phase), Index: *z.Phase})
 	}
 	slices.SortStableFunc(raw, func(a, b timelineSpan) int { return cmp.Compare(a.Start, b.Start) })
 	return raw

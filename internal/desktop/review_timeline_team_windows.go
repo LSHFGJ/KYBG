@@ -146,3 +146,29 @@ func reviewTimelineClock(value time.Duration) string {
 	}
 	return fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
 }
+
+func activeTimelinePhase(phases []timelineSpan, pos time.Duration) (timelineSpan, bool) {
+	for i, span := range phases {
+		if pos >= span.Start && (pos < span.End || (i == len(phases)-1 && pos <= span.End)) {
+			return span, true
+		}
+	}
+	return timelineSpan{}, false
+}
+
+func reviewTimelineZoneBadge(c *ui.Context, span timelineSpan) {
+	p := sunbeam.Colors(c)
+	tint := p.Info
+	text := p.Info
+	if p.Background.R < 128 {
+		tint = p.Info.Mix(p.Foreground, 0.22)
+		text = p.Info.Mix(p.Foreground, 0.58)
+	}
+	ui.Row(c).Height(5*sunbeam.SpaceUnit).PaddingX(2*sunbeam.SpaceUnit).
+		Radius(2.5*sunbeam.SpaceUnit).Center().Shrink(0).MarginLeft(sunbeam.SpaceUnit).
+		Background(tint.Alpha(0.24)).Border(sunbeam.SpaceHairline, tint.Alpha(0.55)).Children(func() {
+		ui.Text(c, span.Label).SingleLine().FontFeatures("tnum").
+			FontSize(sunbeam.TypeCaption.Size - 2).FontWeight(sunbeam.TypeLabelMD.Weight).
+			TextColor(text)
+	})
+}

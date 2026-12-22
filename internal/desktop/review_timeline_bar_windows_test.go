@@ -49,17 +49,32 @@ func TestComputeTimelineLayoutSoloAndTeam(t *testing.T) {
 
 func TestTimelinePhaseBlueProgression(t *testing.T) {
 	for _, palette := range []*sunbeam.Palette{sunbeam.Light(), sunbeam.Dark()} {
-		var prevWashA, prevTopA uint8
-		for i := range 8 {
-			wash, topBar, _ := timelinePhaseColors(palette, i, 8)
-			if wash == palette.Primary || topBar == palette.Primary {
-				t.Fatalf("phase %d must not use Primary yellow", i)
+		var prevZoneA, prevTopA uint8
+		for i := range 9 {
+			zoneFill, _, topBar, _ := timelinePhaseColors(palette, i, 9)
+			if zoneFill == palette.Primary || topBar == palette.Primary {
+				t.Fatalf("zone %d must not use Primary yellow", i+1)
 			}
-			if i > 0 && (wash.A <= prevWashA || topBar.A <= prevTopA) {
-				t.Fatalf("phase %d blue alpha did not deepen: wash %d<=%d top %d<=%d", i, wash.A, prevWashA, topBar.A, prevTopA)
+			if i > 0 && (zoneFill.A <= prevZoneA || topBar.A <= prevTopA) {
+				t.Fatalf("zone %d blue alpha did not deepen: zone %d<=%d top %d<=%d", i+1, zoneFill.A, prevZoneA, topBar.A, prevTopA)
 			}
-			prevWashA, prevTopA = wash.A, topBar.A
+			prevZoneA, prevTopA = zoneFill.A, topBar.A
 		}
+	}
+}
+
+func TestFormatZoneBandLabel(t *testing.T) {
+	if got := formatZoneBandLabel(1, 60); got != "ZONE 1" {
+		t.Fatalf("got %q, want ZONE 1", got)
+	}
+	if got := formatZoneBandLabel(9, 28); got != "Z9" {
+		t.Fatalf("got %q, want Z9", got)
+	}
+	if got := formatZoneBandLabel(9, 14); got != "9" {
+		t.Fatalf("got %q, want 9", got)
+	}
+	if got := formatZoneBandLabel(9, 8); got != "" {
+		t.Fatalf("got %q, want empty", got)
 	}
 }
 

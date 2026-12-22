@@ -98,8 +98,8 @@ func TestExtractZonePhaseSpans(t *testing.T) {
 	}
 	spans := extractZonePhaseSpans(zones, start, 10*time.Minute)
 	assertEq(t, len(spans), 2)
-	assertEq(t, spans[0], timelineSpan{Start: time.Minute, End: 4 * time.Minute, Label: "P1", Index: 1})
-	assertEq(t, spans[1], timelineSpan{Start: 4 * time.Minute, End: 10 * time.Minute, Label: "P2", Index: 2})
+	assertEq(t, spans[0], timelineSpan{Start: time.Minute, End: 4 * time.Minute, Label: "ZONE 1", Index: 1})
+	assertEq(t, spans[1], timelineSpan{Start: 4 * time.Minute, End: 10 * time.Minute, Label: "ZONE 2", Index: 2})
 	fallback := extractZonePhaseSpans([]pubgtelemetry.ZoneSnapshot{
 		{ElapsedTime: 30, Phase: intPtr(1)},
 		{ElapsedTime: 120, Phase: intPtr(2)},

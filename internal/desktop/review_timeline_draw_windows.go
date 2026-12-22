@@ -32,6 +32,7 @@ type timelineClusterDraw struct {
 func drawTimelineCanvas(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
 	pt.Clip(r, sunbeam.RadiusLG, func() {
 		drawTimelineRuler(pt, r, d)
+		drawTimelinePhaseGuides(pt, r, d)
 		pt.Line(r.X, r.Y+d.layout.rulerH, r.X+r.W, r.Y+d.layout.rulerH, sunbeam.SpaceHairline, d.palette.Border)
 		drawTimelineLanes(pt, r, d)
 		drawTimelinePlayhead(pt, r, d)
@@ -42,13 +43,14 @@ func drawTimelineRuler(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
 	p, l := d.palette, d.layout
 	band := ui.Rect{X: r.X + l.trackLeft, Y: r.Y, W: l.trackWidth, H: l.rulerH}
 	drawPhaseBands(pt, band, d)
+	tickLabelY := r.Y + timelineZoneBandHeight + 2
 	for _, tick := range computeTimelineTicks(d.props.Duration, l.trackWidth) {
 		tx := r.X + l.trackLeft + timelineXForTime(tick.Time, d.props.Duration, l.trackWidth)
-		tickH := float32(4)
+		tickH := float32(3.5)
 		if tick.Major {
-			tickH = 6
+			tickH = 5.5
 			if tx+34 < r.X+r.W {
-				pt.Text(tx+3, r.Y+4, tick.Label, 10.5, p.MutedForeground)
+				pt.Text(tx+3, tickLabelY, tick.Label, 10, p.MutedForeground)
 			}
 		}
 		pt.Line(tx, r.Y+l.rulerH-tickH, tx, r.Y+l.rulerH, sunbeam.SpaceHairline, p.Faint)
@@ -58,28 +60,76 @@ func drawTimelineRuler(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
 func drawPhaseBands(pt *ui.Painter, band ui.Rect, d timelineDrawArgs) {
 	p := d.palette
 	total := len(d.props.Phases)
-	for _, span := range d.props.Phases {
+	activeZone, hasActive := activeTimelinePhase(d.props.Phases, d.position)
+	for i, span := range d.props.Phases {
 		sx := band.X + timelineXForTime(span.Start, d.props.Duration, band.W)
 		ex := band.X + timelineXForTime(span.End, d.props.Duration, band.W)
 		w := ex - sx - 1
 		if w < 2 {
 			continue
 		}
-		wash, topBar, _ := timelinePhaseColors(p, span.Index, total)
-		pt.Fill(ui.Rect{X: sx, Y: band.Y, W: w, H: band.H}, wash, 0)
-		pt.Fill(ui.Rect{X: sx, Y: band.Y, W: w, H: 2.5}, topBar, 0)
+		zoneFill, timeWash, topBar, labelInk := timelinePhaseColors(p, i, total)
+		active := hasActive && span.Index == activeZone.Index
+		if active {
+			topBar = p.Info.Mix(p.Foreground, 0.55)
+			labelInk = p.Foreground
+		}
+		pt.Fill(ui.Rect{X: sx, Y: band.Y, W: w, H: timelineZoneBandHeight}, zoneFill, 0)
+		pt.Fill(ui.Rect{X: sx, Y: band.Y + timelineZoneBandHeight, W: w, H: band.H - timelineZoneBandHeight}, timeWash, 0)
+		pt.Fill(ui.Rect{X: sx, Y: band.Y, W: w, H: 2}, topBar, 0)
+		if tag := formatZoneBandLabel(span.Index, w); tag != "" {
+			pt.Text(sx+4, band.Y+2.5, tag, 9.5, labelInk)
+		}
 	}
 }
 
-func timelinePhaseColors(p *sunbeam.Palette, index, total int) (wash, topBar, label ui.Color) {
+func drawTimelinePhaseGuides(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
+	p, l := d.palette, d.layout
+	rulerSep := p.Info.Alpha(0.32)
+	laneGuide := p.Info.Alpha(0.16)
+	if p.Background.R < 128 {
+		base := p.Info.Mix(p.Foreground, 0.30)
+		rulerSep = base.Alpha(0.38)
+		laneGuide = base.Alpha(0.18)
+	}
+	for _, span := range d.props.Phases {
+		sx := r.X + l.trackLeft + timelineXForTime(span.Start, d.props.Duration, l.trackWidth)
+		pt.Line(sx, r.Y, sx, r.Y+l.rulerH, sunbeam.SpaceHairline, rulerSep)
+		pt.Line(sx, r.Y+l.rulerH, sx, r.Y+r.H, sunbeam.SpaceHairline, laneGuide)
+	}
+}
+
+func formatZoneBandLabel(phase int, widthPx float32) string {
+	switch {
+	case widthPx >= 46:
+		return fmt.Sprintf("ZONE %d", phase)
+	case widthPx >= 20:
+		return fmt.Sprintf("Z%d", phase)
+	case widthPx >= 11:
+		return fmt.Sprintf("%d", phase)
+	default:
+		return ""
+	}
+}
+
+func timelinePhaseColors(p *sunbeam.Palette, index, total int) (zoneFill, timeWash, topBar, label ui.Color) {
 	t := float32(0.35)
 	if total > 1 {
 		t = float32(min(max(index, 0), total-1)) / float32(total-1)
 	}
-	wash = p.Info.Alpha(0.12 + 0.44*t)
-	topBar = p.Info.Alpha(0.42 + 0.54*t)
-	label = p.Info.Mix(p.Foreground, 0.58)
-	return wash, topBar, label
+	if p.Background.R < 128 {
+		base := p.Info.Mix(p.Foreground, 0.36-0.24*t)
+		zoneFill = base.Alpha(0.24 + 0.44*t)
+		timeWash = base.Alpha(0.06 + 0.18*t)
+		topBar = base.Alpha(0.58 + 0.40*t)
+		label = p.Info.Mix(p.Foreground, 0.72)
+		return zoneFill, timeWash, topBar, label
+	}
+	zoneFill = p.Info.Alpha(0.14 + 0.36*t)
+	timeWash = p.Info.Alpha(0.04 + 0.12*t)
+	topBar = p.Info.Alpha(0.45 + 0.50*t)
+	label = p.Info.Mix(p.Foreground, 0.48)
+	return zoneFill, timeWash, topBar, label
 }
 
 type timelineLaneDraw struct {

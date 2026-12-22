@@ -12,13 +12,14 @@ import (
 )
 
 const (
-	timelineControlButtonSize float32 = 7 * sunbeam.SpaceUnit   // 28 DIP compact round control
-	timelineControlIconSize   float32 = 3.5 * sunbeam.SpaceUnit // 14 DIP
-	timelineRulerHeight       float32 = 5.5 * sunbeam.SpaceUnit // 22 DIP unified zone+time ruler
-	timelineSoloLaneHeight    float32 = 7 * sunbeam.SpaceUnit   // 28 DIP
-	timelineTeamLaneHeight    float32 = 6.5 * sunbeam.SpaceUnit // 26 DIP per squadmate
-	timelineTrackPadX         float32 = 2.5 * sunbeam.SpaceUnit // 10 DIP
-	timelineClusterHitRadius  float32 = 3.5 * sunbeam.SpaceUnit // 14 DIP
+	timelineControlButtonSize float32 = 7 * sunbeam.SpaceUnit    // 28 DIP compact round control
+	timelineControlIconSize   float32 = 3.5 * sunbeam.SpaceUnit  // 14 DIP
+	timelineZoneBandHeight    float32 = 3.25 * sunbeam.SpaceUnit // 13 DIP top ZONE 1..9 strip
+	timelineRulerHeight       float32 = 7 * sunbeam.SpaceUnit    // 28 DIP fused zone + time ruler
+	timelineSoloLaneHeight    float32 = 7 * sunbeam.SpaceUnit    // 28 DIP
+	timelineTeamLaneHeight    float32 = 6.5 * sunbeam.SpaceUnit  // 26 DIP per squadmate
+	timelineTrackPadX         float32 = 2.5 * sunbeam.SpaceUnit  // 10 DIP
+	timelineClusterHitRadius  float32 = 3.5 * sunbeam.SpaceUnit  // 14 DIP
 )
 
 // Lucide Play, Pause, Skip Back, Skip Forward icons for the timeline dock.
@@ -41,7 +42,6 @@ type reviewTimelineProps struct {
 	Playing    bool
 	Ready      bool
 	Busy       bool
-	ClockBadge string
 }
 
 type timelineLayout struct {
@@ -108,6 +108,9 @@ func reviewTimelineTransport(c *ui.Context, state *reviewTimelineState, props re
 			jumpToTimelineMarker(props, nextMarker)
 		}
 		reviewTimelineReadout(c, pos, props.Duration)
+		if activeZone, ok := activeTimelinePhase(props.Phases, pos); ok {
+			reviewTimelineZoneBadge(c, activeZone)
+		}
 		ui.Spacer(c).Grow(1)
 		reviewTimelineTransportRight(c, state, props)
 	})
@@ -125,9 +128,7 @@ func reviewTimelinePlayButton(c *ui.Context, props reviewTimelineProps, canEdit 
 }
 
 func reviewTimelineTransportRight(c *ui.Context, state *reviewTimelineState, props reviewTimelineProps) {
-	if props.ClockBadge != "" {
-		sunbeam.Badge(c, props.ClockBadge)
-	} else if count := len(activeTimelineMarkers(state.teamMode, props)); count > 0 {
+	if count := len(activeTimelineMarkers(state.teamMode, props)); count > 0 {
 		sunbeam.Badge(c, fmt.Sprintf("%d events", count))
 	}
 	reviewTimelineScopeToggle(c, state, len(props.TeamLanes) > 1)
