@@ -89,3 +89,55 @@ fn double_buffered_in_flight_pipeline_and_clear_tracks() {
     assert_eq!((KYBG_OK, 3), (code4, st4.completed_submission));
     assert_eq!([SCENE | TRACK, TRACK, TRACK, TRACK], gpu.calls.as_slice());
 }
+
+struct StreamingMock {
+    calls: Vec<u32>,
+    remaining: usize,
+    completed: usize,
+}
+
+impl Renderer for StreamingMock {
+    fn ready(&self) -> Api<bool> {
+        Ok(self.completed > 0)
+    }
+
+    fn poll_completed(&mut self) -> Api<usize> {
+        Ok(std::mem::take(&mut self.completed))
+    }
+
+    fn has_pending_work(&self) -> bool {
+        self.remaining > 0
+    }
+
+    fn draw(&mut self, frame: &Frame<'_>) -> Api<u64> {
+        self.calls.push(frame.flags);
+        self.remaining = self.remaining.saturating_sub(1);
+        Ok(128)
+    }
+}
+
+#[test]
+fn streaming_keeps_scene_dirty_until_pending_uploads_finish() {
+    let mut gpu = StreamingMock {
+        calls: Vec::new(),
+        remaining: 2,
+        completed: 0,
+    };
+    let mut state = State::new([257, 193]);
+    state.set_camera(camera()).unwrap();
+
+    let (code1, st1) = state.present(None, &mut gpu).unwrap();
+    assert_eq!(
+        (KYBG_OK, SCENE | TRACK | IN_FLIGHT | STREAMING),
+        (code1, st1.flags)
+    );
+
+    gpu.completed = 1;
+    let (code2, st2) = state.present(None, &mut gpu).unwrap();
+    assert_eq!((KYBG_OK, SCENE | TRACK | IN_FLIGHT), (code2, st2.flags));
+
+    gpu.completed = 1;
+    let (code3, st3) = state.present(None, &mut gpu).unwrap();
+    assert_eq!((KYBG_IDLE, 0), (code3, st3.flags));
+    assert_eq!([SCENE | TRACK, SCENE | TRACK], gpu.calls.as_slice());
+}

@@ -166,9 +166,11 @@ impl Builder {
 }
 
 pub(super) fn tree(tile: &Tile, ids: &mut [u32]) -> Vec<Node> {
+    let mut nodes = Vec::with_capacity(ids.len() / LEAF * 2 + 2);
+    nodes.push(Node::default());
     let mut builder = Builder {
         primitives: ids.iter().map(|&id| Primitive::new(tile, id)).collect(),
-        nodes: vec![Node::default()],
+        nodes,
         offset: 0,
         depth: 0,
     };

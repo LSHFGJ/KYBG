@@ -1,6 +1,7 @@
 mod build;
 
 use crate::{Hit, Point, Query, Segment, Tile, bytes};
+use std::sync::Arc;
 
 const DEPTH: usize = 40;
 const LEAF: usize = 6;
@@ -24,13 +25,17 @@ struct Node {
 const _: () = assert!(size_of::<Node>() == 32);
 
 pub struct Bvh {
-    tile: Tile,
+    tile: Arc<Tile>,
     nodes: Vec<Node>,
     order: Vec<u32>,
 }
 
 impl Bvh {
     pub fn new(tile: Tile) -> Self {
+        Self::from_arc(Arc::new(tile))
+    }
+
+    pub fn from_arc(tile: Arc<Tile>) -> Self {
         let mut order: Vec<_> = (0..tile.indices().len() as u32).collect();
         let nodes = build::tree(&tile, &mut order);
         Self { tile, nodes, order }
@@ -40,8 +45,12 @@ impl Bvh {
         &self.tile
     }
 
+    pub fn tree_bytes(&self) -> usize {
+        bytes(&self.nodes) + bytes(&self.order)
+    }
+
     pub fn resident_bytes(&self) -> usize {
-        size_of::<Self>() + self.tile.heap_bytes() + bytes(&self.nodes) + bytes(&self.order)
+        size_of::<Self>() + self.tile.heap_bytes() + self.tree_bytes()
     }
 
     pub fn cast(&self, ray: &Segment, query: Query) -> Option<Hit> {

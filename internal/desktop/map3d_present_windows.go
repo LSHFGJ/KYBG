@@ -25,6 +25,29 @@ type map3dZoneCache struct {
 	safe        *pubgtelemetry.Circle
 }
 
+func (m *map3dState) shouldPrewarmView(selectedID string, canShow bool) bool {
+	if m.mode == map3dModeVideo || selectedID == "" {
+		return false
+	}
+	return m.replayLoading || m.worldLoading || canShow
+}
+
+func (m *map3dState) applyPendingResize(w, h uint32, now time.Time) (renderW, renderH uint32, waitResize bool) {
+	var doResize bool
+	renderW, renderH, doResize, waitResize = m.pendingResizeTarget(w, h, now)
+	if !doResize {
+		return renderW, renderH, waitResize
+	}
+	if m.view.Resize(renderW, renderH) == nil {
+		m.pixelW, m.pixelH, m.hasSentCam = renderW, renderH, false
+		return renderW, renderH, waitResize
+	}
+	if m.pixelW > 0 && m.pixelH > 0 {
+		return m.pixelW, m.pixelH, waitResize
+	}
+	return renderW, renderH, waitResize
+}
+
 func (m *map3dState) clearSharedPool() {
 	clear(m.sharedPool)
 	m.sharedPool = nil

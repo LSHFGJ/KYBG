@@ -77,6 +77,8 @@ type map3dState struct {
 	atlas        *map3d.Atlas
 	world        *map3d.World
 	packProbe    map3dPackProbe
+	packProbeKey string
+	hasPackProbe bool
 
 	nbInFlight  bool
 	nbHasCell   bool
@@ -107,6 +109,19 @@ func (m *map3dState) cancelReplay() {
 		m.replayCancel()
 		m.replayCancel = nil
 	}
+}
+
+func (m *map3dState) cachedPackProbe(packDir string) map3dPackProbe {
+	if m.hasPackProbe && m.packProbeKey == packDir {
+		return m.packProbe
+	}
+	probe := probeMap3DPack(packDir)
+	m.packProbe, m.packProbeKey, m.hasPackProbe = probe, packDir, true
+	return probe
+}
+
+func (m *map3dState) invalidatePackProbe() {
+	m.hasPackProbe, m.packProbeKey = false, ""
 }
 
 func (m *map3dState) closeWorld() {

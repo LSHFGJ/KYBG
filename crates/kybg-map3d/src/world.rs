@@ -1,7 +1,7 @@
 use crate::{abi::*, boundary::*};
-use map3d_core::{Bvh, Cell, Source, World, WorldResult};
+use map3d_core::{Cell, Source, World, WorldResult, load_tiles};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     ffi::{CStr, c_char},
     path::Path,
     sync::{Arc, Mutex},
@@ -61,9 +61,9 @@ pub unsafe extern "C" fn kybg_map3d_v1_load_tile(world: *mut KybgWorld, x: i32, 
                 None => return Ok(KYBG_OK),
             }
         };
-        let mesh = Arc::new(Bvh::new(atlas.load(key).map_err(status)?));
+        let tile = Arc::new(atlas.load(key).map_err(status)?);
         let mut lock = w.0.lock().map_err(|_| KYBG_PANIC)?;
-        lock.admit_loaded((key, mesh), &BTreeSet::new())
+        lock.admit_loaded((key, tile), &BTreeSet::new())
             .map_err(status)?;
         Ok(KYBG_OK)
     })
@@ -97,11 +97,7 @@ pub unsafe extern "C" fn kybg_map3d_v1_neighborhood(
             lock.plan_neighborhood([f.east, f.south], f.width)
                 .map_err(status)?
         };
-        let mut loaded = BTreeMap::new();
-        for cell in missing {
-            let tile = atlas.load(cell).map_err(status)?;
-            loaded.insert(cell, Arc::new(Bvh::new(tile)));
-        }
+        let loaded = load_tiles(&atlas, &missing).map_err(status)?;
         let window = {
             let mut lock = w.0.lock().map_err(|_| KYBG_PANIC)?;
             lock.admit_neighborhood(&cells, loaded).map_err(status)?

@@ -1,6 +1,7 @@
 mod basemap;
 mod device;
 mod mesh;
+mod mesh_overview;
 mod output;
 mod overlay;
 mod palette;
@@ -147,6 +148,10 @@ impl Renderer for Native {
             return Ok(0);
         };
         output.poll_completed(&self.gpu)
+    }
+
+    fn has_pending_work(&self) -> bool {
+        self.meshes.has_pending_uploads()
     }
 
     fn draw(&mut self, frame: &Frame) -> Api<u64> {

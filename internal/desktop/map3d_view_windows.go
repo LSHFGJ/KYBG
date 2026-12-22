@@ -140,6 +140,7 @@ func (a *app) retryMap3DLoad() {
 	if m.worldErr != "" {
 		m.worldErr, m.worldSlug, m.worldDir = "", "", ""
 	}
+	m.invalidatePackProbe()
 	a.ensureMap3DReplay()
 	a.ensureMap3DWorld()
 	a.notifyMap3D()
@@ -148,26 +149,27 @@ func (a *app) retryMap3DLoad() {
 func (a *app) syncMap3DViewport(bounds ui.Rect, scale float32, now time.Time) bool {
 	m := &a.review.map3d
 	w, h := map3dPixelSize(bounds, scale)
-	if !a.canShowMap3DViewport() || w == 0 || h == 0 {
-		keep := false
-		if !m.boundsPrimed && a.canShowMap3DViewport() {
-			m.boundsPrimed, keep = true, true
-		}
-		return a.tickUnalignedMap3DClock(now) || keep
+	canShow := a.canShowMap3DViewport()
+	if w > 0 && h > 0 && m.shouldPrewarmView(a.review.selected.ID, canShow) {
+		_ = a.ensureMap3DView(w, h)
 	}
-	if !a.ensureMap3DView(w, h) {
+	if !canShow || w == 0 || h == 0 {
+		return a.tickHiddenMap3DViewport(canShow, now)
+	}
+	if m.view == nil {
 		return false
 	}
-	renderW, renderH, doResize, waitResize := m.pendingResizeTarget(w, h, now)
-	if doResize {
-		if m.view.Resize(renderW, renderH) == nil {
-			m.pixelW, m.pixelH = renderW, renderH
-			m.hasSentCam = false
-		} else if m.pixelW > 0 && m.pixelH > 0 {
-			renderW, renderH = m.pixelW, m.pixelH
-		}
-	}
+	renderW, renderH, waitResize := m.applyPendingResize(w, h, now)
 	return a.presentMap3DFrame(renderW, renderH, now) || waitResize
+}
+
+func (a *app) tickHiddenMap3DViewport(canShow bool, now time.Time) bool {
+	m := &a.review.map3d
+	keep := false
+	if !m.boundsPrimed && canShow {
+		m.boundsPrimed, keep = true, true
+	}
+	return a.tickUnalignedMap3DClock(now) || keep
 }
 
 func (a *app) canShowMap3DViewport() bool {
@@ -207,11 +209,11 @@ func (a *app) presentMap3DFrame(w, h uint32, now time.Time) bool {
 	a.maybeUpdateMap3DLOS(step.gameTime)
 	a.maybeUpdateMap3DAutoFloor(step.gameTime)
 	m.syncOverlayAndCamera(w, h, step.gameTime)
-	_, status, err := m.view.PresentIfDirty()
+	frameStatus, status, err := m.view.PresentIfDirty()
 	if err == nil && status == map3d.OK {
 		a.presentSharedMap3DFrame(m)
 	}
-	return needsMap3DFrameTick(step.playing, status)
+	return needsMap3DFrameTick(step.playing, status, frameStatus.Flags)
 }
 
 func (a *app) presentSharedMap3DFrame(m *map3dState) {

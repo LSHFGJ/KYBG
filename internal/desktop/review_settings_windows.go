@@ -166,6 +166,7 @@ func (a *app) saveMap3DPackDir() {
 		a.notifyReview()
 		return
 	}
+	a.review.map3d.invalidatePackProbe()
 	probe := probeMap3DPack(a.map3dCfg.PackDir)
 	a.map3dPackStatus = formatMap3DPackStatus(probe, map3dPackSavedPrefix)
 	a.review.map3d.closeWorld()

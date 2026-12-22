@@ -3,8 +3,11 @@ package pubgtelemetry
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"time"
 )
@@ -19,8 +22,62 @@ const (
 	eventPlayerKillV2     = "LogPlayerKillV2"
 )
 
-type rawEnvelope struct {
-	Type string `json:"_T"`
+func isMatchEvent(kind string) bool {
+	switch kind {
+	case eventMatchDefinition, eventMatchStart, eventMatchEnd, eventParachuteLanding, eventMakeGroggy, eventPlayerKill, eventPlayerKillV2:
+		return true
+	default:
+		return false
+	}
+}
+
+func isTypeKey(key string) bool {
+	return len(key) == 2 && key[0] == '_' && (key[1] == 'T' || key[1] == 't')
+}
+
+func extractEventType(raw []byte) (string, error) {
+	dec := jsontext.NewDecoder(bytes.NewReader(raw))
+	if tok, err := dec.ReadToken(); err != nil || tok.Kind() != '{' {
+		return "", errors.New("telemetry element must be a JSON object")
+	}
+	var eventType string
+	for dec.PeekKind() != '}' {
+		key, err := dec.ReadToken()
+		if err != nil {
+			return "", fmt.Errorf("decode telemetry envelope: %w", err)
+		}
+		if err := readEnvelopeValue(dec, key.String(), &eventType); err != nil {
+			return "", err
+		}
+	}
+	if _, err := dec.ReadToken(); err != nil {
+		return "", fmt.Errorf("decode telemetry envelope: %w", err)
+	}
+	if _, err := dec.ReadToken(); err != io.EOF {
+		return "", errors.New("unexpected trailing data in telemetry event")
+	}
+	if strings.TrimSpace(eventType) == "" {
+		return "", errors.New("telemetry event missing _T type")
+	}
+	return eventType, nil
+}
+
+func readEnvelopeValue(dec *jsontext.Decoder, key string, eventType *string) error {
+	if !isTypeKey(key) {
+		if err := dec.SkipValue(); err != nil {
+			return fmt.Errorf("decode telemetry envelope: %w", err)
+		}
+		return nil
+	}
+	if dec.PeekKind() == 'n' {
+		return dec.SkipValue()
+	}
+	val, err := dec.ReadToken()
+	if err != nil || val.Kind() != '"' {
+		return errors.New("decode telemetry envelope: _T must be a string")
+	}
+	*eventType = val.String()
+	return nil
 }
 
 type rawCharacter struct {
@@ -124,7 +181,7 @@ func extractCharacterEntry(entry rawCharacterEntry) (Player, error) {
 
 func decodeEvent[T any](raw []byte) (T, error) {
 	var event T
-	if err := json.Unmarshal(raw, &event); err != nil {
+	if err := jsonv2.Unmarshal(raw, &event, jsonv2.MatchCaseInsensitiveNames(true)); err != nil {
 		return event, err
 	}
 	return event, nil

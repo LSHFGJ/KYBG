@@ -72,7 +72,10 @@ impl Source {
             return Err(Error::Invalid);
         }
         let file = File::open(canonical).map_err(|_| Error::Io)?;
-        let mut data = Vec::new();
+        let cap = file
+            .metadata()
+            .map_or(0, |m| m.len().min(MAX_FILE as u64) as usize);
+        let mut data = Vec::with_capacity(cap);
         file.take((MAX_FILE + 1) as u64)
             .read_to_end(&mut data)
             .map_err(|_| Error::Io)?;

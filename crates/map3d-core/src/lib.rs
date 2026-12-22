@@ -17,7 +17,7 @@ pub use exact::LineList;
 pub use ray::{Hit, Query, Segment};
 pub use replay::{Edge, Marker, SceneCacheKey, TrackBuffer, TrackPoint};
 pub use tile::{Batch, Span, Tile};
-pub use world::{Stats, Window, World, WorldRay, WorldResult, WorldSnapshot};
+pub use world::{Stats, Window, World, WorldRay, WorldResult, WorldSnapshot, load_tiles};
 
 pub type Point = [f32; 3];
 pub const SOLIDS: u16 = 0x01ff;

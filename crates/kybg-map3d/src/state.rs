@@ -21,6 +21,9 @@ use validate::{normalize_overlay, valid_effects};
 pub const SCENE: u32 = 1;
 pub const TRACK: u32 = 2;
 const IN_FLIGHT: u32 = 4;
+pub const STREAMING: u32 = 8;
+
+const _: () = assert!(STREAMING == KYBG_FRAME_STREAMING);
 
 pub struct Frame<'a> {
     pub state: &'a State,
@@ -35,6 +38,9 @@ pub trait Renderer {
     }
     fn poll_completed(&mut self) -> Api<usize> {
         Ok(usize::from(self.ready()?))
+    }
+    fn has_pending_work(&self) -> bool {
+        false
     }
     fn draw(&mut self, frame: &Frame<'_>) -> Api<u64>;
     fn shared(&self) -> KybgShared {
@@ -202,14 +208,16 @@ impl State {
             }
         };
         let flags = frame.flags;
+        let streaming = gpu.has_pending_work();
         if flags & SCENE != 0 {
-            self.cached = Some(key(&camera, frame.state.size, frame.world));
+            self.cached = (!streaming).then(|| key(&camera, frame.state.size, frame.world));
         }
         self.bytes = bytes;
         self.track_dirty = false;
         self.overlay_dirty = false;
         self.in_flight += 1;
-        Ok((KYBG_OK, flags | IN_FLIGHT))
+        let extra = if streaming { STREAMING } else { 0 };
+        Ok((KYBG_OK, flags | IN_FLIGHT | extra))
     }
 
     pub fn present(

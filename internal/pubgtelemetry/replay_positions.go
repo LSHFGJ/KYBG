@@ -56,6 +56,14 @@ var observationKinds = map[string]Kind{
 	eventPlayerKillV2:      Kill,
 }
 
+func isReplayEvent(name string) bool {
+	if isRosterEvent(name) || name == "LogGameStatePeriodic" || name == "LogPhaseChange" {
+		return true
+	}
+	_, ok := observationKinds[name]
+	return ok
+}
+
 func (b *replayBuilder) collect(p *parser, name string, raw []byte) error {
 	if isRosterEvent(name) {
 		return b.collectRosterTeams(raw)

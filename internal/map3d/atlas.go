@@ -2,7 +2,6 @@ package map3d
 
 import (
 	"encoding/json/jsontext"
-	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -51,13 +50,21 @@ func validRoot(root string) bool {
 	return true
 }
 
+func validateDiscoverArgs(root, mapName, variant string) (Map, error) {
+	m, ok := LookupMap(mapName)
+	if !ok || !validRoot(root) || (variant != "" && !slices.Contains(variants, variant)) {
+		return Map{}, errors.New("invalid atlas root, map or variant")
+	}
+	return m, nil
+}
+
 // DiscoverAtlas checks the local packing.json and every indexed file of the
 // selected map. Empty variant prefers exact_zstd, exact, zstd, then packed.
 // Native decoding checks the tile payload and its origin when loaded.
 func DiscoverAtlas(root, mapName, variant string) (*Atlas, error) {
-	m, ok := LookupMap(mapName)
-	if !ok || !validRoot(root) || (variant != "" && !slices.Contains(variants, variant)) {
-		return nil, errors.New("invalid atlas root, map or variant")
+	m, err := validateDiscoverArgs(root, mapName, variant)
+	if err != nil {
+		return nil, err
 	}
 	path, err := filepath.Abs(root)
 	if err != nil {
@@ -68,11 +75,22 @@ func DiscoverAtlas(root, mapName, variant string) (*Atlas, error) {
 		return nil, err
 	}
 	defer func() { _ = dir.Close() }()
+	cacheKey := atlasCacheKey{root: path, slug: m.Slug, variant: variant}
+	size, modTime, statOK := manifestStat(dir)
+	if statOK {
+		if cached := lookupAtlasCache(cacheKey, size, modTime); cached != nil {
+			return cached, nil
+		}
+	}
 	a := &Atlas{Root: path, Map: m, Tiles: make(map[Cell]TileInfo)}
 	if err := a.readManifest(dir); err != nil {
 		return nil, fmt.Errorf("read atlas index: %w", err)
 	}
-	return a.selectVariant(dir, variant)
+	found, err := a.selectVariant(dir, variant)
+	if err == nil && statOK {
+		storeAtlasCache(cacheKey, size, modTime, found)
+	}
+	return found, err
 }
 
 func (a *Atlas) selectVariant(dir *os.Root, variant string) (*Atlas, error) {
@@ -102,7 +120,8 @@ func checkFile(dir *os.Root, name string, limit int64) error {
 }
 
 func (a *Atlas) validateFiles(dir *os.Root, variant string) error {
-	for _, path := range []string{variant, filepath.Join(variant, a.Map.Slug)} {
+	subdir := filepath.Join(variant, a.Map.Slug)
+	for _, path := range []string{variant, subdir} {
 		info, err := dir.Lstat(path)
 		if err != nil {
 			return err
@@ -111,9 +130,43 @@ func (a *Atlas) validateFiles(dir *os.Root, variant string) error {
 			return fmt.Errorf("invalid atlas directory %s", path)
 		}
 	}
+	entries, err := readRegularDirEntries(dir, subdir)
+	if err != nil {
+		return err
+	}
+	return a.verifyTileEntries(subdir, entries)
+}
+
+func readRegularDirEntries(dir *os.Root, subdir string) (map[string]os.DirEntry, error) {
+	f, err := dir.Open(subdir)
+	if err != nil {
+		return nil, err
+	}
+	defer func() { _ = f.Close() }()
+	dirEntries, err := f.ReadDir(-1)
+	if err != nil {
+		return nil, err
+	}
+	entries := make(map[string]os.DirEntry, len(dirEntries))
+	for _, entry := range dirEntries {
+		if entry.Type().IsRegular() {
+			entries[entry.Name()] = entry
+		}
+	}
+	return entries, nil
+}
+
+func (a *Atlas) verifyTileEntries(subdir string, entries map[string]os.DirEntry) error {
+	prefix := a.Map.Slug + "/"
 	for _, tile := range a.Tiles {
-		if err := checkFile(dir, filepath.Join(variant, tile.Name), maxTileBytes); err != nil {
-			return err
+		base := strings.TrimPrefix(tile.Name, prefix)
+		entry, ok := entries[base]
+		if !ok {
+			return fmt.Errorf("missing or non-regular atlas file %s", filepath.Join(subdir, base))
+		}
+		info, err := entry.Info()
+		if err != nil || !info.Mode().IsRegular() || info.Size() <= 0 || info.Size() > maxTileBytes {
+			return fmt.Errorf("invalid atlas file %s", filepath.Join(subdir, base))
 		}
 	}
 	return nil
@@ -164,13 +217,6 @@ func (a *Atlas) readIndex(dec *jsontext.Decoder) error {
 	return err
 }
 
-type packingRow struct {
-	Slug   string      `json:"slug"`
-	Name   string      `json:"name"`
-	Origin [3]*float32 `json:"origin"`
-	Bounds [6]*float32 `json:"bounds"`
-}
-
 func (a *Atlas) readTiles(dec *jsontext.Decoder) error {
 	if token, err := dec.ReadToken(); err != nil || token.Kind() != '[' {
 		return errors.New("expected tile array")
@@ -179,8 +225,8 @@ func (a *Atlas) readTiles(dec *jsontext.Decoder) error {
 		if n >= maxTileRows {
 			return errors.New("too many tile rows")
 		}
-		var row packingRow
-		if err := json.UnmarshalDecode(dec, &row); err != nil {
+		row, err := readPackingRow(dec)
+		if err != nil {
 			return err
 		}
 		if err := a.indexTile(row); err != nil {
@@ -203,11 +249,11 @@ func parseCell(file string) (Cell, bool) {
 }
 
 func (a *Atlas) indexTile(row packingRow) error {
-	slug, file, _ := strings.Cut(row.Name, "/")
-	if row.Slug != "" && row.Slug != slug {
+	slug, file, _ := strings.Cut(row.name, "/")
+	if row.slug != "" && row.slug != slug {
 		return errors.New("mismatched tile slug")
 	}
-	if row.Name == "m3-fixed/scene.ktile" {
+	if row.name == "m3-fixed/scene.ktile" {
 		return nil
 	}
 	m, ok := LookupMap(slug)
@@ -238,21 +284,6 @@ func (a *Atlas) addTile(row packingRow, cell Cell) error {
 	a.include(tile.Bounds)
 	a.Tiles[cell] = tile
 	return nil
-}
-
-func (r packingRow) metadata() (TileInfo, error) {
-	tile := TileInfo{Name: r.Name}
-	for i := range tile.Origin {
-		if r.Origin[i] == nil || r.Bounds[i] == nil || r.Bounds[i+3] == nil {
-			return TileInfo{}, errors.New("missing tile coordinates")
-		}
-		tile.Origin[i] = *r.Origin[i]
-		tile.Bounds[i], tile.Bounds[i+3] = *r.Bounds[i], *r.Bounds[i+3]
-		if tile.Bounds[i] > tile.Bounds[i+3] {
-			return TileInfo{}, errors.New("inverted tile bounds")
-		}
-	}
-	return tile, nil
 }
 
 func (a *Atlas) include(b [6]float32) {

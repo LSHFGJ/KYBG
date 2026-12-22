@@ -45,8 +45,7 @@ func (a *app) ensureMap3DWorld() {
 		m.camera.theme = mInfo.Theme
 		m.camera.bump()
 	}
-	probe := probeMap3DPack(a.map3dCfg.PackDir)
-	m.packProbe = probe
+	probe := m.cachedPackProbe(a.map3dCfg.PackDir)
 	if !probe.Valid {
 		m.closeWorld()
 		m.worldErr = map3dAtlasMissingText
@@ -55,7 +54,7 @@ func (a *app) ensureMap3DWorld() {
 	if m.worldMatches(mInfo.Slug, probe.Dir) {
 		return
 	}
-	a.startMap3DWorldWorker(probe.Dir, mInfo.Slug, m.camera.target)
+	a.startMap3DWorldWorker(probe.Dir, mInfo.Slug)
 }
 
 func (m *map3dState) worldMatches(slug, dir string) bool {
@@ -77,7 +76,7 @@ func (a *app) activeMap3DName() string {
 	return a.review.selected.Map
 }
 
-func (a *app) startMap3DWorldWorker(packDir, slug string, focusTarget [3]float64) {
+func (a *app) startMap3DWorldWorker(packDir, slug string) {
 	m := &a.review.map3d
 	m.closeWorld()
 	ctx, cancel := context.WithCancel(a.review.ctx)
@@ -100,8 +99,6 @@ func (a *app) startMap3DWorldWorker(packDir, slug string, focusTarget [3]float64
 			a.finishMap3DWorldError(ctx, gen, err)
 			return
 		}
-		focus := map3d.Focus{East: float32(focusTarget[0]), South: float32(focusTarget[2]), Width: 5}
-		_, _ = world.Neighborhood(&focus)
 		a.finishMap3DWorldSuccess(ctx, gen, atlas, world)
 	}()
 }
@@ -158,9 +155,16 @@ type map3dNeighborhoodResult struct {
 	err   error
 }
 
+func (m *map3dState) canRequestNeighborhood() bool {
+	if m.world == nil || m.atlas == nil || m.nbInFlight {
+		return false
+	}
+	return m.loaded != nil || !m.replayLoading
+}
+
 func (a *app) maybeUpdateMap3DNeighborhood() {
 	m := &a.review.map3d
-	if m.world == nil || m.atlas == nil || m.nbInFlight {
+	if !m.canRequestNeighborhood() {
 		return
 	}
 	east, south := m.camera.target[0], m.camera.target[2]

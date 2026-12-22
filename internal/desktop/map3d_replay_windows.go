@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -56,19 +55,24 @@ func (m *map3dState) needsReplayLoad(id string) bool {
 }
 
 func (a *app) startMap3DReplayFile(id, path string) {
-	a.startMap3DReplayWorker(id, func(context.Context) (pubgtelemetry.Replay, error) {
-		f, err := os.Open(path)
-		if err != nil {
-			return pubgtelemetry.Replay{}, err
-		}
-		defer func() { _ = f.Close() }()
-		return pubgtelemetry.ParseReplay(f)
+	meta, hasMeta := localReplayMeta(path)
+	lruKey := replayLRUKeyFor(meta, a.preferredMap3DPlayer())
+	if hasMeta && a.tryApplyCachedReplay(id, lruKey) {
+		return
+	}
+	a.startMap3DReplayWorker(id, lruKey, func(context.Context) (pubgtelemetry.Replay, error) {
+		return loadOrParseReplayFile(path, meta, hasMeta)
 	})
 }
 
 func (a *app) startMap3DReplayFetch(id, matchID string) {
-	a.startMap3DReplayWorker(id, func(ctx context.Context) (pubgtelemetry.Replay, error) {
-		return fetchAndParseReplay(ctx, matchID)
+	meta := matchReplayMeta(matchID)
+	lruKey := replayLRUKeyFor(meta, a.preferredMap3DPlayer())
+	if a.tryApplyCachedReplay(id, lruKey) {
+		return
+	}
+	a.startMap3DReplayWorker(id, lruKey, func(ctx context.Context) (pubgtelemetry.Replay, error) {
+		return loadOrFetchReplay(ctx, matchID, meta)
 	})
 }
 
@@ -94,7 +98,7 @@ func fetchAndParseReplay(ctx context.Context, matchID string) (pubgtelemetry.Rep
 	return replay, nil
 }
 
-func (a *app) startMap3DReplayWorker(id string, loader func(context.Context) (pubgtelemetry.Replay, error)) {
+func (a *app) startMap3DReplayWorker(id string, lruKey replayLRUKey, loader func(context.Context) (pubgtelemetry.Replay, error)) {
 	m := &a.review.map3d
 	m.cancelReplay()
 	ctx, cancel := context.WithCancel(a.review.ctx)
@@ -104,7 +108,7 @@ func (a *app) startMap3DReplayWorker(id string, loader func(context.Context) (pu
 	m.replayLoading = true
 	m.replayLoadID = id
 	m.replayErr = ""
-	preferredPlayer := a.preferredMap3DPlayer()
+	preferredPlayer := lruKey.preferredPlayer
 
 	go func() {
 		replay, err := loader(ctx)
@@ -113,6 +117,9 @@ func (a *app) startMap3DReplayWorker(id string, loader func(context.Context) (pu
 			return
 		}
 		loaded := buildMap3DLoadedReplay(id, replay, preferredPlayer)
+		if ctx.Err() == nil {
+			globalReplayLRU.put(lruKey, loaded)
+		}
 		a.finishMap3DReplaySuccess(ctx, gen, loaded)
 	}()
 }

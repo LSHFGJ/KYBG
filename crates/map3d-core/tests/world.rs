@@ -211,3 +211,27 @@ fn optional_basemap_loads_without_touching_budget() {
     world.clear();
     assert!(world.basemap().is_some());
 }
+
+#[test]
+fn lazy_bvh_charges_only_traversed_cells_and_evicts_cleanly() {
+    let fixture = Fixture::new();
+    let mut world = fixture.open(1 << 20);
+    assert_eq!(3, world.neighborhood([128., 1.], 3).unwrap().resident);
+    let before = world.stats().bytes;
+    let snap = world.snapshot();
+    assert!(world.tile(Cell(0, 0)).is_some());
+    assert!(snap.mesh(Cell(0, 0)).is_some());
+    assert_eq!(before, world.stats().bytes);
+
+    let WorldResult::Blocked(cell, _) = world.query_ray_world(ray()) else {
+        panic!("expected hit on Cell(0, 0)");
+    };
+    assert_eq!(Cell(0, 0), cell);
+    let after = world.stats().bytes;
+    let tree = world.mesh(Cell(0, 0)).unwrap().tree_bytes();
+    assert!(tree > 0);
+    assert_eq!(before + tree, after);
+    assert!(world.evict(Cell(0, 0)));
+    world.clear();
+    assert_eq!(0, world.stats().bytes);
+}
