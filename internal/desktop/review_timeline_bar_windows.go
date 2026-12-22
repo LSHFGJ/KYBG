@@ -235,6 +235,16 @@ func reviewTimelineCanvas(tl *timelineController) {
 		_, _, _ = tl.hoverHitSig.Get(), tl.popoverOpen.Get(), tl.activeKey.Get()
 		canvas.Repaint()
 	})
+	var anchor ui.Element
+	canvas.Children(func() {
+		anchor = ui.Box().Style(
+			s.Position(s.Absolute),
+			s.Left(func() s.Length { return s.Px(max(0, tl.anchorX.Get()-timelineClusterHitRadius)) }),
+			s.Top(0),
+			s.Width(2*timelineClusterHitRadius),
+			s.Height(s.Fill),
+		).PassThrough(true).AccessHidden(true)
+	})
 	canvas.OnHover(func(in bool) {
 		tl.canvasHover = in
 		if in {
@@ -243,8 +253,8 @@ func reviewTimelineCanvas(tl *timelineController) {
 			tl.setHoverHit(timelineHoverHit{-1, -1})
 			tl.scheduleHoverClose()
 		}
-	}).OnPointer(tl.handlePointer).Draw(func(pt *ui.Painter, r ui.Rect) {
+	}).OnPointerMove(tl.handleHoverMove).OnPointer(tl.handlePointer).Draw(func(pt *ui.Painter, r ui.Rect) {
 		drawTimelineCanvas(pt, r, timelineDrawArgs{tl.curPalette, tl.curLayout, tl.curProps, tl.curLanes, tl.curClusters, tl.curPos, tl.curHit, tl.state})
 	})
-	renderTimelinePopover(canvas, tl)
+	renderTimelinePopover(anchor, tl)
 }

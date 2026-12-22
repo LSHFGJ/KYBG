@@ -161,14 +161,21 @@ func exerciseTimelineAndVideo(t *testing.T, tt *ui.Tester) {
 	tt.Key(0, ui.KeyEscape)
 	tt.Frame()
 
-	// Hover and click across timeline marker cluster to open and dismiss popover.
+	// Hover timeline marker cluster (3m / 20m = 15%) and verify popover opens & closes.
 	if r, ok := tt.Find(locales.GameTimeline()); ok {
 		y := r.Y + r.H - 14
-		for frac := float32(0.1); frac <= 0.5; frac += 0.05 {
-			tt.MoveTo(ui.Point{X: r.X + r.W*frac, Y: y})
-			tt.Frame()
+		markerX := r.X + timelineTrackPadX + (r.W-2*timelineTrackPadX)*0.15
+		tt.MoveTo(ui.Point{X: markerX, Y: y})
+		tt.Frame()
+		if _, opened := tt.Find("Eliminated Enemy"); !opened {
+			t.Fatalf("expected timeline marker popover to open on hover")
 		}
-		tt.ClickAt(ui.Point{X: r.X + r.W*0.16, Y: y})
+		tt.ClickAt(ui.Point{X: markerX, Y: y})
+		tt.Frame()
+		if _, pinned := tt.Find("Knocked Enemy2"); !pinned {
+			t.Fatalf("expected timeline marker popover to stay pinned after clicking cluster")
+		}
+		tt.Key(0, ui.KeyEscape)
 		tt.Frame()
 		tt.MoveTo(ui.Point{X: 0, Y: 0})
 		tt.Advance(300 * time.Millisecond)

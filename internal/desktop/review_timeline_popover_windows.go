@@ -172,6 +172,10 @@ func (tl *timelineController) clusterAt(hit timelineHoverHit) (timelineCluster, 
 func (tl *timelineController) canSeek() bool {
 	return tl.curProps.Ready && !tl.curProps.Busy && tl.curProps.Seek != nil
 }
+func (tl *timelineController) handleHoverMove(x, y float32) {
+	tl.updateHover(tl.hitTest(x, y))
+}
+
 func (tl *timelineController) handlePointer(ev ui.PointerEvent) {
 	if ev.Kind == ui.PointerPress && ev.Button != 0 {
 		return
@@ -231,12 +235,11 @@ func (tl *timelineController) hitTest(px, py float32) timelineHoverHit {
 	return timelineHoverHit{-1, -1}
 }
 
-func renderTimelinePopover(canvas ui.Element, tl *timelineController) {
-	state, place := tl.state, ui.Placement{Side: ui.SideTop, Align: style.Start, Offset: sunbeam.SpaceTileInset}
-	ui.PopoverBase(canvas, tl.popoverOpen, func(panel ui.Element) {
+func renderTimelinePopover(anchor ui.Element, tl *timelineController) {
+	state, place := tl.state, ui.Placement{Side: ui.SideTop, Align: style.Center, Offset: sunbeam.SpaceTileInset}
+	ui.PopoverBase(anchor, tl.popoverOpen, func(panel ui.Element) {
 		panel.Style(sunbeam.PanelSurfaceStyle(), style.Radius(sunbeam.RadiusFocus), style.Padding(timelinePopoverInset),
 			style.Gap(sunbeam.SpaceUnit), style.MinWidth(timelinePopoverMinWidth), style.MaxWidth(timelinePopoverMaxWidth),
-			style.MarginLeft(func() float32 { return max(0, tl.anchorX.Get()-timelinePopoverMinWidth/2) }),
 		).OnHover(func(in bool) {
 			tl.panelHover = in
 			if in {
