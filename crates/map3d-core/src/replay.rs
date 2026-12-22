@@ -92,6 +92,7 @@ pub struct TrackBuffer {
     markers: Vec<Marker>,
     time: i64,
     revision: u64,
+    markers_revision: u64,
 }
 
 impl TrackBuffer {
@@ -170,7 +171,11 @@ impl TrackBuffer {
             .values()
             .filter_map(|track| Marker::at(track, self.time))
             .collect();
-        let changed = visible != self.visible || self.markers != markers;
+        let markers_changed = self.markers != markers;
+        if markers_changed {
+            self.markers_revision += 1;
+        }
+        let changed = visible != self.visible || markers_changed;
         self.visible = visible;
         self.markers = markers;
         changed
@@ -196,5 +201,9 @@ impl TrackBuffer {
     // A matching revision lets the renderer reuse its uploaded history prefix.
     pub fn revision(&self) -> u64 {
         self.revision
+    }
+
+    pub fn markers_revision(&self) -> u64 {
+        self.markers_revision
     }
 }

@@ -189,21 +189,27 @@ func (a *app) finishMap3DNeighborhood(ctx context.Context, gen uint64, res map3d
 	if a.closed || ctx.Err() != nil || state.worldGen != gen {
 		return
 	}
+	if res.err != nil {
+		return
+	}
 	state.nbLastCell = res.cell
 	state.nbLastWidth = res.width
 	state.nbHasCell = true
 	state.nbWorldGen = gen
-	if res.err == nil {
-		state.floorProbe.hasResult = false
-		state.floorProbe.at = time.Time{}
-		state.losGen = 0
-		a.notifyMap3D()
-	}
+	state.floorProbe.hasResult = false
+	state.floorProbe.at = time.Time{}
+	state.losGen = 0
+	a.notifyMap3D()
 }
 
 func (a *app) maybeUpdateMap3DLOS(gameTime time.Duration) {
 	m := &a.review.map3d
 	if !m.losEnabled || m.world == nil || m.loaded == nil || m.loaded.sampler == nil {
+		return
+	}
+	roles := map3dVisibleRoles(m.camera.hideRoofs)
+	floor := m.camera.visibleFloor()
+	if !m.canProbeLOS(gameTime, roles, floor) {
 		return
 	}
 	if m.loaded.playerID == "" {
@@ -223,11 +229,6 @@ func (a *app) maybeUpdateMap3DLOS(gameTime time.Duration) {
 		m.losText = map3dLOSNoTargetText
 		return
 	}
-	roles := map3dVisibleRoles(m.camera.hideRoofs)
-	floor := map3dFloorValue(m.camera.floorLabel)
-	if !m.shouldDispatchLOS(gameTime, otherID, roles, floor) {
-		return
-	}
 	a.dispatchMap3DLOS(map3dLOSQuery{
 		world: m.world, worldGen: m.worldGen,
 		start:       [3]float32{self.World[0], self.World[1] + map3dEyeHeightMetres, self.World[2]},
@@ -240,11 +241,11 @@ func (a *app) maybeUpdateMap3DLOS(gameTime time.Duration) {
 	})
 }
 
-func (m *map3dState) shouldDispatchLOS(gameTime time.Duration, targetID string, roles uint16, floor int16) bool {
+func (m *map3dState) canProbeLOS(gameTime time.Duration, roles uint16, floor int16) bool {
 	if m.losInFlight {
 		return false
 	}
-	if m.losGen != m.worldGen || m.losTargetID != targetID || m.losRoles != roles || m.losFloor != floor {
+	if m.losGen != m.worldGen || m.losRoles != roles || m.losFloor != floor {
 		return true
 	}
 	delta := gameTime - m.losLastTime

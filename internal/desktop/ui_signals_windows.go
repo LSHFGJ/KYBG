@@ -8,12 +8,13 @@ import (
 )
 
 type appSignals struct {
-	status   *ui.Signal[uint64]
-	catalog  *ui.Signal[uint64]
-	review   *ui.Signal[uint64]
-	map3d    *ui.Signal[uint64]
-	playback *ui.Signal[uint64]
-	overlay  *ui.Signal[uint64]
+	status     *ui.Signal[uint64]
+	catalog    *ui.Signal[uint64]
+	review     *ui.Signal[uint64]
+	map3d      *ui.Signal[uint64]
+	map3dFrame *ui.Signal[uint64]
+	playback   *ui.Signal[uint64]
+	overlay    *ui.Signal[uint64]
 
 	settingsOpen      *ui.Signal[bool]
 	settingsTab       *ui.Signal[int]
@@ -34,6 +35,7 @@ func newAppSignals() appSignals {
 		catalog:           ui.NewSignal(uint64(1)),
 		review:            ui.NewSignal(uint64(1)),
 		map3d:             ui.NewSignal(uint64(1)),
+		map3dFrame:        ui.NewSignal(uint64(1)),
 		playback:          ui.NewSignal(uint64(1)),
 		overlay:           ui.NewSignal(uint64(1)),
 		settingsOpen:      ui.NewSignal(false),
@@ -168,6 +170,10 @@ func (a *app) notifyMap3D() {
 	a.syncBoundSignals()
 	bumpRev(a.sig.map3d)
 	bumpRev(a.sig.overlay)
+}
+
+func (a *app) notifyMap3DFrame() {
+	bumpRev(a.sig.map3dFrame)
 }
 
 func (a *app) notifyPlayback() {

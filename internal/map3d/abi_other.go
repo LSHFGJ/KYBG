@@ -27,4 +27,5 @@ func (*View) PresentIfDirty() (FrameStatus, Status, error) {
 	return FrameStatus{}, ErrUnsupported, ErrUnsupported
 }
 func (*View) SharedInfo() (Shared, error) { return Shared{}, ErrUnsupported }
+func (*View) ClearTracks() error          { return ErrUnsupported }
 func (*View) Close() error                { return ErrUnsupported }

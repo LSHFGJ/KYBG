@@ -53,27 +53,21 @@ func (a *app) renderMap3DReviewArea(heightVal *ui.Memo[float32]) {
 
 func (a *app) installMap3DSyncEffect(viewportBox ui.Element, heightVal *ui.Memo[float32]) {
 	c, size := ui.Current(), viewportBox.Size()
-	var cancelTick func()
-	ui.OnCleanup(func() {
-		if cancelTick != nil {
-			cancelTick()
-			cancelTick = nil
+	dirty := true
+	loop := ui.OnFrame(func(f ui.Frame) bool {
+		if a.closed {
+			return false
 		}
+		dirty = false
+		keepRunning := a.syncMap3DViewport(viewportBox.Bounds(), c.Scale().Peek(), f.Now)
+		return dirty || keepRunning
 	})
-	scheduleTick := func() {
-		if cancelTick == nil {
-			cancelTick = c.After(reviewFrameRefreshInterval, func() {
-				cancelTick = nil
-				if !a.closed {
-					a.notifyPlayback()
-				}
-			})
-		}
-	}
 	ui.Effect(func() {
-		_, scale := size.Get(), c.Scale().Get()
-		_, _, _, _ = a.sig.map3d.Get(), a.sig.review.Get(), a.sig.playback.Get(), heightVal.Get()
-		a.syncMap3DViewport(viewportBox.Bounds(), scale, scheduleTick)
+		_, _ = size.Get(), c.Scale().Get()
+		_, _, _ = a.sig.map3dFrame.Get(), a.sig.map3d.Get(), a.sig.review.Get()
+		_, _ = a.sig.playback.Get(), heightVal.Get()
+		dirty = true
+		loop.Start()
 	})
 }
 
@@ -151,26 +145,29 @@ func (a *app) retryMap3DLoad() {
 	a.notifyMap3D()
 }
 
-func (a *app) syncMap3DViewport(bounds ui.Rect, scale float32, scheduleTick func()) {
+func (a *app) syncMap3DViewport(bounds ui.Rect, scale float32, now time.Time) bool {
 	m := &a.review.map3d
 	w, h := map3dPixelSize(bounds, scale)
 	if !a.canShowMap3DViewport() || w == 0 || h == 0 {
+		keep := false
 		if !m.boundsPrimed && a.canShowMap3DViewport() {
-			m.boundsPrimed = true
-			scheduleTick()
+			m.boundsPrimed, keep = true, true
 		}
-		a.tickUnalignedMap3DClock(scheduleTick)
-		return
+		return a.tickUnalignedMap3DClock(now) || keep
 	}
 	if !a.ensureMap3DView(w, h) {
-		return
+		return false
 	}
-	if w != m.pixelW || h != m.pixelH {
-		if m.view.Resize(w, h) == nil {
-			m.pixelW, m.pixelH = w, h
+	renderW, renderH, doResize, waitResize := m.pendingResizeTarget(w, h, now)
+	if doResize {
+		if m.view.Resize(renderW, renderH) == nil {
+			m.pixelW, m.pixelH = renderW, renderH
+			m.hasSentCam = false
+		} else if m.pixelW > 0 && m.pixelH > 0 {
+			renderW, renderH = m.pixelW, m.pixelH
 		}
 	}
-	a.presentMap3DFrame(w, h, scheduleTick)
+	return a.presentMap3DFrame(renderW, renderH, now) || waitResize
 }
 
 func (a *app) canShowMap3DViewport() bool {
@@ -192,32 +189,29 @@ func (a *app) ensureMap3DView(w, h uint32) bool {
 	}
 	m.texture = a.ensureMap3DTexture()
 	m.view, m.pixelW, m.pixelH = view, w, h
+	m.resizePending, m.hasSentCam, m.hasSentOverlay = false, false, false
+	m.zoneCache = map3dZoneCache{}
 	m.worldBound, m.tracksAppended, m.hasSeek = false, false, false
 	return true
 }
 
-func (a *app) presentMap3DFrame(w, h uint32, scheduleTick func()) {
+func (a *app) presentMap3DFrame(w, h uint32, now time.Time) bool {
 	m := &a.review.map3d
 	a.bindWorldAndTracks(m)
-	gameTime, playing := a.resolveActiveMap3DPlayback(ui.Current().Now())
-	updateMap3DFollow(m, gameTime)
-	a.maybeUpdateMap3DNeighborhood()
-	a.maybeUpdateMap3DLOS(gameTime)
-	a.maybeUpdateMap3DAutoFloor(gameTime)
-	_ = m.view.SetOverlay(buildMap3DOverlay(m, gameTime))
-	if us := gameTime.Microseconds(); !m.hasSeek || m.lastSeekUs != us {
-		if m.view.SeekMatchUs(us) == nil {
-			m.hasSeek, m.lastSeekUs = true, us
-		}
+	step := a.resolveActiveMap3DPlayback(now)
+	if step.notify {
+		a.notifyPlayback()
 	}
-	_ = m.view.SetCamera(m.camera.buildCamera(w, h))
+	updateMap3DFollow(m, step.gameTime)
+	a.maybeUpdateMap3DNeighborhood()
+	a.maybeUpdateMap3DLOS(step.gameTime)
+	a.maybeUpdateMap3DAutoFloor(step.gameTime)
+	m.syncOverlayAndCamera(w, h, step.gameTime)
 	_, status, err := m.view.PresentIfDirty()
 	if err == nil && status == map3d.OK {
 		a.presentSharedMap3DFrame(m)
 	}
-	if needsMap3DFrameTick(playing, status) {
-		scheduleTick()
-	}
+	return needsMap3DFrameTick(step.playing, status)
 }
 
 func (a *app) presentSharedMap3DFrame(m *map3dState) {
@@ -225,11 +219,11 @@ func (a *app) presentSharedMap3DFrame(m *map3dState) {
 	if err != nil || info.Handle == 0 || info.Width == 0 || info.Height == 0 {
 		return
 	}
-	if m.shared == nil || m.sharedGen != info.Generation {
-		m.shared = native.ShareTexture(uintptr(info.Handle))
-		m.sharedGen = info.Generation
+	tex := m.lookupOrShareTexture(info, native.ShareTexture)
+	if tex == nil {
+		return
 	}
-	a.ensureMap3DTexture().PresentDXGI(m.shared, int(info.Width), int(info.Height), nil)
+	a.ensureMap3DTexture().PresentDXGI(tex, int(info.Width), int(info.Height), nil)
 }
 
 func (a *app) bindWorldAndTracks(m *map3dState) {
@@ -265,21 +259,31 @@ func (a *app) currentMap3DClockState(time.Time) (time.Duration, bool) {
 	return clampMatchTime(a.review.map3d.clock.position, duration), false
 }
 
-func (a *app) resolveActiveMap3DPlayback(now time.Time) (time.Duration, bool) {
-	duration := a.activeMap3DDuration()
-	if gt, playing, ok := a.alignedVideoClock(duration); ok {
-		return gt, playing
-	}
-	return a.review.map3d.clock.advance(now, duration), a.review.map3d.clock.playing
+type map3dPlaybackStep struct {
+	gameTime time.Duration
+	playing  bool
+	notify   bool
 }
 
-func (a *app) tickUnalignedMap3DClock(scheduleTick func()) {
+func (a *app) resolveActiveMap3DPlayback(now time.Time) map3dPlaybackStep {
+	duration := a.activeMap3DDuration()
+	if gt, playing, ok := a.alignedVideoClock(duration); ok {
+		return map3dPlaybackStep{gameTime: gt, playing: playing}
+	}
+	wasPlaying := a.review.map3d.clock.playing
+	gt := a.review.map3d.clock.advance(now, duration)
+	return map3dPlaybackStep{gameTime: gt, playing: a.review.map3d.clock.playing, notify: wasPlaying}
+}
+
+func (a *app) tickUnalignedMap3DClock(now time.Time) bool {
 	m := &a.review.map3d
 	if m.mode == map3dModeVideo || m.loaded == nil || !m.clock.playing {
-		return
+		return false
 	}
-	now := ui.Current().Now()
-	if _, aligned := a.currentMap3DClockState(now); !aligned && (m.clock.advance(now, a.activeMap3DDuration()) >= 0) && m.clock.playing {
-		scheduleTick()
+	if _, aligned := a.currentMap3DClockState(now); !aligned {
+		m.clock.advance(now, a.activeMap3DDuration())
+		a.notifyPlayback()
+		return m.clock.playing
 	}
+	return false
 }

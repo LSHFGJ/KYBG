@@ -1,6 +1,6 @@
 use super::*;
 use crate::state::{OverviewSpan, batch_visible, overview_runs, overview_spans, theme_id};
-use map3d_core::{Basemap, Cell, Point, Tile, World};
+use map3d_core::{Basemap, Cell, Point, Tile, WorldSnapshot};
 use std::{collections::BTreeMap, ops::Range};
 
 #[derive(Clone, Copy, Default)]
@@ -205,7 +205,7 @@ pub struct Meshes {
 }
 
 impl Meshes {
-    pub fn bytes(world: Option<&World>) -> u64 {
+    pub fn bytes(world: Option<&WorldSnapshot>) -> u64 {
         let Some(world) = world else { return 0 };
         let tiles: u64 = world
             .revisions()

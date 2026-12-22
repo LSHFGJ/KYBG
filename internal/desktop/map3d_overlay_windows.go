@@ -96,10 +96,7 @@ func validOverlayPoint(p [3]float32) bool {
 }
 
 func applyMap3DZoneOverlay(o *map3d.Overlay, m *map3dState, at time.Duration) {
-	if !m.zonesEnabled || m.loaded == nil || m.loaded.replay == nil {
-		return
-	}
-	blue, safe := sampleMap3DZones(m.loaded.replay.Zones, m.loaded.replay.Match.Start.Add(at))
+	blue, safe := m.cachedZones(at)
 	if blue != nil {
 		if c := map3dCircle(blue, m.camera.target[1]); validOverlayCircle(c) {
 			o.Flags |= map3d.OverlayBlueZone

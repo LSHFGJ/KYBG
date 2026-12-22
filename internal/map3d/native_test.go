@@ -52,3 +52,27 @@ func TestHandleCloseDuringBorrow(t *testing.T) {
 	}
 	<-closed
 }
+
+func TestHandleConcurrentUse(t *testing.T) {
+	h := &handle{ptr: 123}
+	entered := make(chan struct{}, 2)
+	release := make(chan struct{})
+	done := make(chan error, 2)
+	for range 2 {
+		go func() {
+			done <- h.use(func(uintptr) error {
+				entered <- struct{}{}
+				<-release
+				return nil
+			})
+		}()
+	}
+	<-entered
+	<-entered
+	close(release)
+	for range 2 {
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	}
+}

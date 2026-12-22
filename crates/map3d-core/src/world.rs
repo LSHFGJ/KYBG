@@ -1,7 +1,13 @@
+mod snapshot;
+pub use snapshot::WorldSnapshot;
+
 use crate::{
     Basemap, Bvh, Cell, Error, Hit, Point, Query, Result, Segment, Source, Tile, atlas::Atlas,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::Arc,
+};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 #[repr(C)]
@@ -39,16 +45,16 @@ pub enum WorldResult {
 }
 
 struct Resident {
-    mesh: Bvh,
+    mesh: Arc<Bvh>,
     cost: usize,
     last: u64,
     revision: u64,
 }
 
 pub struct World {
-    atlas: Atlas,
-    overview: Option<Tile>,
-    basemap: Option<Basemap>,
+    atlas: Arc<Atlas>,
+    overview: Option<Arc<Tile>>,
+    basemap: Option<Arc<Basemap>>,
     tiles: BTreeMap<Cell, Resident>,
     stats: Stats,
     clock: u64,
@@ -56,9 +62,9 @@ pub struct World {
 
 impl World {
     pub fn open(source: Source, budget: usize) -> Result<Self> {
-        let atlas = Atlas::open(source)?;
-        let overview = atlas.load_overview()?;
-        let basemap = atlas.load_basemap()?;
+        let atlas = Arc::new(Atlas::open(source)?);
+        let overview = atlas.load_overview()?.map(Arc::new);
+        let basemap = atlas.load_basemap()?.map(Arc::new);
         Ok(Self {
             atlas,
             overview,
@@ -73,11 +79,11 @@ impl World {
     }
 
     pub fn overview(&self) -> Option<&Tile> {
-        self.overview.as_ref()
+        self.overview.as_deref()
     }
 
     pub fn basemap(&self) -> Option<&Basemap> {
-        self.basemap.as_ref()
+        self.basemap.as_deref()
     }
 
     pub fn sea_level(&self) -> Option<f32> {
@@ -89,11 +95,25 @@ impl World {
     }
 
     pub fn mesh(&self, cell: Cell) -> Option<&Bvh> {
-        self.tiles.get(&cell).map(|v| &v.mesh)
+        self.tiles.get(&cell).map(|v| v.mesh.as_ref())
     }
 
     pub fn revisions(&self) -> impl Iterator<Item = (Cell, u64)> + '_ {
         self.tiles.iter().map(|(&k, v)| (k, v.revision))
+    }
+
+    pub fn snapshot(&self) -> WorldSnapshot {
+        let tiles = self
+            .tiles
+            .iter()
+            .map(|(&k, v)| (k, (Arc::clone(&v.mesh), v.revision)))
+            .collect();
+        WorldSnapshot {
+            sea_level: self.atlas.sea_level(),
+            overview: self.overview.clone(),
+            basemap: self.basemap.clone(),
+            tiles,
+        }
     }
 
     fn touch(&mut self, cell: Cell) -> Option<&Bvh> {
@@ -121,7 +141,11 @@ impl World {
     }
 
     fn reserve(&mut self, cost: usize, pinned: &BTreeSet<Cell>) -> Result<()> {
-        let locked: usize = pinned.iter().map(|k| self.tiles[k].cost).sum();
+        let locked: usize = pinned
+            .iter()
+            .filter_map(|k| self.tiles.get(k))
+            .map(|r| r.cost)
+            .sum();
         if cost > self.stats.budget - locked {
             return Err(Error::Budget);
         }
@@ -138,26 +162,52 @@ impl World {
         Ok(())
     }
 
-    fn admit(&mut self, key: Cell, pinned: &BTreeSet<Cell>) -> Result<()> {
+    pub fn prepare_load(&mut self, key: Cell) -> Result<Option<Arc<Atlas>>> {
+        if self.touch(key).is_some() {
+            return Ok(None);
+        }
+        if self.stats.budget == 0 {
+            return Err(Error::Budget);
+        }
+        Ok(Some(Arc::clone(&self.atlas)))
+    }
+
+    pub fn plan_neighborhood(
+        &mut self,
+        p: [f32; 2],
+        width: u32,
+    ) -> Result<(Arc<Atlas>, Vec<Cell>, Vec<Cell>)> {
+        let cells = self.atlas.near(p, width)?;
+        let missing = if self.stats.budget == 0 {
+            Vec::new()
+        } else {
+            cells
+                .iter()
+                .copied()
+                .filter(|&cell| self.touch(cell).is_none())
+                .collect()
+        };
+        Ok((Arc::clone(&self.atlas), cells, missing))
+    }
+
+    pub fn admit_loaded(&mut self, entry: (Cell, Arc<Bvh>), pinned: &BTreeSet<Cell>) -> Result<()> {
+        let (key, mesh) = entry;
         if self.touch(key).is_some() {
             return Ok(());
         }
         if self.stats.budget == 0 {
             return Err(Error::Budget);
         }
-        let mesh = Bvh::new(self.atlas.load(key)?);
-        let cost = mesh.resident_bytes() + size_of::<Resident>() - size_of::<Bvh>();
+        let cost = mesh.resident_bytes() + size_of::<Resident>() + 2 * size_of::<usize>();
         self.reserve(cost, pinned)?;
         self.clock += 1;
-        self.tiles.insert(
-            key,
-            Resident {
-                mesh,
-                cost,
-                last: self.clock,
-                revision: self.clock,
-            },
-        );
+        let entry = Resident {
+            mesh,
+            cost,
+            last: self.clock,
+            revision: self.clock,
+        };
+        self.tiles.insert(key, entry);
         self.stats.loads += 1;
         self.stats.tiles += 1;
         self.stats.bytes += cost;
@@ -165,15 +215,21 @@ impl World {
         Ok(())
     }
 
-    pub fn load_tile(&mut self, key: Cell) -> Result<()> {
-        self.admit(key, &BTreeSet::new())
-    }
-
-    pub fn neighborhood(&mut self, p: [f32; 2], width: u32) -> Result<Window> {
-        let cells = self.atlas.near(p, width)?;
+    pub fn admit_neighborhood(
+        &mut self,
+        cells: &[Cell],
+        mut loaded: BTreeMap<Cell, Arc<Bvh>>,
+    ) -> Result<Window> {
         let mut pinned = BTreeSet::new();
-        for &cell in &cells {
-            match self.admit(cell, &pinned) {
+        for &cell in cells {
+            if self.touch(cell).is_some() {
+                pinned.insert(cell);
+                continue;
+            }
+            let Some(mesh) = loaded.remove(&cell) else {
+                continue;
+            };
+            match self.admit_loaded((cell, mesh), &pinned) {
                 Ok(()) => {
                     pinned.insert(cell);
                 }
@@ -185,6 +241,23 @@ impl World {
             candidates: cells.len(),
             resident: pinned.len(),
         })
+    }
+
+    pub fn load_tile(&mut self, key: Cell) -> Result<()> {
+        let Some(atlas) = self.prepare_load(key)? else {
+            return Ok(());
+        };
+        let mesh = Arc::new(Bvh::new(atlas.load(key)?));
+        self.admit_loaded((key, mesh), &BTreeSet::new())
+    }
+
+    pub fn neighborhood(&mut self, p: [f32; 2], width: u32) -> Result<Window> {
+        let (atlas, cells, missing) = self.plan_neighborhood(p, width)?;
+        let mut loaded = BTreeMap::new();
+        for cell in missing {
+            loaded.insert(cell, Arc::new(Bvh::new(atlas.load(cell)?)));
+        }
+        self.admit_neighborhood(&cells, loaded)
     }
 
     pub fn query_ray_world(&mut self, request: WorldRay) -> WorldResult {

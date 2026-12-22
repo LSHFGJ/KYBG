@@ -8,7 +8,6 @@ pub struct Device {
     pub ctx: ID3D11DeviceContext,
     pub shaders: shader::Shaders,
     pub cap: u64,
-    pub done: ID3D11Query,
     pub readonly: ID3D11DepthStencilState,
     constants: ID3D11Buffer,
     raster: ID3D11RasterizerState,
@@ -21,7 +20,7 @@ fn hardware() -> Win<ID3D11Device> {
             None,
             D3D_DRIVER_TYPE_HARDWARE,
             HMODULE::default(),
-            D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+            D3D11_CREATE_DEVICE_BGRA_SUPPORT | D3D11_CREATE_DEVICE_SINGLETHREADED,
             Some(&[D3D_FEATURE_LEVEL_11_0]),
             D3D11_SDK_VERSION,
             Some(&mut raw),
@@ -67,7 +66,7 @@ impl Device {
         let ctx = unsafe { raw.GetImmediateContext()? };
         let adapter = unsafe { raw.cast::<IDXGIDevice>()?.GetAdapter()? };
         let cap = cap(&adapter, desc.video_cap_bytes);
-        let (mut raster, mut constants, mut done) = (None, None, None);
+        let (mut raster, mut constants) = (None, None);
         let mode = D3D11_RASTERIZER_DESC {
             FillMode: D3D11_FILL_SOLID,
             CullMode: D3D11_CULL_NONE,
@@ -79,14 +78,9 @@ impl Device {
             BindFlags: D3D11_BIND_CONSTANT_BUFFER.0 as u32,
             ..Default::default()
         };
-        let query = D3D11_QUERY_DESC {
-            Query: D3D11_QUERY_EVENT,
-            MiscFlags: 0,
-        };
         unsafe {
             raw.CreateRasterizerState(&mode, Some(&mut raster))?;
             raw.CreateBuffer(&uniform, None, Some(&mut constants))?;
-            raw.CreateQuery(&query, Some(&mut done))?;
         }
         Ok(Self {
             shaders: shader::Shaders::new(&raw)?,
@@ -96,7 +90,6 @@ impl Device {
             raw,
             raster: required(raster)?,
             constants: required(constants)?,
-            done: required(done)?,
         })
     }
 

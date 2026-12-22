@@ -10,14 +10,14 @@ mod replay;
 mod tile;
 mod world;
 
-pub use atlas::{Cell, Source};
+pub use atlas::{Atlas, Cell, Source};
 pub use basemap::Basemap;
 pub use bvh::Bvh;
 pub use exact::LineList;
 pub use ray::{Hit, Query, Segment};
 pub use replay::{Edge, Marker, SceneCacheKey, TrackBuffer, TrackPoint};
 pub use tile::{Batch, Span, Tile};
-pub use world::{Stats, Window, World, WorldRay, WorldResult};
+pub use world::{Stats, Window, World, WorldRay, WorldResult, WorldSnapshot};
 
 pub type Point = [f32; 3];
 pub const SOLIDS: u16 = 0x01ff;
