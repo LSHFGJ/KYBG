@@ -1,16 +1,11 @@
 use super::*;
-use windows::{
-    Win32::Foundation::{HMODULE, HWND},
-    core::Interface,
-};
+use windows::{Win32::Foundation::HMODULE, core::Interface};
 
 const FALLBACK_CAP: u64 = 512 << 20;
-const BUFFERS: u32 = 2;
 
 pub struct Device {
     pub raw: ID3D11Device,
     pub ctx: ID3D11DeviceContext,
-    pub swap: IDXGISwapChain1,
     pub shaders: shader::Shaders,
     pub cap: u64,
     pub done: ID3D11Query,
@@ -54,26 +49,6 @@ fn cap(adapter: &IDXGIAdapter, requested: u64) -> u64 {
     }
 }
 
-fn chain(raw: &ID3D11Device, adapter: &IDXGIAdapter, desc: KybgViewDesc) -> Win<IDXGISwapChain1> {
-    let hwnd = HWND(desc.child_hwnd as _);
-    let spec = DXGI_SWAP_CHAIN_DESC1 {
-        Width: desc.width_px.max(1),
-        Height: desc.height_px.max(1),
-        Format: COLOR,
-        SampleDesc: ONE,
-        BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT,
-        BufferCount: BUFFERS,
-        SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD,
-        Scaling: DXGI_SCALING_STRETCH,
-        AlphaMode: DXGI_ALPHA_MODE_IGNORE,
-        ..Default::default()
-    };
-    unsafe {
-        let factory: IDXGIFactory2 = adapter.GetParent()?;
-        factory.CreateSwapChainForHwnd(raw, hwnd, &spec, None, None)
-    }
-}
-
 fn depth_readonly(raw: &ID3D11Device) -> Win<ID3D11DepthStencilState> {
     let mut state = None;
     let spec = D3D11_DEPTH_STENCIL_DESC {
@@ -92,7 +67,6 @@ impl Device {
         let ctx = unsafe { raw.GetImmediateContext()? };
         let adapter = unsafe { raw.cast::<IDXGIDevice>()?.GetAdapter()? };
         let cap = cap(&adapter, desc.video_cap_bytes);
-        let swap = chain(&raw, &adapter, desc)?;
         let (mut raster, mut constants, mut done) = (None, None, None);
         let mode = D3D11_RASTERIZER_DESC {
             FillMode: D3D11_FILL_SOLID,
@@ -117,7 +91,6 @@ impl Device {
         Ok(Self {
             shaders: shader::Shaders::new(&raw)?,
             cap,
-            swap,
             ctx,
             readonly: depth_readonly(&raw)?,
             raw,

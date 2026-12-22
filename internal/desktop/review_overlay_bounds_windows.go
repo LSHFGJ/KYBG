@@ -9,33 +9,6 @@ import (
 
 const reviewMenuMinWidth float32 = 44 * sunbeam.SpaceUnit // 176 DIP (Sunbeam popupLayer MinWidth)
 
-func floatingPopoverOverlaps(r *reviewState, viewportBounds ui.Rect) bool {
-	overlays := [6]struct {
-		open   bool
-		bounds ui.Rect
-	}{
-		{r.recorderStatusOpen, r.recorderStatusBounds},
-		{r.titleNoticeOpen, r.titleNoticeBounds},
-		{r.importMenu, r.importMenuBounds},
-		{r.accountMenu, r.accountMenuBounds},
-		{r.previewMenuOpen, r.previewMenuBounds},
-		{r.timeline.popoverOpen, r.timeline.popoverBounds},
-	}
-	for _, overlay := range overlays {
-		if overlay.open && map3dRectsOverlap(overlay.bounds, viewportBounds) {
-			return true
-		}
-	}
-	return false
-}
-
-func map3dRectsOverlap(a, b ui.Rect) bool {
-	if a.W <= 0 || a.H <= 0 || b.W <= 0 || b.H <= 0 {
-		return false
-	}
-	return a.X < b.X+b.W && a.X+a.W > b.X && a.Y < b.Y+b.H && a.Y+a.H > b.Y
-}
-
 func syncFloatingOverlayBounds(open bool, bounds ui.Rect, notify func()) ui.Rect {
 	if !open {
 		return ui.Rect{}

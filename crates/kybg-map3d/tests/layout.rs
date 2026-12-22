@@ -96,6 +96,20 @@ fn view_abi() {
 }
 
 #[test]
+fn shared_abi() {
+    layout!(
+        KybgShared,
+        32,
+        bytes = 0,
+        abi = 4,
+        handle = 8,
+        width = 16,
+        height = 20,
+        generation = 24
+    );
+}
+
+#[test]
 fn overlay_abi() {
     layout!(
         KybgOverlay,

@@ -29,6 +29,13 @@ pub struct Frame<'a> {
 pub trait Renderer {
     fn ready(&self) -> Api<bool>;
     fn draw(&mut self, frame: &Frame<'_>) -> Api<u64>;
+    fn shared(&self) -> KybgShared {
+        KybgShared {
+            bytes: size_of::<KybgShared>() as u32,
+            abi: 1,
+            ..Default::default()
+        }
+    }
 }
 
 pub struct State {
@@ -169,6 +176,7 @@ impl State {
         }
         let bytes = match gpu.draw(&frame) {
             Ok(bytes) => bytes,
+            Err(KYBG_PENDING) => return Ok((KYBG_PENDING, frame.flags)),
             Err(code) => {
                 self.cached = None;
                 return Err(code);

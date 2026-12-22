@@ -8,6 +8,7 @@ import (
 
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
 	"github.com/LSHFGJ/KYBG/internal/map3d"
+	"github.com/egoist/mygo/native"
 	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
@@ -23,20 +24,12 @@ func (a *app) reviewModeSwitcher() {
 			return
 		}
 		m.mode, m.prevMode, m.boundsPrimed = mode, mode, false
-		if mode == map3dModeVideo {
-			m.overlaySnapshot = nil
-			m.host.hide()
-		} else {
+		if mode != map3dModeVideo {
 			a.ensureMap3DReplay()
 			a.ensureMap3DWorld()
 		}
 		a.notifyMap3D()
 	})
-}
-
-func (a *app) hasMap3DOverlayOpen(viewportBounds ui.Rect) bool {
-	r := &a.review
-	return r.settingsOpen || r.importOpen || r.accountDialog || r.removeAccountOpen || r.map3d.floorSelectOpen || floatingPopoverOverlaps(r, viewportBounds)
 }
 
 func (a *app) renderMap3DReviewArea(heightVal *ui.Memo[float32]) {
@@ -78,23 +71,22 @@ func (a *app) installMap3DSyncEffect(viewportBox ui.Element, heightVal *ui.Memo[
 		}
 	}
 	ui.Effect(func() {
-		_, _, _, _, _, _ = size.Get(), a.sig.map3d.Get(), a.sig.review.Get(), a.sig.playback.Get(), a.sig.overlay.Get(), heightVal.Get()
-		if a.syncMap3DViewport(viewportBox.Bounds(), scheduleTick) {
-			viewportBox.Repaint()
-		}
+		_, scale := size.Get(), c.Scale().Get()
+		_, _, _, _ = a.sig.map3d.Get(), a.sig.review.Get(), a.sig.playback.Get(), heightVal.Get()
+		a.syncMap3DViewport(viewportBox.Bounds(), scale, scheduleTick)
 	})
 }
 
 func (a *app) map3dViewportBox(heightVal *ui.Memo[float32]) ui.Element {
-	box := ui.Box().Style(
+	c := ui.Current()
+	return ui.Box().Style(
 		s.Height(func() s.Length { return s.Px(heightVal.Get()) }), s.NoShrink(true),
-		s.Align(s.Center), s.Justify(s.Center), s.Background(sunbeam.Substrate),
-	).Draw(func(p *ui.Painter, bounds ui.Rect) {
-		if snap := a.review.map3d.overlaySnapshot; snap != nil {
-			p.Image(snap, bounds, ui.FillBox)
-		}
-	})
-	return box.Children(func() {
+		s.Align(s.Center), s.Justify(s.Center), s.Background(sunbeam.Substrate), s.Overflow(s.Clip),
+	).Children(func() {
+		ui.Image(a.ensureMap3DTexture()).Fit(ui.FillBox).
+			Style(s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0)).
+			OnPointer(func(ev ui.PointerEvent) { a.handleMap3DPointer(ev, c.Scale().Peek()) }).
+			OnScroll(a.handleMap3DScroll)
 		ui.Dynamic(func() {
 			_, _ = a.sig.map3d.Get(), a.sig.review.Get()
 			if msg, showLoad, showRetry := a.map3dViewportCardState(); msg != "" {
@@ -140,7 +132,7 @@ func (a *app) map3dViewportCardState() (string, bool, bool) {
 		return m.worldErr, false, true
 	case m.world == nil:
 		return map3dAtlasMissingText, false, false
-	case m.host.failed || m.viewFailed:
+	case m.viewFailed:
 		return map3dViewportErrorText, false, false
 	}
 	return "", false, false
@@ -159,76 +151,56 @@ func (a *app) retryMap3DLoad() {
 	a.notifyMap3D()
 }
 
-func (a *app) syncMap3DViewport(bounds ui.Rect, scheduleTick func()) bool {
-	m, rect := &a.review.map3d, map3dPixelBounds(a.windowHandle(), bounds)
-	if !a.canShowMap3DViewport(bounds) || rect.w <= 0 || rect.h <= 0 {
-		changed := a.hideMap3DViewportForOverlay(bounds, rect)
-		if !m.boundsPrimed && a.canShowMap3DViewport(bounds) {
+func (a *app) syncMap3DViewport(bounds ui.Rect, scale float32, scheduleTick func()) {
+	m := &a.review.map3d
+	w, h := map3dPixelSize(bounds, scale)
+	if !a.canShowMap3DViewport() || w == 0 || h == 0 {
+		if !m.boundsPrimed && a.canShowMap3DViewport() {
 			m.boundsPrimed = true
 			scheduleTick()
 		}
 		a.tickUnalignedMap3DClock(scheduleTick)
-		return changed
+		return
 	}
-	m.host.camera, m.host.onInput = &m.camera, a.notifyMap3D
-	had := m.overlaySnapshot != nil
-	if !m.host.ensure(a.windowHandle(), rect) || !a.ensureMap3DView(rect) {
-		m.overlaySnapshot = nil
-		m.host.hide()
-		return had
+	if !a.ensureMap3DView(w, h) {
+		return
 	}
-	if m.host.setBounds(rect) {
-		_ = m.view.Resize(uint32(rect.w), uint32(rect.h))
-	}
-	m.overlaySnapshot = nil
-	m.host.show()
-	a.presentMap3DFrame(rect, scheduleTick)
-	return had
-}
-
-func (a *app) hideMap3DViewportForOverlay(bounds ui.Rect, rect map3dPixelRect) bool {
-	m, prev := &a.review.map3d, a.review.map3d.overlaySnapshot
-	if m.mode != map3dModeVideo && a.hasMap3DOverlayOpen(bounds) && rect.w > 0 && rect.h > 0 {
-		if m.host.visible && m.overlaySnapshot == nil {
-			m.overlaySnapshot = captureParentClientRect(a.windowHandle(), m.host.bounds)
+	if w != m.pixelW || h != m.pixelH {
+		if m.view.Resize(w, h) == nil {
+			m.pixelW, m.pixelH = w, h
 		}
-	} else {
-		m.overlaySnapshot = nil
 	}
-	m.host.hide()
-	return m.overlaySnapshot != prev
+	a.presentMap3DFrame(w, h, scheduleTick)
 }
 
-func (a *app) canShowMap3DViewport(viewportBounds ui.Rect) bool {
+func (a *app) canShowMap3DViewport() bool {
 	msg, _, _ := a.map3dViewportCardState()
-	return a.review.map3d.mode != map3dModeVideo && !a.hasMap3DOverlayOpen(viewportBounds) && msg == ""
+	return a.review.map3d.mode != map3dModeVideo && msg == ""
 }
 
-func (a *app) ensureMap3DView(rect map3dPixelRect) bool {
+func (a *app) ensureMap3DView(w, h uint32) bool {
 	m := &a.review.map3d
-	if m.view != nil || m.viewFailed || m.host.hwnd == 0 {
+	if m.view != nil || m.viewFailed {
 		return m.view != nil
 	}
 	runtime.LockOSThread()
 	defer runtime.UnlockOSThread()
-	view, err := map3d.CreateView(map3d.ViewDesc{ChildHWND: m.host.hwnd, WidthPx: uint32(rect.w), HeightPx: uint32(rect.h)})
+	view, err := map3d.CreateView(map3d.ViewDesc{WidthPx: w, HeightPx: h})
 	if err != nil {
 		m.viewFailed = true
 		return false
 	}
-	m.view, m.worldBound, m.tracksAppended, m.hasSeek = view, false, false, false
+	m.texture = a.ensureMap3DTexture()
+	m.view, m.pixelW, m.pixelH = view, w, h
+	m.worldBound, m.tracksAppended, m.hasSeek = false, false, false
 	return true
 }
 
-func (a *app) presentMap3DFrame(rect map3dPixelRect, scheduleTick func()) {
+func (a *app) presentMap3DFrame(w, h uint32, scheduleTick func()) {
 	m := &a.review.map3d
 	a.bindWorldAndTracks(m)
 	gameTime, playing := a.resolveActiveMap3DPlayback(ui.Current().Now())
-	if m.camera.follow && m.loaded != nil && m.loaded.sampler != nil && m.loaded.playerID != "" {
-		if sample, ok := m.loaded.sampler.Sample(m.loaded.playerID, gameTime); ok {
-			m.camera.setTarget(float3Target(sample.World))
-		}
-	}
+	updateMap3DFollow(m, gameTime)
 	a.maybeUpdateMap3DNeighborhood()
 	a.maybeUpdateMap3DLOS(gameTime)
 	a.maybeUpdateMap3DAutoFloor(gameTime)
@@ -238,10 +210,26 @@ func (a *app) presentMap3DFrame(rect map3dPixelRect, scheduleTick func()) {
 			m.hasSeek, m.lastSeekUs = true, us
 		}
 	}
-	_ = m.view.SetCamera(m.camera.buildCamera(uint32(rect.w), uint32(rect.h)))
-	if _, status, _ := m.view.PresentIfDirty(); needsMap3DFrameTick(playing, status) {
+	_ = m.view.SetCamera(m.camera.buildCamera(w, h))
+	_, status, err := m.view.PresentIfDirty()
+	if err == nil && status == map3d.OK {
+		a.presentSharedMap3DFrame(m)
+	}
+	if needsMap3DFrameTick(playing, status) {
 		scheduleTick()
 	}
+}
+
+func (a *app) presentSharedMap3DFrame(m *map3dState) {
+	info, err := m.view.SharedInfo()
+	if err != nil || info.Handle == 0 || info.Width == 0 || info.Height == 0 {
+		return
+	}
+	if m.shared == nil || m.sharedGen != info.Generation {
+		m.shared = native.ShareTexture(uintptr(info.Handle))
+		m.sharedGen = info.Generation
+	}
+	a.ensureMap3DTexture().PresentDXGI(m.shared, int(info.Width), int(info.Height), nil)
 }
 
 func (a *app) bindWorldAndTracks(m *map3dState) {

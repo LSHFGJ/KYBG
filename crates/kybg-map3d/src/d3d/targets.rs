@@ -22,11 +22,11 @@ fn half(size: [u32; 2]) -> [u32; 2] {
     size.map(|x| x.div_ceil(2))
 }
 
-fn texture(gpu: &Device, size: [u32; 2], depth: bool) -> Win<ID3D11Texture2D> {
-    let (format, bind) = if depth {
-        (DXGI_FORMAT_R32_TYPELESS, D3D11_BIND_DEPTH_STENCIL)
+fn texture(gpu: &Device, size: [u32; 2], format: DXGI_FORMAT) -> Win<ID3D11Texture2D> {
+    let bind = if format == DXGI_FORMAT_R32_TYPELESS {
+        D3D11_BIND_DEPTH_STENCIL
     } else {
-        (COLOR, D3D11_BIND_RENDER_TARGET)
+        D3D11_BIND_RENDER_TARGET
     };
     let spec = D3D11_TEXTURE2D_DESC {
         Width: size[0],
@@ -44,8 +44,8 @@ fn texture(gpu: &Device, size: [u32; 2], depth: bool) -> Win<ID3D11Texture2D> {
 }
 
 impl Color {
-    fn new(gpu: &Device, size: [u32; 2]) -> Win<Self> {
-        let texture = texture(gpu, size, false)?;
+    fn new(gpu: &Device, size: [u32; 2], format: DXGI_FORMAT) -> Win<Self> {
+        let texture = texture(gpu, size, format)?;
         let (mut output, mut input) = (None, None);
         unsafe {
             gpu.raw
@@ -65,7 +65,7 @@ fn depth_views(
     gpu: &Device,
     size: [u32; 2],
 ) -> Win<(ID3D11DepthStencilView, ID3D11ShaderResourceView)> {
-    let tex = texture(gpu, size, true)?;
+    let tex = texture(gpu, size, DXGI_FORMAT_R32_TYPELESS)?;
     let (mut depth, mut input) = (None, None);
     let dsv = D3D11_DEPTH_STENCIL_VIEW_DESC {
         Format: DXGI_FORMAT_D32_FLOAT,
@@ -126,8 +126,8 @@ fn shade_constants(size: [u32; 2], frame: &Frame) -> Api<Uniform> {
 impl Targets {
     pub fn bytes(size: [u32; 2]) -> u64 {
         let area = |[w, h]: [u32; 2]| u64::from(w) * u64::from(h);
-        // Three full color attachments, depth and two flip buffers plus half-size AO.
-        4 * (6 * area(size) + area(half(size)))
+        // Three full color attachments, depth, shared BGRA8 output, plus half-size AO.
+        4 * (5 * area(size) + area(half(size)))
     }
 
     pub fn new(gpu: &Device, size: [u32; 2]) -> Win<Self> {
@@ -136,10 +136,10 @@ impl Targets {
             size,
             depth,
             depth_input,
-            normals: Color::new(gpu, size)?,
-            albedo: Color::new(gpu, size)?,
-            ao: Color::new(gpu, half(size))?,
-            shaded: Color::new(gpu, size)?,
+            normals: Color::new(gpu, size, COLOR)?,
+            albedo: Color::new(gpu, size, COLOR)?,
+            ao: Color::new(gpu, half(size), COLOR)?,
+            shaded: Color::new(gpu, size, output::OUTPUT_FORMAT)?,
         })
     }
 
@@ -159,7 +159,7 @@ impl Targets {
         }
     }
 
-    pub fn shade(&self, gpu: &Device, frame: &Frame) -> Api<()> {
+    pub fn shade(&self, gpu: &Device, frame: &Frame<'_>) -> Api<()> {
         let camera = frame.state.camera.as_ref().unwrap();
         gpu.uniform(&shade_constants(self.size, frame)?);
         let ctx = &gpu.ctx;
@@ -188,18 +188,13 @@ impl Targets {
         Ok(())
     }
 
-    pub fn composite(&self, gpu: &Device) -> Win<()> {
+    pub fn composite(&self, gpu: &Device, output: &SharedOutput) {
         gpu.viewport(self.size);
         unsafe {
-            let back: ID3D11Texture2D = gpu.swap.GetBuffer(0)?;
-            gpu.ctx.CopyResource(&back, &self.shaded.texture);
-            let mut rtv = None;
-            gpu.raw
-                .CreateRenderTargetView(&back, None, Some(&mut rtv))?;
+            gpu.ctx.CopyResource(output.texture(), &self.shaded.texture);
             gpu.ctx
-                .OMSetRenderTargets(Some(&[Some(required(rtv)?)]), &self.depth);
+                .OMSetRenderTargets(Some(&[Some(output.rtv().clone())]), &self.depth);
             gpu.ctx.OMSetDepthStencilState(&gpu.readonly, 0);
         }
-        Ok(())
     }
 }

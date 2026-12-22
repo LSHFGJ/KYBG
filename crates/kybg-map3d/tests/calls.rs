@@ -67,6 +67,10 @@ fn invalid_arguments_and_corrupt_packets() {
             KYBG_INVALID,
             kybg_view_v1_set_overlay(ptr::null_mut(), ptr::null())
         );
+        assert_eq!(
+            KYBG_INVALID,
+            kybg_view_v1_shared(ptr::null_mut(), ptr::null_mut())
+        );
         kybg_map3d_v1_close(tile);
         kybg_map3d_v1_world_close(ptr::null_mut());
         kybg_view_v1_destroy(ptr::null_mut());
@@ -157,6 +161,22 @@ fn check_stats(w: *mut KybgWorld) {
             (stats.queries, stats.loads, stats.evictions, stats.bytes)
         );
         kybg_map3d_v1_world_close(w);
+    }
+}
+
+#[cfg(not(windows))]
+#[test]
+fn native_creation_allows_zero_hwnd() {
+    let mut out = ptr::dangling_mut();
+    let desc = KybgViewDesc {
+        bytes: size_of::<KybgViewDesc>() as u32,
+        abi: 1,
+        child_hwnd: 0,
+        ..Default::default()
+    };
+    unsafe {
+        assert_eq!(KYBG_UNSUPPORTED, kybg_view_v1_create(&desc, &mut out));
+        assert!(out.is_null());
     }
 }
 

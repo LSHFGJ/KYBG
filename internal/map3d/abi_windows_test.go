@@ -36,10 +36,11 @@ func TestNativeInputGuards(t *testing.T) {
 	var v View
 	_, open := OpenTile(nil)
 	_, world := OpenWorld(nil, 1)
-	_, create := CreateView(ViewDesc{})
+	_, create := CreateView(ViewDesc{WidthPx: 16385})
 	_, focus := w.Neighborhood(nil)
 	_, _, present := v.PresentIfDirty()
-	for i, err := range []error{open, world, create, focus, present, tile.Cast(nil), w.QueryRayWorld(nil),
+	_, shared := v.SharedInfo()
+	for i, err := range []error{open, world, create, focus, present, shared, tile.Cast(nil), w.QueryRayWorld(nil),
 		w.LoadTile(0, 0), w.Clear(), v.BindWorld(nil), v.Append(nil), v.SeekMatchUs(0)} {
 		if !errors.Is(err, ErrInvalid) {
 			t.Errorf("operation %d: %v", i, err)
@@ -57,8 +58,8 @@ func TestNativeSignedResult(t *testing.T) {
 }
 
 func TestNativeProcNames(t *testing.T) {
-	procs := []*windows.LazyProc{tileOpen, tileCast, tileName, tileClose, worldOpen, worldLoad, worldEvict, worldNeighborhood, worldStats, worldQuery, worldClear, worldClose, viewCreate, viewBind, viewResize, viewCamera, viewAppend, viewSeek, viewPresent, viewDestroy, viewSetOverlay}
-	names := []string{"kybg_map3d_v1_open", "kybg_map3d_v1_cast", "kybg_map3d_v1_name", "kybg_map3d_v1_close", "kybg_map3d_v1_world_open", "kybg_map3d_v1_load_tile", "kybg_map3d_v1_evict", "kybg_map3d_v1_neighborhood", "kybg_map3d_v1_world_stats", "kybg_map3d_v1_query_ray_world", "kybg_map3d_v1_world_clear", "kybg_map3d_v1_world_close", "kybg_view_v1_create", "kybg_view_v1_bind_world", "kybg_view_v1_resize", "kybg_view_v1_camera", "kybg_view_v1_append", "kybg_view_v1_seek", "kybg_view_v1_present_if_dirty", "kybg_view_v1_destroy", "kybg_view_v1_set_overlay"}
+	procs := []*windows.LazyProc{tileOpen, tileCast, tileName, tileClose, worldOpen, worldLoad, worldEvict, worldNeighborhood, worldStats, worldQuery, worldClear, worldClose, viewCreate, viewBind, viewResize, viewCamera, viewAppend, viewSeek, viewPresent, viewShared, viewDestroy, viewSetOverlay}
+	names := []string{"kybg_map3d_v1_open", "kybg_map3d_v1_cast", "kybg_map3d_v1_name", "kybg_map3d_v1_close", "kybg_map3d_v1_world_open", "kybg_map3d_v1_load_tile", "kybg_map3d_v1_evict", "kybg_map3d_v1_neighborhood", "kybg_map3d_v1_world_stats", "kybg_map3d_v1_query_ray_world", "kybg_map3d_v1_world_clear", "kybg_map3d_v1_world_close", "kybg_view_v1_create", "kybg_view_v1_bind_world", "kybg_view_v1_resize", "kybg_view_v1_camera", "kybg_view_v1_append", "kybg_view_v1_seek", "kybg_view_v1_present_if_dirty", "kybg_view_v1_shared", "kybg_view_v1_destroy", "kybg_view_v1_set_overlay"}
 	for i, proc := range procs {
 		if proc == nil || proc.Name != names[i] {
 			t.Fatalf("proc %d: %v", i, proc)

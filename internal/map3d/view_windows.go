@@ -9,12 +9,14 @@ import (
 	"golang.org/x/sys/windows"
 )
 
-// CreateView fills in the v1 descriptor header. The caller owns the HWND.
+const maxViewDimension = 16384
+
+// CreateView fills in the v1 descriptor header for an offscreen shared view.
 func CreateView(desc ViewDesc) (*View, error) {
-	if desc.ChildHWND == 0 {
+	if desc.WidthPx > maxViewDimension || desc.HeightPx > maxViewDimension {
 		return nil, ErrInvalid
 	}
-	err := resolve(viewCreate, viewBind, viewResize, viewCamera, viewAppend, viewSeek, viewPresent, viewDestroy, viewSetOverlay)
+	err := resolve(viewCreate, viewBind, viewResize, viewCamera, viewAppend, viewSeek, viewPresent, viewShared, viewDestroy, viewSetOverlay)
 	if err != nil {
 		return nil, err
 	}
@@ -95,6 +97,15 @@ func (v *View) PresentIfDirty() (FrameStatus, Status, error) {
 		return status.err()
 	})
 	return frame, status, err
+}
+
+func (v *View) SharedInfo() (Shared, error) {
+	var info Shared
+	err := v.use(func(ptr uintptr) error {
+		code, _, _ := viewShared.Call(ptr, uintptr(unsafe.Pointer(&info)))
+		return Status(code).err()
+	})
+	return info, err
 }
 
 func (v *View) Close() error {

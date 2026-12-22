@@ -13,6 +13,7 @@ import (
 	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
 	"github.com/LSHFGJ/KYBG/internal/recorderclient"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/native"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -38,6 +39,7 @@ type app struct {
 	reviewFont        string
 	player            reviewPlayer
 	map3dCfg          map3dConfig
+	map3dTexture      *native.Texture
 	map3dPackDraft    string
 	map3dPackBrowsing bool
 	map3dPackStatus   string
@@ -63,7 +65,8 @@ func Run(options Options) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &app{pipe: options.Pipe, dir: options.RecordingDir, replayDir: options.ReplayDir, maxBytes: options.MaxBytes,
-		reserveBytes: options.ReserveBytes, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+		reserveBytes: options.ReserveBytes, ctx: ctx, cancel: cancel, done: make(chan struct{}),
+		map3dTexture: native.NewTexture()}
 	a.captureSettings.Store(&settings)
 	a.reviewFont = loadReviewFont()
 	mygo.Theme.SetSource(mygo.ThemeDark)
@@ -100,6 +103,7 @@ func (a *app) open() {
 		a.map3dCfg = cfg
 	}
 	a.prepareReview()
+	a.review.map3d.texture = a.ensureMap3DTexture()
 	a.ensureSignals()
 	a.syncBoundSignals()
 	a.window = mygo.NewWindow(mygo.WindowOptions{
@@ -118,11 +122,14 @@ func (a *app) open() {
 	go a.runRecorderStatus(a.ctx)
 }
 
-func (a *app) windowHandle() uintptr {
-	if a.window == nil {
-		return 0
+func (a *app) ensureMap3DTexture() *native.Texture {
+	if a.map3dTexture == nil {
+		a.map3dTexture = native.NewTexture()
 	}
-	return a.window.NativeHandle()
+	if a.review.map3d.texture == nil {
+		a.review.map3d.texture = a.map3dTexture
+	}
+	return a.map3dTexture
 }
 
 func (a *app) view() {

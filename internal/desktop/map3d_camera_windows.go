@@ -20,6 +20,7 @@ const (
 	map3dPanScale        = 0.0015
 	map3dZoomBase        = 0.88
 	map3dWheelNotch      = 120.0
+	map3dScrollNotchDIP  = 99.0 // Windows default 3 lines * 33 DIPs/line
 	map3dFOVYDeg         = 48.0
 	map3dMinNear         = 0.5
 	map3dNearScale       = 0.002
@@ -119,6 +120,16 @@ func (c *map3dCameraState) zoom(wheelDelta int) {
 		return
 	}
 	factor := math.Pow(map3dZoomBase, float64(wheelDelta)/map3dWheelNotch)
+	c.distance = clampFloat64(c.distance*factor, map3dMinDistance, map3dMaxDistance)
+	c.generation++
+}
+
+// zoomScroll applies a MyGo ScrollEvent vertical delta (negative = wheel up = zoom in).
+func (c *map3dCameraState) zoomScroll(dy float32) {
+	if dy == 0 {
+		return
+	}
+	factor := math.Pow(map3dZoomBase, float64(-dy)/map3dScrollNotchDIP)
 	c.distance = clampFloat64(c.distance*factor, map3dMinDistance, map3dMaxDistance)
 	c.generation++
 }

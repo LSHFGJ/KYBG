@@ -239,8 +239,6 @@ func (a *app) reviewPreview() {
 	})
 	ui.Dynamic(func() {
 		if a.sig.map3dMode.Get() == map3dModeVideo {
-			a.review.map3d.overlaySnapshot = nil
-			a.review.map3d.host.hide()
 			a.reviewVideoSurface(heightVal)
 			return
 		}
