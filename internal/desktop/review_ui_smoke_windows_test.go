@@ -206,8 +206,34 @@ func exerciseTableAndResize(t *testing.T, tt *ui.Tester) {
 	t.Helper()
 	_ = tt.Click(locales.StarThisGame())
 	tt.Frame()
+	checkSidebarColumnsVisible(t, tt)
+	if splitter, ok := tt.Find(locales.ResizeMatchHistory()); ok {
+		mid := ui.Point{X: splitter.X + splitter.W/2, Y: splitter.Y + splitter.H/2}
+		tt.Drag(mid, ui.Point{X: mid.X + 80, Y: mid.Y})
+		tt.Frame()
+		tt.Drag(ui.Point{X: mid.X + 80, Y: mid.Y}, mid)
+		tt.Frame()
+		checkSidebarColumnsVisible(t, tt)
+	}
 	tt.Resize(1400, 760)
 	tt.Frame()
 	tt.Resize(1080, 540)
 	tt.Frame()
+	checkSidebarColumnsVisible(t, tt)
+}
+
+func checkSidebarColumnsVisible(t *testing.T, tt *ui.Tester) {
+	t.Helper()
+	history, ok := tt.Find(locales.MatchHistory())
+	if !ok {
+		t.Fatalf("match history sidebar not found")
+	}
+	star, ok := tt.Find(locales.StarThisGame())
+	if !ok || star.X < history.X || star.X+star.W > history.X+history.W {
+		t.Fatalf("star column out of sidebar bounds: star=%+v history=%+v", star, history)
+	}
+	played, ok := tt.Find(locales.PlayedColumn())
+	if !ok || played.X < history.X || played.X+played.W > history.X+history.W {
+		t.Fatalf("played column out of sidebar bounds: played=%+v history=%+v", played, history)
+	}
 }

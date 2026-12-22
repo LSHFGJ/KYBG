@@ -108,20 +108,22 @@ func (a *app) reviewVideoSurface(heightVal *ui.Memo[float32]) {
 }
 
 func (a *app) reviewVideoSurfaceBox(heightVal *ui.Memo[float32]) ui.Element {
+	var onRightClick func(ui.PointerEvent)
 	surface := ui.Box().Style(
 		s.Height(func() s.Length { return s.Px(heightVal.Get()) }),
 		s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Background(sunbeam.Substrate),
-	).Children(func() {
+	)
+	surface.Children(func() {
+		onRightClick = a.attachVideoContextMenu(surface)
 		ui.Dynamic(func() {
 			_ = a.sig.review.Get()
-			a.reviewVideoContent()
+			a.reviewVideoContent(onRightClick)
 		})
 	})
-	a.attachVideoContextMenu(surface)
 	return surface
 }
 
-func (a *app) reviewVideoContent() {
+func (a *app) reviewVideoContent(onRightClick func(ui.PointerEvent)) {
 	r := &a.review
 	p := &r.preview
 	switch {
@@ -135,7 +137,7 @@ func (a *app) reviewVideoContent() {
 		player := p.player
 		a.reviewVideoErrorWatch(player)
 		a.reviewVideoRefreshEffect(player)
-		a.reviewVideoClickTarget(player)
+		a.reviewVideoClickTarget(player, onRightClick)
 		ui.Video(player).Fit(ui.Contain).Key(r.selected.ID).Style(
 			s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
 		).IgnoreInput(true)
@@ -199,12 +201,15 @@ func previewRefreshDelay(player *ui.VideoPlayer, refreshUntil, now time.Time) ti
 	return 0
 }
 
-func (a *app) reviewVideoClickTarget(player *ui.VideoPlayer) ui.Element {
+func (a *app) reviewVideoClickTarget(player *ui.VideoPlayer, onRightClick func(ui.PointerEvent)) ui.Element {
 	target := ui.ButtonBase().Role(ui.RoleButton).Style(
 		s.Cursor(s.CursorPointer),
 		s.Position(s.Absolute), s.Top(0), s.Right(0), s.Bottom(0), s.Left(0),
 	)
 	target.OnClick(func() { a.toggleReviewVideo(player) })
+	if onRightClick != nil {
+		target.OnPointer(onRightClick)
+	}
 	return target.Label(func() string {
 		if player.IsPlaying() {
 			return locales.Pause()

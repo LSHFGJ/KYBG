@@ -49,13 +49,17 @@ func (a *app) reviewMatchTableView(widthVal *ui.Memo[float32]) {
 	a.syncReviewTableSelection(state)
 	hasRows := ui.NewMemo(func() bool { _ = a.sig.catalog.Get(); return len(a.review.recordings) > 0 })
 	colKey := ui.NewMemo(func() string { return reviewVisibleColumnKey(widthVal.Get()) })
-	ui.Themed(themeSig).Style(s.Grow(1), s.Background(s.Transparent)).Children(func() {
-		ui.Dynamic(func() {
+	ui.Themed(themeSig).Style(s.Grow(1), s.MinHeight(0), s.Overflow(s.Clip), s.Background(s.Transparent)).Children(func() {
+		ui.DynamicOn(func() string {
 			if !hasRows.Get() {
+				return ""
+			}
+			return colKey.Get()
+		}, func(key string) {
+			if key == "" {
 				ui.Text(locales.NoMatches()).Style(s.TextColor(func() s.Color { return sunbeam.Colors().MutedForeground }))
 				return
 			}
-			_ = colKey.Get()
 			a.buildReviewTable(widthVal, tick)
 		})
 	})
@@ -93,12 +97,11 @@ func (a *app) buildReviewTable(widthVal *ui.Memo[float32], tick *ui.Signal[uint6
 		return reviewTableRows(reviewTableProps{Recordings: a.review.recordings, Stats: a.review.summaries}, state.sort.Get())
 	}
 	tb := ui.Table(items, func(row reviewTableRow) string { return row.ID }, specs, a.reviewTableCell(columns, offsets, tick))
-	tb.Sort(state.sort).Select(state.selected).RowHeight(11 * sunbeam.SpaceUnit).
+	tb.Sort(state.sort).Select(state.selected).RowHeight(11*sunbeam.SpaceUnit).
 		RowLabel(reviewTableRowLabel).HeaderCell(reviewTableHeaderCell(columns)).
-		Style(s.Grow(1)).Label(locales.MatchRecords())
+		ScrollbarAxes(false, true).Style(s.Grow(1)).Label(locales.MatchRecords())
 	p := ui.Untrack(sunbeam.Colors)
-	tb.Rows.SelectionColor(p.FlatFace)
-	tb.Rows.SelectionTextColor(p.Foreground)
+	tb.Rows.SelectionColor(p.FlatFace).SelectionTextColor(p.Foreground)
 	tb.Disabled(func() bool { _ = a.sig.review.Get(); return a.review.busy })
 }
 
@@ -112,14 +115,12 @@ func reviewVisibleColumnKey(width float32) string {
 }
 
 func reviewTableSpecs(columns []reviewColumn, width float32) ([]ui.TableColumn, []float32) {
-	specs := reviewColumnSpecs(columns, width)
-	offsets := make([]float32, len(specs))
+	specs, offsets := reviewColumnSpecs(columns, width), make([]float32, len(columns))
 	for i := 1; i < len(specs); i++ {
 		offsets[i] = offsets[i-1] + specs[i-1].Width
 	}
 	last := len(specs) - 1
-	specs[last].MinWidth = specs[last].Width
-	specs[last].Width = 0
+	specs[last].MinWidth, specs[last].Width = max(60, columns[last].Width+sunbeam.SpaceTileInset), 0
 	return specs, offsets
 }
 
@@ -129,7 +130,7 @@ func reviewTableRowLabel(row reviewTableRow) string {
 
 func reviewTableHeaderCell(columns []reviewColumn) func(ui.Element, int) {
 	return func(cell ui.Element, col int) {
-		inset := ui.Current().Theme().Space(2.5) + sunbeam.SpaceTileInset
+		inset := ui.Untrack(ui.Current().Theme).Space(2.5) + sunbeam.SpaceTileInset
 		if col == 0 {
 			cell.Style(s.PaddingLeft(inset))
 		}

@@ -21,7 +21,10 @@ type reviewColumn struct {
 	name func() string
 }
 
-const reviewPlaceWidth = 23 * sunbeam.SpaceUnit
+const (
+	reviewPlaceWidth    = 23 * sunbeam.SpaceUnit
+	reviewTableBarWidth = 14 // MyGo 1.0 default ScrollbarStyle.TrackWidth reserved by ui.Table.
+)
 
 var reviewColumns = []reviewColumn{
 	{ui.TableColumn{ID: "starred", Width: 10 * sunbeam.SpaceUnit, Align: style.Center}, locales.StarredColumn},
@@ -40,14 +43,14 @@ var reviewColumns = []reviewColumn{
 var reviewHidePriority = []string{"map", "survival", "perspective", "queue", "assists", "knockdowns"}
 
 func reviewColumnsWidth(columns []reviewColumn) float32 {
-	w := 2 * sunbeam.SpaceTileInset
+	w := 2*sunbeam.SpaceTileInset + reviewTableBarWidth
 	for _, col := range columns {
 		w += col.Width
 	}
 	return w
 }
 func reviewHistoryWidthRange(windowWidth float32) (float32, float32) {
-	minimum := 2 * sunbeam.SpaceTileInset
+	minimum := 2*sunbeam.SpaceTileInset + reviewTableBarWidth
 	for _, col := range reviewColumns {
 		if !slices.Contains(reviewHidePriority, col.ID) {
 			minimum += col.Width
