@@ -28,7 +28,7 @@ func TestTimelineMarkerColorAvoidsPrimaryYellow(t *testing.T) {
 
 func TestComputeTimelineLayoutCompactAndExpanded(t *testing.T) {
 	compact := computeTimelineLayout(600, false)
-	if compact.headerWidth != 0 || compact.zonesH != 0 {
+	if compact.zonesH != 0 || compact.trackLeft != timelineTrackPadX {
 		t.Fatalf("unexpected compact layout: %+v", compact)
 	}
 	if compact.totalH != timelineRulerHeight+timelineCompactLaneHeight {
@@ -36,11 +36,30 @@ func TestComputeTimelineLayoutCompactAndExpanded(t *testing.T) {
 	}
 
 	expanded := computeTimelineLayout(600, true)
-	if expanded.headerWidth != timelineHeaderWidth || expanded.zonesH != timelineZoneLaneHeight {
+	if expanded.zonesH != timelineZoneOverlayHeight || expanded.rulerH != timelineExpandedRulerH {
 		t.Fatalf("unexpected expanded layout: %+v", expanded)
 	}
-	if expanded.eventsY != expanded.zonesY+expanded.zonesH || expanded.trackWidth <= 0 {
+	if expanded.trackLeft != timelineTrackPadX || expanded.trackWidth != compact.trackWidth {
+		t.Fatalf("expanded mode should keep full track width without left header: %+v vs %+v", expanded, compact)
+	}
+	if expanded.eventsY != expanded.rulerH || expanded.totalH != timelineExpandedRulerH+timelineEventLaneHeight {
 		t.Fatalf("invalid expanded geometry: %+v", expanded)
+	}
+}
+
+func TestTimelinePhaseBlueProgression(t *testing.T) {
+	for _, palette := range []*sunbeam.Palette{sunbeam.Light(), sunbeam.Dark()} {
+		var prevWashA, prevTopA uint8
+		for i := range 8 {
+			wash, topBar, _ := timelinePhaseColors(palette, i, 8)
+			if wash == palette.Primary || topBar == palette.Primary {
+				t.Fatalf("phase %d must not use Primary yellow", i)
+			}
+			if i > 0 && (wash.A <= prevWashA || topBar.A <= prevTopA) {
+				t.Fatalf("phase %d blue alpha did not deepen: wash %d<=%d top %d<=%d", i, wash.A, prevWashA, topBar.A, prevTopA)
+			}
+			prevWashA, prevTopA = wash.A, topBar.A
+		}
 	}
 }
 

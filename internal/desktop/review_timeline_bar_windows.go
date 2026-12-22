@@ -14,11 +14,11 @@ import (
 const (
 	timelineControlButtonSize float32 = 7 * sunbeam.SpaceUnit   // 28 DIP compact round control
 	timelineControlIconSize   float32 = 3.5 * sunbeam.SpaceUnit // 14 DIP
-	timelineRulerHeight       float32 = 5 * sunbeam.SpaceUnit   // 20 DIP
+	timelineRulerHeight       float32 = 5.5 * sunbeam.SpaceUnit // 22 DIP compact zone+time ruler
+	timelineZoneOverlayHeight float32 = 3.5 * sunbeam.SpaceUnit // 14 DIP labeled zone band in tracks mode
+	timelineExpandedRulerH    float32 = 8 * sunbeam.SpaceUnit   // 32 DIP fused zone+time ruler
 	timelineCompactLaneHeight float32 = 7 * sunbeam.SpaceUnit   // 28 DIP
-	timelineZoneLaneHeight    float32 = 6.5 * sunbeam.SpaceUnit // 26 DIP
-	timelineEventLaneHeight   float32 = 8 * sunbeam.SpaceUnit   // 32 DIP
-	timelineHeaderWidth       float32 = 22 * sunbeam.SpaceUnit  // 88 DIP
+	timelineEventLaneHeight   float32 = 10 * sunbeam.SpaceUnit  // 40 DIP
 	timelineTrackPadX         float32 = 2.5 * sunbeam.SpaceUnit // 10 DIP
 	timelineClusterHitRadius  float32 = 3.5 * sunbeam.SpaceUnit // 14 DIP
 )
@@ -47,15 +47,13 @@ type reviewTimelineProps struct {
 }
 
 type timelineLayout struct {
-	headerWidth float32
-	trackLeft   float32
-	trackWidth  float32
-	rulerH      float32
-	zonesY      float32
-	zonesH      float32
-	eventsY     float32
-	eventsH     float32
-	totalH      float32
+	trackLeft  float32
+	trackWidth float32
+	rulerH     float32
+	zonesH     float32
+	eventsY    float32
+	eventsH    float32
+	totalH     float32
 }
 
 type timelineIconBtnSpec struct {
@@ -178,21 +176,19 @@ func styleTimelineControlButton(btn ui.Element, p *sunbeam.Palette, visual timel
 }
 
 func computeTimelineLayout(totalWidth float32, expanded bool) timelineLayout {
-	layout := timelineLayout{rulerH: timelineRulerHeight}
-	if expanded {
-		layout.headerWidth = timelineHeaderWidth
-		layout.zonesY = layout.rulerH
-		layout.zonesH = timelineZoneLaneHeight
-		layout.eventsY = layout.zonesY + layout.zonesH
-		layout.eventsH = timelineEventLaneHeight
-		layout.totalH = layout.eventsY + layout.eventsH
-	} else {
-		layout.eventsY = layout.rulerH
-		layout.eventsH = timelineCompactLaneHeight
-		layout.totalH = layout.eventsY + layout.eventsH
+	layout := timelineLayout{
+		rulerH:    timelineRulerHeight,
+		eventsH:   timelineCompactLaneHeight,
+		trackLeft: timelineTrackPadX,
 	}
-	layout.trackLeft = layout.headerWidth + timelineTrackPadX
-	layout.trackWidth = max(1, totalWidth-layout.trackLeft-timelineTrackPadX)
+	if expanded {
+		layout.zonesH = timelineZoneOverlayHeight
+		layout.rulerH = timelineExpandedRulerH
+		layout.eventsH = timelineEventLaneHeight
+	}
+	layout.eventsY = layout.rulerH
+	layout.totalH = layout.eventsY + layout.eventsH
+	layout.trackWidth = max(1, totalWidth-2*timelineTrackPadX)
 	return layout
 }
 
@@ -228,7 +224,7 @@ func handleTimelineCanvasInput(c *ui.Context, state *reviewTimelineState, in tim
 	}
 	canSeek := in.props.Ready && !in.props.Busy && in.props.Seek != nil
 	now := c.Now()
-	if in.canvas.Pressed() && (state.scrubbing || px >= in.layout.headerWidth) {
+	if in.canvas.Pressed() {
 		if !state.scrubbing && in.canvas.Clicked() && hoveredIdx >= 0 && len(in.clusters[hoveredIdx].Markers) > 1 {
 			state.pinCluster(in.clusters[hoveredIdx], in.layout.trackLeft+in.clusters[hoveredIdx].X)
 		} else if canSeek {
