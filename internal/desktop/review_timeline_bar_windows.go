@@ -243,36 +243,54 @@ func reviewTimelineCanvas(c *ui.Context, state *reviewTimelineState, props revie
 	renderTimelinePopover(c, state, timelinePopoverArgs{canvas, layout, laneClusters, props})
 }
 
-func handleTimelineCanvasInput(c *ui.Context, state *reviewTimelineState, in timelineInputArgs) timelineHoverHit {
+func hitTestTimelineCluster(in timelineInputArgs) (timelineHoverHit, float32) {
 	px, py, over := in.canvas.PointerPosition()
 	hit := timelineHoverHit{lane: -1, cluster: -1}
-	if over && py >= in.layout.laneY && px >= in.layout.trackLeft-timelineClusterHitRadius {
-		laneIdx := int((py - in.layout.laneY) / in.layout.laneH)
-		if laneIdx >= 0 && laneIdx < len(in.laneClusters) {
-			if ci := findNearestCluster(in.laneClusters[laneIdx], px-in.layout.trackLeft, timelineClusterHitRadius); ci >= 0 {
-				hit = timelineHoverHit{lane: laneIdx, cluster: ci}
-			}
-		}
+	if !over || py < in.layout.laneY || px < in.layout.trackLeft-timelineClusterHitRadius {
+		return hit, px
 	}
+	laneIdx := int((py - in.layout.laneY) / in.layout.laneH)
+	if laneIdx < 0 || laneIdx >= len(in.laneClusters) {
+		return hit, px
+	}
+	if ci := findNearestCluster(in.laneClusters[laneIdx], px-in.layout.trackLeft, timelineClusterHitRadius); ci >= 0 {
+		return timelineHoverHit{lane: laneIdx, cluster: ci}, px
+	}
+	return hit, px
+}
+
+func isMultiMarkerClusterHit(in timelineInputArgs, hit timelineHoverHit) bool {
+	return hit.cluster >= 0 && len(in.laneClusters[hit.lane][hit.cluster].Markers) > 1
+}
+
+func updateTimelineHover(c *ui.Context, state *reviewTimelineState, in timelineInputArgs) timelineHoverHit {
+	hit, _ := hitTestTimelineCluster(in)
+	if state.scrubbing {
+		return hit
+	}
+	if hit.cluster >= 0 {
+		cluster := in.laneClusters[hit.lane][hit.cluster]
+		state.hoverCluster(hit.lane, cluster, in.layout.trackLeft+cluster.X)
+	} else if !state.pinned {
+		state.noteHoverOut(c)
+	}
+	return hit
+}
+
+func handleTimelineCanvasInput(c *ui.Context, state *reviewTimelineState, in timelineInputArgs) timelineHoverHit {
+	hit, px := hitTestTimelineCluster(in)
 	canSeek := in.props.Ready && !in.props.Busy && in.props.Seek != nil
 	now := c.Now()
 	if in.canvas.Pressed() {
-		if !state.scrubbing && in.canvas.Clicked() && hit.cluster >= 0 && len(in.laneClusters[hit.lane][hit.cluster].Markers) > 1 {
+		if !state.scrubbing && in.canvas.Clicked() && isMultiMarkerClusterHit(in, hit) {
 			cluster := in.laneClusters[hit.lane][hit.cluster]
 			state.pinCluster(hit.lane, cluster, in.layout.trackLeft+cluster.X)
 		} else if canSeek {
 			state.closePopover()
-			target := timelineTimeForX(px-in.layout.trackLeft, in.layout.trackWidth, in.props.Duration)
-			state.updateScrub(now, target, in.props)
+			state.updateScrub(now, timelineTimeForX(px-in.layout.trackLeft, in.layout.trackWidth, in.props.Duration), in.props)
 		}
 	} else {
 		state.finishScrub(now, in.props)
 	}
-	if !state.scrubbing && hit.cluster >= 0 {
-		cluster := in.laneClusters[hit.lane][hit.cluster]
-		state.hoverCluster(hit.lane, cluster, in.layout.trackLeft+cluster.X)
-	} else if !state.scrubbing && !state.pinned {
-		state.noteHoverOut(c)
-	}
-	return hit
+	return updateTimelineHover(c, state, in)
 }

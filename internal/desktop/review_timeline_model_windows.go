@@ -198,9 +198,10 @@ func classifyPlayerReplayEvent(e pubgtelemetry.Event, playerID string) (timeline
 func extractFallbackReplayMarkers(replay *pubgtelemetry.Replay, duration time.Duration) []timelineMarker {
 	var all, kills []int
 	for i, e := range replay.Match.Events {
-		if e.Kind == pubgtelemetry.Kill {
+		switch e.Kind {
+		case pubgtelemetry.Kill:
 			all, kills = append(all, i), append(kills, i)
-		} else if e.Kind == pubgtelemetry.Knock {
+		case pubgtelemetry.Knock:
 			all = append(all, i)
 		}
 	}

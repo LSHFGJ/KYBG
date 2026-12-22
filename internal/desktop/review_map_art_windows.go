@@ -72,7 +72,7 @@ func reviewMapArtCandidates(packDir, exeDir, file string) []string {
 }
 
 func openReviewMapArt(packDir, exeDir, file string) (*os.File, error) {
-	var lastErr error = os.ErrNotExist
+	lastErr := os.ErrNotExist
 	for _, candidate := range reviewMapArtCandidates(packDir, exeDir, file) {
 		f, err := os.Open(candidate)
 		if err == nil {

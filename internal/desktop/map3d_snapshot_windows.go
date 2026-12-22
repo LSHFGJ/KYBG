@@ -59,18 +59,44 @@ func captureParentClientRect(parentHWND uintptr, crop map3dPixelRect) *ui.Bitmap
 	if parentHWND == 0 || crop.w <= 0 || crop.h <= 0 {
 		return nil
 	}
-	var client winRect
-	ok, _, _ := procMap3DGetClientRect.Call(parentHWND, uintptr(unsafe.Pointer(&client)))
-	cw, ch := int(client.Right-client.Left), int(client.Bottom-client.Top)
-	if ok == 0 || cw <= 0 || ch <= 0 {
+	cw, ch, ok := clientSize(parentHWND)
+	if !ok {
 		return nil
 	}
-	memDC, _, _ := procMap3DCreateCompatibleDC.Call(0)
+	memDC, hBmp, bits := createTopDownDIB(cw, ch)
 	if memDC == 0 {
 		return nil
 	}
-	defer func() { _, _, _ = procMap3DDeleteDC.Call(memDC) }()
+	defer func() {
+		_, _, _ = procMap3DDeleteObject.Call(hBmp)
+		_, _, _ = procMap3DDeleteDC.Call(memDC)
+	}()
 
+	oldObj, _, _ := procMap3DSelectObject.Call(memDC, hBmp)
+	defer func() { _, _, _ = procMap3DSelectObject.Call(memDC, oldObj) }()
+
+	if printed, _, _ := procMap3DPrintWindow.Call(parentHWND, memDC, winPWClientOnly|winPWRenderFullContent); printed == 0 {
+		return nil
+	}
+	img := copyBGRACropToNRGBA(unsafe.Slice((*byte)(bits), cw*ch*4), image.Pt(cw, ch), crop)
+	if img == nil {
+		return nil
+	}
+	return ui.NewBitmap(img)
+}
+
+func clientSize(hwnd uintptr) (int, int, bool) {
+	var client winRect
+	ok, _, _ := procMap3DGetClientRect.Call(hwnd, uintptr(unsafe.Pointer(&client)))
+	cw, ch := int(client.Right-client.Left), int(client.Bottom-client.Top)
+	return cw, ch, ok != 0 && cw > 0 && ch > 0
+}
+
+func createTopDownDIB(cw, ch int) (uintptr, uintptr, unsafe.Pointer) {
+	memDC, _, _ := procMap3DCreateCompatibleDC.Call(0)
+	if memDC == 0 {
+		return 0, 0, nil
+	}
 	info := bitmapInfo{
 		bmiHeader: bitmapInfoHeader{
 			biSize:        uint32(unsafe.Sizeof(bitmapInfoHeader{})),
@@ -87,23 +113,10 @@ func captureParentClientRect(parentHWND uintptr, crop map3dPixelRect) *ui.Bitmap
 		uintptr(unsafe.Pointer(&bits)), 0, 0,
 	)
 	if hBmp == 0 || bits == nil {
-		return nil
+		_, _, _ = procMap3DDeleteDC.Call(memDC)
+		return 0, 0, nil
 	}
-	defer func() { _, _, _ = procMap3DDeleteObject.Call(hBmp) }()
-
-	oldObj, _, _ := procMap3DSelectObject.Call(memDC, hBmp)
-	defer func() { _, _, _ = procMap3DSelectObject.Call(memDC, oldObj) }()
-
-	printed, _, _ := procMap3DPrintWindow.Call(parentHWND, memDC, winPWClientOnly|winPWRenderFullContent)
-	if printed == 0 {
-		return nil
-	}
-	src := unsafe.Slice((*byte)(bits), cw*ch*4)
-	img := copyBGRACropToNRGBA(src, image.Pt(cw, ch), crop)
-	if img == nil {
-		return nil
-	}
-	return ui.NewBitmap(img)
+	return memDC, hBmp, bits
 }
 
 func copyBGRACropToNRGBA(bgra []byte, size image.Point, crop map3dPixelRect) *image.NRGBA {

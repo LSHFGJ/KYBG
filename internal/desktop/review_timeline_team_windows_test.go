@@ -9,6 +9,16 @@ import (
 	"github.com/LSHFGJ/KYBG/internal/pubgtelemetry"
 )
 
+func assertPrimaryBravoLane(t *testing.T, lane timelineLane) {
+	t.Helper()
+	if lane.ID != "p2" || !lane.Primary || lane.Label != "Bravo" {
+		t.Fatalf("expected primary player first, got %+v", lane)
+	}
+	if len(lane.Markers) != 1 || lane.Markers[0].Kind != timelineKindSuccess || lane.Markers[0].Detail != "Bravo" {
+		t.Fatalf("unexpected primary lane markers: %+v", lane.Markers)
+	}
+}
+
 func TestExtractTeamTimelineLanes(t *testing.T) {
 	t0 := time.Date(2026, 12, 22, 10, 0, 0, 0, time.UTC)
 	duration := 20 * time.Minute
@@ -27,24 +37,15 @@ func TestExtractTeamTimelineLanes(t *testing.T) {
 				{At: t0.Add(9 * time.Minute), Kind: pubgtelemetry.Kill, Attacker: enemy, Victim: p3},
 			},
 		},
-		Teams: map[string]int{
-			"p1": 7, "p2": 7, "p3": 7, "e1": 12,
-		},
-		Players: map[string]pubgtelemetry.Player{
-			"p1": p1, "p2": p2, "p3": p3, "e1": enemy,
-		},
+		Teams:   map[string]int{"p1": 7, "p2": 7, "p3": 7, "e1": 12},
+		Players: map[string]pubgtelemetry.Player{"p1": p1, "p2": p2, "p3": p3, "e1": enemy},
 	}
 
 	lanes := extractTeamTimelineLanes(replay, "p2", duration)
 	if len(lanes) != 3 {
 		t.Fatalf("got %d lanes, want 3", len(lanes))
 	}
-	if lanes[0].ID != "p2" || !lanes[0].Primary || lanes[0].Label != "Bravo" {
-		t.Fatalf("expected primary player first, got %+v", lanes[0])
-	}
-	if len(lanes[0].Markers) != 1 || lanes[0].Markers[0].Kind != timelineKindSuccess || lanes[0].Markers[0].Detail != "Bravo" {
-		t.Fatalf("unexpected primary lane markers: %+v", lanes[0].Markers)
-	}
+	assertPrimaryBravoLane(t, lanes[0])
 	if lanes[1].ID != "p1" || lanes[2].ID != "p3" {
 		t.Fatalf("expected alphabetical teammate order, got %s then %s", lanes[1].ID, lanes[2].ID)
 	}

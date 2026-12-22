@@ -75,14 +75,35 @@ func TestZoneLabelCandidates(t *testing.T) {
 	}
 }
 
+type scrubExpect struct {
+	playing  bool
+	toggles  int
+	seeks    int
+	lastSeek time.Duration
+}
+
+func assertScrubStatus(t *testing.T, got, want scrubExpect) {
+	t.Helper()
+	if got != want {
+		t.Fatalf("scrub state = %+v, want %+v", got, want)
+	}
+}
+
+func assertDisplayPos(t *testing.T, state *reviewTimelineState, actual time.Duration) func(want time.Duration, now time.Time) {
+	return func(want time.Duration, now time.Time) {
+		t.Helper()
+		if got := state.displayPosition(actual, 10*time.Minute, now); got != want {
+			t.Fatalf("displayPosition = %v, want %v", got, want)
+		}
+	}
+}
+
 func TestTimelineScrubEliminatesJitter(t *testing.T) {
 	var seeks []time.Duration
-	toggles := 0
-	playing := true
-	duration := 10 * time.Minute
+	toggles, playing := 0, true
 	makeProps := func() reviewTimelineProps {
 		return reviewTimelineProps{
-			Duration: duration,
+			Duration: 10 * time.Minute,
 			Playing:  playing,
 			Ready:    true,
 			Seek:     func(d time.Duration) { seeks = append(seeks, d) },
@@ -92,39 +113,27 @@ func TestTimelineScrubEliminatesJitter(t *testing.T) {
 			},
 		}
 	}
+	snapshot := func() scrubExpect {
+		var last time.Duration
+		if len(seeks) > 0 {
+			last = seeks[len(seeks)-1]
+		}
+		return scrubExpect{playing: playing, toggles: toggles, seeks: len(seeks), lastSeek: last}
+	}
 
 	var state reviewTimelineState
 	t0 := time.Date(2026, 12, 21, 12, 0, 0, 0, time.UTC)
 
-	// Start drag while playing: pauses playback and sends initial seek.
 	state.updateScrub(t0, 2*time.Minute, makeProps())
-	if playing || toggles != 1 || len(seeks) != 1 || seeks[0] != 2*time.Minute {
-		t.Fatalf("unexpected scrub start: playing=%v toggles=%d seeks=%v", playing, toggles, seeks)
-	}
-	// Lagging Media Foundation position (30s) must not pull playhead back.
-	if got := state.displayPosition(30*time.Second, duration, t0.Add(16*time.Millisecond)); got != 2*time.Minute {
-		t.Fatalf("displayPosition = %v, want 2m0s", got)
-	}
+	assertScrubStatus(t, snapshot(), scrubExpect{playing: false, toggles: 1, seeks: 1, lastSeek: 2 * time.Minute})
+	assertDisplayPos(t, &state, 30*time.Second)(2*time.Minute, t0.Add(16*time.Millisecond))
 
-	// Move within throttle gap: optimistic position updates, Seek is throttled.
 	state.updateScrub(t0.Add(16*time.Millisecond), 3*time.Minute, makeProps())
-	if len(seeks) != 1 {
-		t.Fatalf("expected seek to be throttled within gap, got %v", seeks)
-	}
-	if got := state.displayPosition(30*time.Second, duration, t0.Add(16*time.Millisecond)); got != 3*time.Minute {
-		t.Fatalf("displayPosition = %v, want 3m0s", got)
-	}
+	assertScrubStatus(t, snapshot(), scrubExpect{playing: false, toggles: 1, seeks: 1, lastSeek: 2 * time.Minute})
+	assertDisplayPos(t, &state, 30*time.Second)(3*time.Minute, t0.Add(16*time.Millisecond))
 
-	// Release: fires exact final Seek(3m), resumes playback, holds against stale 30s.
 	state.finishScrub(t0.Add(25*time.Millisecond), makeProps())
-	if !playing || toggles != 2 || len(seeks) != 2 || seeks[1] != 3*time.Minute {
-		t.Fatalf("unexpected scrub finish: playing=%v toggles=%d seeks=%v", playing, toggles, seeks)
-	}
-	if got := state.displayPosition(30*time.Second, duration, t0.Add(100*time.Millisecond)); got != 3*time.Minute {
-		t.Fatalf("expected hold against stale position, got %v", got)
-	}
-	// Once player catches up within tolerance, live position takes over.
-	if got := state.displayPosition(3*time.Minute+50*time.Millisecond, duration, t0.Add(120*time.Millisecond)); got != 3*time.Minute+50*time.Millisecond {
-		t.Fatalf("expected live catch-up position, got %v", got)
-	}
+	assertScrubStatus(t, snapshot(), scrubExpect{playing: true, toggles: 2, seeks: 2, lastSeek: 3 * time.Minute})
+	assertDisplayPos(t, &state, 30*time.Second)(3*time.Minute, t0.Add(100*time.Millisecond))
+	assertDisplayPos(t, &state, 3*time.Minute+50*time.Millisecond)(3*time.Minute+50*time.Millisecond, t0.Add(120*time.Millisecond))
 }

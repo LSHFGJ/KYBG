@@ -4,8 +4,21 @@ package desktop
 
 import (
 	"image"
+	"image/color"
 	"testing"
 )
+
+type pixelExpect struct {
+	pt   image.Point
+	want color.NRGBA
+}
+
+func assertNRGBAPixel(t *testing.T, img *image.NRGBA, exp pixelExpect) {
+	t.Helper()
+	if got := img.NRGBAAt(exp.pt.X, exp.pt.Y); got != exp.want {
+		t.Fatalf("pixel (%d,%d) = %+v, want %+v", exp.pt.X, exp.pt.Y, got, exp.want)
+	}
+}
 
 func TestCopyBGRACropToNRGBA(t *testing.T) {
 	// 3x2 BGRA image: pixel (1,1) = B:10, G:20, R:30, A:0; pixel (2,1) = B:40, G:50, R:60, A:128.
@@ -24,12 +37,8 @@ func TestCopyBGRACropToNRGBA(t *testing.T) {
 	if img.Bounds() != image.Rect(0, 0, 2, 1) {
 		t.Fatalf("got bounds %v, want (0,0)-(2,1)", img.Bounds())
 	}
-	if got := img.NRGBAAt(0, 0); got.R != 30 || got.G != 20 || got.B != 10 || got.A != 255 {
-		t.Fatalf("pixel (0,0) = %+v, want {R:30 G:20 B:10 A:255}", got)
-	}
-	if got := img.NRGBAAt(1, 0); got.R != 60 || got.G != 50 || got.B != 40 || got.A != 255 {
-		t.Fatalf("pixel (1,0) = %+v, want {R:60 G:50 B:40 A:255}", got)
-	}
+	assertNRGBAPixel(t, img, pixelExpect{image.Pt(0, 0), color.NRGBA{R: 30, G: 20, B: 10, A: 255}})
+	assertNRGBAPixel(t, img, pixelExpect{image.Pt(1, 0), color.NRGBA{R: 60, G: 50, B: 40, A: 255}})
 	if empty := copyBGRACropToNRGBA(src, image.Pt(3, 2), map3dPixelRect{x: 5, y: 5, w: 2, h: 2}); empty != nil {
 		t.Fatalf("expected nil for out-of-bounds crop, got %+v", empty)
 	}
