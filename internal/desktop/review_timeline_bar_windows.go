@@ -3,7 +3,6 @@
 package desktop
 
 import (
-	"fmt"
 	"time"
 
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
@@ -128,9 +127,6 @@ func reviewTimelinePlayButton(c *ui.Context, props reviewTimelineProps, canEdit 
 }
 
 func reviewTimelineTransportRight(c *ui.Context, state *reviewTimelineState, props reviewTimelineProps) {
-	if count := len(activeTimelineMarkers(state.teamMode, props)); count > 0 {
-		sunbeam.Badge(c, fmt.Sprintf("%d events", count))
-	}
 	reviewTimelineScopeToggle(c, state, len(props.TeamLanes) > 1)
 }
 

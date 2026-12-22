@@ -39,6 +39,8 @@ func drawTimelineCanvas(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
 	})
 }
 
+const timelineLabelPadX float32 = 3
+
 func drawTimelineRuler(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
 	p, l := d.palette, d.layout
 	drawPhaseBands(pt, r, d)
@@ -51,7 +53,7 @@ func drawTimelineRuler(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
 			tickH = 5.5
 			if tx+34 < r.X+r.W {
 				_, th := pt.MeasureText(0, ui.Span{Text: tick.Label, Size: 10})
-				pt.Text(tx+3, timeBandY+(timeBandH-th)/2+0.5, tick.Label, 10, p.MutedForeground)
+				pt.Text(tx+timelineLabelPadX, timeBandY+(timeBandH-th)/2+0.5, tick.Label, 10, p.MutedForeground)
 			}
 		}
 		pt.Line(tx, r.Y+l.rulerH-tickH, tx, r.Y+l.rulerH, sunbeam.SpaceHairline, p.Faint)
@@ -117,7 +119,7 @@ func drawZoneBandLabel(pt *ui.Painter, spec zoneLabelSpec) {
 		tw, th := pt.MeasureText(0, ui.Span{Text: text, Size: fontSize})
 		// All-caps labels carry no descenders; offset slightly down to center cap height optically.
 		textY := spec.box.Y + (spec.box.H-th)/2 + fontSize*0.14
-		padX := float32(4)
+		padX := timelineLabelPadX
 		if tw+2*padX <= spec.box.W {
 			pt.Text(spec.box.X+padX, textY, text, fontSize, spec.color)
 			return

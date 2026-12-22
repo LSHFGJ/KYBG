@@ -17,8 +17,6 @@ import (
 )
 
 type reviewState struct {
-	calibrationOpen                bool
-	alignmentOpen                  bool
 	importMenu, importOpen         bool
 	importLocal                    bool
 	busy, settingsOpen             bool
@@ -50,15 +48,16 @@ type reviewState struct {
 	loaded                         bool
 	message, path, matchID, player string
 	root                           string
-	anchorID                       [2]string
-	anchorPosition                 [2]string
-	eventPage                      int
 	recorderStatusOpen             bool
 	recorderStatusBounds           ui.Rect
 	titleNoticeOpen                bool
 	titleNoticeBounds              ui.Rect
 	importMenuBounds               ui.Rect
 	accountMenuBounds              ui.Rect
+	previewMenuOpen                bool
+	previewMenuPos                 ui.Point
+	previewOrigin                  ui.Point
+	previewMenuBounds              ui.Rect
 	timeline                       reviewTimelineState
 	map3d                          map3dState
 }
@@ -132,17 +131,15 @@ func (a *app) applyReviewRecordings(recordings []recordinglibrary.Recording) {
 	r.map3d.onRecordingChanged()
 	r.timeline.reset()
 	r.selected, r.data, r.loaded = recordinglibrary.Recording{}, matchreview.Review{}, false
-	r.importMenu, r.importOpen, r.alignmentOpen = false, false, false
+	r.importMenu, r.importOpen, r.previewMenuOpen = false, false, false
 }
 
 func (a *app) selectReviewRecording(recording recordinglibrary.Recording) {
 	r := &a.review
 	a.player.stop()
 	r.selected, r.data, r.loaded = recording, matchreview.Review{}, false
-	r.importMenu, r.importOpen, r.alignmentOpen = false, false, false
+	r.importMenu, r.importOpen, r.previewMenuOpen = false, false, false
 	r.path, r.matchID, r.player = "", "", a.reviewAccounts.defaultPlayer(recording)
-	r.anchorID, r.anchorPosition = [2]string{}, [2]string{}
-	r.eventPage, r.calibrationOpen = 0, false
 	r.map3d.onRecordingChanged()
 	r.timeline.reset()
 	if r.map3d.mode != map3dModeVideo {
@@ -163,17 +160,9 @@ func (a *app) selectReviewRecording(recording recordinglibrary.Recording) {
 
 func (a *app) setReviewData(data matchreview.Review) {
 	r := &a.review
-	r.data, r.loaded, r.eventPage = data, true, 0
+	r.data, r.loaded = data, true
 	r.player = data.Player
 	a.loadReviewSummary(data)
-	r.anchorID, r.anchorPosition = [2]string{}, [2]string{}
-	for i, anchor := range data.Anchors {
-		if i == 2 {
-			break
-		}
-		r.anchorID[i] = anchor.EventID
-		r.anchorPosition[i] = formatReviewTime(anchor.Position)
-	}
 	if r.map3d.mode != map3dModeVideo {
 		a.ensureMap3DReplay()
 		a.ensureMap3DWorld()
@@ -224,20 +213,6 @@ func (a *app) importReview(local bool) {
 		r.message = locales.TelemetryFetching()
 		a.window.Invalidate()
 	}
-}
-
-func (a *app) alignReview() {
-	r := &a.review
-	anchors, err := reviewAnchors(r.anchorID, r.anchorPosition)
-	if err != nil {
-		r.message = err.Error()
-		return
-	}
-	service, id := r.service, r.selected.ID
-	a.reviewWork(func() (func(), error) {
-		data, err := service.Align(id, anchors)
-		return func() { a.setReviewData(data); a.review.message = locales.SavedAlignment() }, err
-	})
 }
 
 func (a *app) playReview(eventID string) {

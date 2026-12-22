@@ -65,3 +65,21 @@ func TestReviewAccountRemovalRequiresManualSource(t *testing.T) {
 		t.Fatal("manual account should be removed")
 	}
 }
+
+func TestReviewAccountsIsEmpty(t *testing.T) {
+	if !(&reviewAccounts{}).isEmpty() {
+		t.Fatal("zero-value accounts should be empty")
+	}
+	if (&reviewAccounts{showAll: true}).isEmpty() {
+		t.Fatal("showAll mode should not be empty")
+	}
+	if (&reviewAccounts{active: "Player"}).isEmpty() {
+		t.Fatal("active account should not be empty")
+	}
+	if (&reviewAccounts{manual: []string{"Player"}}).isEmpty() {
+		t.Fatal("manual profile should not be empty")
+	}
+	if (&reviewAccounts{owners: []matchsignal.ReplayOwner{{Player: "Player"}}}).isEmpty() {
+		t.Fatal("discovered owner should not be empty")
+	}
+}

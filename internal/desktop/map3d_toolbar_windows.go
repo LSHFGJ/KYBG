@@ -19,8 +19,6 @@ func (a *app) map3dToolbar(c *ui.Context) {
 		a.map3dFloorControl(c, m)
 		a.map3dResetControl(c, m)
 		a.map3dLOSControls(c, m)
-		ui.Spacer(c).Grow(1)
-		sunbeam.Badge(c, a.map3dStatusBadgeText())
 	})
 }
 
@@ -76,30 +74,5 @@ func (a *app) map3dLOSControls(c *ui.Context, m *map3dState) {
 	}
 	if m.losEnabled && m.losText != "" {
 		sunbeam.Badge(c, m.losText)
-	}
-}
-
-func (a *app) map3dStatusBadgeText() string {
-	m := &a.review.map3d
-	name := a.activeMap3DName()
-	prefix := ""
-	if name != "" {
-		prefix = reviewMapName(name) + " · "
-	}
-	switch {
-	case a.review.selected.ID == "":
-		return map3dChooseRecordingText
-	case m.replayLoading:
-		return prefix + "Loading telemetry"
-	case m.loaded == nil:
-		return prefix + "No telemetry"
-	case m.worldLoading:
-		return prefix + "Loading tiles"
-	case m.world != nil:
-		return prefix + map3dReadyText(m.camera)
-	case m.worldErr != "":
-		return prefix + "Pack unavailable"
-	default:
-		return prefix + "Idle"
 	}
 }

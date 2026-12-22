@@ -66,7 +66,7 @@ func (a *app) reviewTitleBarNoticeControl(c *ui.Context, notice reviewTitleNotic
 		trigger.Background(sunbeam.Colors(c).FlatFaceHover)
 	}
 	panel := renderReviewTitleNoticePopover(c, reviewTitlePopoverProps{trigger, &state.open, notice})
-	if panel.Dismissed() || a.review.settingsOpen || a.review.importOpen || a.review.alignmentOpen {
+	if panel.Dismissed() || a.review.settingsOpen || a.review.importOpen {
 		*state = reviewTitleNoticeState{hoverDismissed: hovered}
 		a.review.titleNoticeOpen = false
 		a.review.titleNoticeBounds = ui.Rect{}

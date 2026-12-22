@@ -28,6 +28,7 @@ func TestHasMap3DOverlayOpenFloatingPopovers(t *testing.T) {
 		{"account menu overlapping", reviewState{accountMenu: true, accountMenuBounds: ui.Rect{X: 260, Y: 420, W: 240, H: 150}}, true},
 		{"timeline popover below viewport", reviewState{timeline: reviewTimelineState{popoverOpen: true, popoverBounds: ui.Rect{X: 520, Y: 460, W: 240, H: 100}}}, false},
 		{"timeline popover overlapping", reviewState{timeline: reviewTimelineState{popoverOpen: true, popoverBounds: ui.Rect{X: 520, Y: 380, W: 240, H: 100}}}, true},
+		{"preview context menu overlapping", reviewState{previewMenuOpen: true, previewMenuBounds: ui.Rect{X: 540, Y: 180, W: 176, H: 40}}, true},
 		{"modal dialog open", reviewState{settingsOpen: true}, true},
 	}
 

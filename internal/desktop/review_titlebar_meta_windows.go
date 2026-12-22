@@ -34,7 +34,7 @@ type reviewTitleMatchInfo struct {
 }
 
 func resolveReviewTitleNotice(r *reviewState) reviewTitleNotice {
-	if r.settingsOpen || r.importOpen || r.alignmentOpen {
+	if r.settingsOpen || r.importOpen {
 		return reviewTitleNotice{}
 	}
 	if r.message != "" {

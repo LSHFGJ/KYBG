@@ -44,7 +44,6 @@ func (a *app) reviewView(c *ui.Context) {
 	})
 	a.reviewSettingsDialog(c)
 	a.reviewImportDialog(c)
-	a.reviewAlignmentDialog(c)
 	sunbeam.Dialog(c, &r.accountDialog, locales.AddReviewAccount(), func() {
 		a.reviewAccountForm(c)
 	})
@@ -119,9 +118,11 @@ func (a *app) toggleReviewStar(id string) {
 func (a *app) reviewPane(c *ui.Context) {
 	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 		a.reviewTitleBar(c)
-		ui.Column(c).AlignSelf(ui.Stretch).Margin(0, 0, 0, sunbeam.SpaceHairline-reviewSplitterWidth).Shrink(0).Children(func() {
+		preview := ui.Column(c).AlignSelf(ui.Stretch).Margin(0, 0, 0, sunbeam.SpaceHairline-reviewSplitterWidth).Shrink(0)
+		preview.Children(func() {
 			a.reviewPreview(c)
 		})
+		a.reviewPreviewContextMenu(c, preview)
 		reviewPaneDivider(c, 0)
 		ui.Column(c).Grow(1).MinHeight(0).Padding(reviewGap, reviewInset, reviewGap, reviewInset).Gap(reviewTimelineSpace).Children(func() {
 			reviewTimelineBar(c, &a.review.timeline, a.reviewTimelineProps(c.Now()))
@@ -138,10 +139,7 @@ func (a *app) reviewTitleBar(c *ui.Context) {
 		ui.Row(c).FillWidth().Grow(1).AlignItems(ui.Center).PaddingRight(bar.Right + reviewGap).Children(func() {
 			a.reviewTitleBarLeft(c)
 			a.reviewModeSwitcher(c)
-			if !a.reviewAutoImportRetry(c) {
-				a.reviewAlignmentButton(c)
-			}
-			a.reviewOpenPlayerButton(c)
+			a.reviewAutoImportRetry(c)
 		})
 		reviewPaneDivider(c, 0)
 	})

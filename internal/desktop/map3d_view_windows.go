@@ -34,7 +34,7 @@ func (a *app) reviewModeSwitcher(c *ui.Context) {
 
 func (a *app) hasMap3DOverlayOpen(viewportBounds ui.Rect) bool {
 	r := &a.review
-	return r.settingsOpen || r.importOpen || r.alignmentOpen ||
+	return r.settingsOpen || r.importOpen ||
 		r.accountDialog || r.removeAccountOpen || r.map3d.floorSelect.Open ||
 		floatingPopoverOverlaps(r, viewportBounds)
 }
@@ -141,6 +141,9 @@ func (a *app) syncMap3DViewport(c *ui.Context, bounds ui.Rect) {
 	}
 	m.host.camera = &m.camera
 	m.host.onInput = a.window.Invalidate
+	m.host.onContextMenu = func(px, py int) {
+		a.openPreviewContextMenuFromMap3D(bounds, px, py)
+	}
 	if !m.host.ensure(a.window.NativeHandle(), rect) || !a.ensureMap3DView(rect) {
 		m.overlaySnapshot = nil
 		m.host.hide()

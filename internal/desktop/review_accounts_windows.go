@@ -31,6 +31,10 @@ const (
 
 func (a *app) reviewAccountSelector(c *ui.Context, width float32) {
 	accounts := &a.reviewAccounts
+	if accounts.isEmpty() {
+		a.renderEmptyAccountControl(c, width)
+		return
+	}
 	player := accounts.active
 	label := player
 	if label == "" {
@@ -141,8 +145,44 @@ func (a *app) reviewRemoveAccountButton(c *ui.Context, item ui.Element, player s
 	}
 }
 
+func (a *app) renderEmptyAccountControl(c *ui.Context, width float32) {
+	a.review.accountMenu = false
+	a.review.accountMenuBounds = ui.Rect{}
+	label := locales.UnknownReviewAccount()
+	style := sunbeam.TypeLabelMD
+	ui.Row(c).MaxWidth(width).Shrink(1).Height(reviewSettingsSize).
+		AlignItems(ui.Center).Gap(sunbeam.SpaceUnit).PaddingStart(sunbeam.SpaceTileInset).Children(func() {
+		reviewAccountAvatar(c, reviewAccountAvatarProps{size: reviewAccountTriggerAvatarSize}).Shrink(0)
+		ui.Text(c, label).FontSize(style.Size).FontWeight(style.Weight).
+			LineHeight(style.LineHeight).TextColor(sunbeam.Colors(c).Foreground).
+			SingleLine().MinWidth(0).PaddingStart(sunbeam.SpaceTileInset)
+		a.reviewInlineAddAccountButton(c)
+	})
+}
+
+func (a *app) reviewInlineAddAccountButton(c *ui.Context) {
+	const (
+		targetSize = 6 * sunbeam.SpaceUnit
+		faceSize   = 4.5 * sunbeam.SpaceUnit
+		iconSize   = 3 * sunbeam.SpaceUnit
+	)
+	label := locales.AddReviewAccount()
+	button := ui.ButtonBase(c).Size(targetSize, targetSize).
+		Shrink(0).Radius(targetSize / 2).Center().
+		Cursor(ui.CursorPointer).Label(label).Disabled(a.review.busy)
+	button.Children(func() {
+		renderReviewAddAccountFace(c, faceSize, iconSize)
+	})
+	if button.Clicked() {
+		a.openAddReviewAccountDialog()
+	}
+}
+
 func (a *app) reviewAddAccountMenuButton(c *ui.Context, menu sunbeam.MenuBuilder, besideAccounts bool) ui.Element {
-	const faceSize = 6 * sunbeam.SpaceUnit
+	const (
+		faceSize = 6 * sunbeam.SpaceUnit
+		iconSize = 18
+	)
 	label := locales.AddReviewAccount()
 	button := menu.Item("").Size(reviewAccountMenuAddSize, reviewAccountMenuAddSize).
 		Padding(0).Label(label).Tooltip(label).Cursor(ui.CursorPointer).AlignSelf(ui.End).Disabled(a.review.busy)
@@ -151,21 +191,29 @@ func (a *app) reviewAddAccountMenuButton(c *ui.Context, menu sunbeam.MenuBuilder
 	}
 	button.Children(func() {
 		ui.Box(c).Absolute().Top(0).Bottom(0).Start(0).End(0).Center().PassThrough().Children(func() {
-			face := ui.Box(c).Size(faceSize, faceSize).Center().Radius(faceSize / 2).PassThrough().AccessHidden(true)
-			sunbeam.PrimaryFace(c, face).TextColor(sunbeam.Colors(c).PrimaryForeground).Children(func() {
-				ui.Icon(c, reviewAddAccountIcon).Size(18, 18).PassThrough().AccessHidden(true)
-			})
+			renderReviewAddAccountFace(c, faceSize, iconSize)
 		})
 	})
 	if button.Clicked() {
-		r := &a.review
-		r.accountDraft = ""
-		r.accountError = ""
-		r.accountMessage = ""
-		r.accountMenu = false
-		r.accountDialog = true
+		a.openAddReviewAccountDialog()
 	}
 	return button
+}
+
+func renderReviewAddAccountFace(c *ui.Context, faceSize, iconSize float32) {
+	face := ui.Box(c).Size(faceSize, faceSize).Center().Radius(faceSize / 2).PassThrough().AccessHidden(true)
+	sunbeam.PrimaryFace(c, face).TextColor(sunbeam.Colors(c).PrimaryForeground).Children(func() {
+		ui.Icon(c, reviewAddAccountIcon).Size(iconSize, iconSize).PassThrough().AccessHidden(true)
+	})
+}
+
+func (a *app) openAddReviewAccountDialog() {
+	r := &a.review
+	r.accountDraft = ""
+	r.accountError = ""
+	r.accountMessage = ""
+	r.accountMenu = false
+	r.accountDialog = true
 }
 
 type reviewAccountAvatarProps struct {

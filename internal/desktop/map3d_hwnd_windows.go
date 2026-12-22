@@ -91,16 +91,20 @@ type map3dPixelRect struct {
 }
 
 type map3dHWNDHost struct {
-	hwnd    uintptr
-	failed  bool
-	visible bool
-	bounds  map3dPixelRect
-	hasRect bool
-	drag    uint8
-	lastX   int
-	lastY   int
-	camera  *map3dCameraState
-	onInput func()
+	hwnd          uintptr
+	failed        bool
+	visible       bool
+	bounds        map3dPixelRect
+	hasRect       bool
+	drag          uint8
+	lastX         int
+	lastY         int
+	rightDownX    int
+	rightDownY    int
+	rightDragged  bool
+	camera        *map3dCameraState
+	onInput       func()
+	onContextMenu func(px, py int)
 }
 
 func registerMap3DWindowClass() error {
@@ -219,14 +223,18 @@ func (h *map3dHWNDHost) destroy() {
 	_, _, _ = procMap3DDestroyWindow.Call(hwnd)
 }
 
-func map3dPixelBounds(parentHWND uintptr, bounds ui.Rect) map3dPixelRect {
+func map3dWindowScale(parentHWND uintptr) float64 {
 	dpi := uint32(map3dDefaultDPI)
 	if parentHWND != 0 && procMap3DGetDpiForWindow.Find() == nil {
 		if d, _, _ := procMap3DGetDpiForWindow.Call(parentHWND); d != 0 {
 			dpi = uint32(d)
 		}
 	}
-	scale := float64(dpi) / float64(map3dDefaultDPI)
+	return float64(dpi) / float64(map3dDefaultDPI)
+}
+
+func map3dPixelBounds(parentHWND uintptr, bounds ui.Rect) map3dPixelRect {
+	scale := map3dWindowScale(parentHWND)
 	return map3dPixelRect{
 		x: int32(math.Round(float64(bounds.X) * scale)),
 		y: int32(math.Round(float64(bounds.Y) * scale)),

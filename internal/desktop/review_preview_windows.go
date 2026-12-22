@@ -120,9 +120,16 @@ func (a *app) reviewVideoSurfaceBox(c *ui.Context, height float32) ui.Element {
 	} else {
 		surface = a.reviewVideoClickTarget(c, p.player)
 	}
-	return surface.Height(height).Shrink(0).Center().Background(sunbeam.Substrate).Children(func() {
+	surface.Height(height).Shrink(0).Center().Background(sunbeam.Substrate).Children(func() {
 		a.reviewVideoContent(c)
 	})
+	if surface.RightClicked() && r.selected.ID != "" && !r.busy {
+		if px, py, ok := surface.PointerPosition(); ok {
+			r.previewMenuPos = ui.Point{X: px, Y: py}
+			r.previewMenuOpen = true
+		}
+	}
+	return surface
 }
 
 func (a *app) reviewVideoContent(c *ui.Context) {
@@ -162,17 +169,6 @@ func (a *app) reviewVideoClickTarget(c *ui.Context, player *ui.VideoPlayer) ui.E
 	return target.Label(label)
 }
 
-func (a *app) reviewOpenPlayerButton(c *ui.Context) {
-	r := &a.review
-	p := r.preview.player
-	if sunbeam.GhostButton(c, locales.OpenSeparatePlayer()).Disabled(r.selected.ID == "" || r.busy).Clicked() {
-		if p != nil {
-			p.Pause()
-		}
-		a.openReviewInDefaultPlayer()
-	}
-}
-
 func (a *app) reviewTimelineProps(now time.Time) reviewTimelineProps {
 	if a.usesIndependentMap3DTimeline(now) {
 		return a.map3dIndependentTimelineProps()
@@ -202,15 +198,14 @@ func (a *app) map3dIndependentTimelineProps() reviewTimelineProps {
 		teamLanes = extractTeamTimelineLanes(m.loaded.replay, m.loaded.playerID, duration)
 	}
 	return reviewTimelineProps{
-		Duration:   duration,
-		Position:   pos,
-		Phases:     phases,
-		Markers:    markers,
-		TeamLanes:  teamLanes,
-		Playing:    m.clock.playing,
-		Ready:      duration > 0,
-		Busy:       a.review.busy,
-		ClockBadge: map3dMatchClockBadge,
+		Duration:  duration,
+		Position:  pos,
+		Phases:    phases,
+		Markers:   markers,
+		TeamLanes: teamLanes,
+		Playing:   m.clock.playing,
+		Ready:     duration > 0,
+		Busy:      a.review.busy,
 		TogglePlay: func(now time.Time) {
 			m.clock.toggle(now)
 			a.window.Invalidate()

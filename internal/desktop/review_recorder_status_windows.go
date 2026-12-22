@@ -59,15 +59,21 @@ func (a *app) reviewRecorderStatusControl(c *ui.Context) {
 		panel.Radius(sunbeam.RadiusFocus).Children(func() {
 			sunbeam.Layer(sunbeam.Raised, func() {
 				style := sunbeam.TypeLabelMD
-				ui.Text(c, a.heading).FontSize(style.Size).FontWeight(style.Weight)
-				reviewMuted(c, a.detail)
-				reviewMuted(c, automaticMessage(a.auto))
+				ui.Text(c, "Status").FontSize(style.Size).FontWeight(style.Weight)
+				renderRecorderRows(c, recorderStatusRows(a.heading, a.auto))
+				if note, danger := recorderStatusNote(a.heading, a.detail, a.auto); note != "" {
+					color := sunbeam.Colors(c).MutedForeground
+					if danger {
+						color = sunbeam.Colors(c).Danger.Mix(sunbeam.Colors(c).Foreground, 0.25)
+					}
+					reviewMuted(c, note).TextColor(color)
+				}
 				sunbeam.Divider(c).PassThrough()
-				renderRecorderEncodingSection(c, a.currentCaptureSettings())
+				renderRecorderRows(c, recorderEncodingRows(a.currentCaptureSettings()))
 			})
 		})
 	})
-	if panel.Dismissed() || a.review.settingsOpen || a.review.importOpen || a.review.alignmentOpen {
+	if panel.Dismissed() || a.review.settingsOpen || a.review.importOpen {
 		*state = reviewRecorderStatusState{hoverDismissed: hovered}
 		a.review.recorderStatusOpen = false
 		a.review.recorderStatusBounds = ui.Rect{}
@@ -155,16 +161,16 @@ func reviewRecorderAppearance(p *sunbeam.Palette, state string) reviewRecorderSt
 	}
 }
 
-type recorderEncodingRow struct {
+type recorderStatusRow struct {
 	label string
 	value string
 }
 
-func renderRecorderEncodingSection(c *ui.Context, settings autorecord.CaptureSettings) {
+func renderRecorderRows(c *ui.Context, rows []recorderStatusRow) {
 	style := sunbeam.TypeBodySM
 	fg := sunbeam.Colors(c).Foreground
 	ui.Column(c).FillWidth().Gap(sunbeam.SpaceUnit).Children(func() {
-		for _, row := range recorderEncodingRows(settings) {
+		for _, row := range rows {
 			ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(sunbeam.SpaceCardInsetSM).Children(func() {
 				reviewMuted(c, row.label).SingleLine().Shrink(0)
 				ui.Spacer(c).Grow(1)
@@ -176,9 +182,76 @@ func renderRecorderEncodingSection(c *ui.Context, settings autorecord.CaptureSet
 	})
 }
 
-func recorderEncodingRows(settings autorecord.CaptureSettings) []recorderEncodingRow {
+func recorderStatusRows(heading string, status autorecord.Status) []recorderStatusRow {
+	return []recorderStatusRow{
+		{label: "Recorder", value: formatRecorderStatusLabel(heading, status)},
+		{label: "Game", value: formatGameStatusLabel(status)},
+	}
+}
+
+func formatRecorderStatusLabel(heading string, status autorecord.Status) string {
+	switch {
+	case heading == locales.RecorderUnavailable():
+		return locales.RecordingUnavailable()
+	case status.State == "error":
+		return "Error"
+	case status.State == "recording" && status.Match:
+		return "Recording · Match"
+	case status.State == "recording":
+		return "Recording · Lobby"
+	case status.State == "saved":
+		return "Saved"
+	case heading == locales.RecorderConnecting():
+		return locales.RecorderConnecting()
+	default:
+		return "Waiting"
+	}
+}
+
+func formatGameStatusLabel(status autorecord.Status) string {
+	switch status.Game {
+	case autorecord.GameInMatch:
+		return formatGameMatchLabel(status)
+	case autorecord.GameLobby:
+		return "Lobby"
+	case autorecord.GameMinimized:
+		return "Minimized"
+	default:
+		return "Not running"
+	}
+}
+
+func formatGameMatchLabel(status autorecord.Status) string {
+	parts := []string{"In match"}
+	if m := strings.TrimSpace(status.Map); m != "" {
+		name := reviewMapName(m)
+		if name == locales.UnknownMap() {
+			name = m
+		}
+		parts = append(parts, name)
+	}
+	if mode := strings.TrimSpace(status.Mode); mode != "" {
+		parts = append(parts, mode)
+	}
+	return strings.Join(parts, " · ")
+}
+
+func recorderStatusNote(heading, detail string, status autorecord.Status) (string, bool) {
+	if status.State == "error" && status.Detail != "" {
+		return status.Detail, true
+	}
+	if heading == locales.RecorderUnavailable() && detail != "" {
+		return detail, true
+	}
+	if status.AudioWarn {
+		return "Game audio was interrupted", false
+	}
+	return "", false
+}
+
+func recorderEncodingRows(settings autorecord.CaptureSettings) []recorderStatusRow {
 	size := strings.Replace(settings.Size, "x", " × ", 1)
-	return []recorderEncodingRow{
+	return []recorderStatusRow{
 		{label: "Video", value: "HEVC (NVENC)"},
 		{label: locales.RecordingResolution(), value: size},
 		{label: "Frame rate", value: fmt.Sprintf("%d fps", settings.FPS)},
