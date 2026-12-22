@@ -24,6 +24,8 @@ const (
 	reviewMapMaxPixels = 16 << 20
 )
 
+var reviewMapArtSubdir = filepath.Join("assets", "maps")
+
 var reviewMapArtFiles = map[string]string{
 	"Erangel": "erangel-pochinki.jpg", "Miramar": "miramar-partona.jpg",
 	"Sanhok": "sanhok-bootcamp.jpg", "Karakin": "karakin-dome.jpg",
@@ -32,23 +34,61 @@ var reviewMapArtFiles = map[string]string{
 	"Rondo": "rondo-lake.jpg", "Haven": "haven-waterfront.jpg",
 }
 
+type reviewMapArtKey struct {
+	packDir string
+	name    string
+}
+
+type reviewMapArtBgProps struct {
+	packDir string
+	mapName string
+	offset  float32
+}
+
 var reviewMapArtCache sync.Map
 
-func reviewMapArt(name string) *ui.Bitmap {
+func reviewMapArt(packDir, name string) *ui.Bitmap {
 	file, ok := reviewMapArtFiles[name]
 	if !ok {
 		return nil
 	}
-	entry, _ := reviewMapArtCache.LoadOrStore(name, sync.OnceValue(func() *ui.Bitmap { return loadReviewMapArt(file) }))
+	resolved := resolveMap3DPackDir(packDir, defaultMap3DPackEnv())
+	key := reviewMapArtKey{packDir: resolved, name: name}
+	entry, _ := reviewMapArtCache.LoadOrStore(key, sync.OnceValue(func() *ui.Bitmap {
+		return loadReviewMapArt(resolved, file)
+	}))
 	return entry.(func() *ui.Bitmap)()
 }
 
-func loadReviewMapArt(name string) *ui.Bitmap {
-	exe, err := os.Executable()
-	if err != nil {
-		return nil
+func reviewMapArtCandidates(packDir, exeDir, file string) []string {
+	out := make([]string, 0, 2)
+	if packDir != "" {
+		out = append(out, filepath.Join(packDir, reviewMapArtSubdir, file))
 	}
-	f, err := os.Open(filepath.Join(filepath.Dir(exe), "review-map-art", name))
+	if exeDir != "" && exeDir != packDir {
+		out = append(out, filepath.Join(exeDir, reviewMapArtSubdir, file))
+	}
+	return out
+}
+
+func openReviewMapArt(packDir, exeDir, file string) (*os.File, error) {
+	lastErr := os.ErrNotExist
+	for _, candidate := range reviewMapArtCandidates(packDir, exeDir, file) {
+		f, err := os.Open(candidate)
+		if err == nil {
+			return f, nil
+		}
+		lastErr = err
+	}
+	return nil, lastErr
+}
+
+func loadReviewMapArt(packDir, file string) *ui.Bitmap {
+	exeDir := ""
+	if exe, err := os.Executable(); err == nil {
+		exeDir = filepath.Dir(exe)
+	}
+	f, err := openReviewMapArt(packDir, exeDir, file)
 	if err != nil {
 		return nil
 	}
@@ -87,11 +127,11 @@ func fadeReviewMapArt(source image.Image) *image.NRGBA {
 	return art
 }
 
-func reviewMapCellBackground(c *ui.Context, mapName string, offset float32) {
-	if offset >= reviewMapArtWidth {
+func reviewMapCellBackground(c *ui.Context, props reviewMapArtBgProps) {
+	if props.offset >= reviewMapArtWidth {
 		return
 	}
-	art := reviewMapArt(mapName)
+	art := reviewMapArt(props.packDir, props.mapName)
 	if art == nil {
 		return
 	}
@@ -99,7 +139,7 @@ func reviewMapCellBackground(c *ui.Context, mapName string, offset float32) {
 	shade := scrim.Alpha(0.48)
 	ui.Box(c).Absolute().Top(0).Bottom(0).Left(0).Right(0).ZIndex(-1).
 		PassThrough().AccessHidden(true).Draw(func(p *ui.Painter, bounds ui.Rect) {
-		strip := ui.Rect{X: bounds.X - offset, Y: bounds.Y, W: reviewMapArtWidth, H: bounds.H}
+		strip := ui.Rect{X: bounds.X - props.offset, Y: bounds.Y, W: reviewMapArtWidth, H: bounds.H}
 		p.Image(art, strip, ui.FillBox)
 		p.FillGradient(strip, ui.LinearGradient{Angle: 90, Stops: []ui.GradientStop{
 			{Color: scrim.Alpha(0), At: 0}, {Color: shade, At: 0.15},

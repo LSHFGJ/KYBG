@@ -24,14 +24,15 @@ type reviewTableState struct {
 }
 
 type reviewTableProps struct {
-	Recordings []recordinglibrary.Recording
-	SelectedID string
-	Select     func(recordinglibrary.Recording)
-	Busy       bool
-	Width      float32
-	Stats      map[string]pubgapi.MatchSummary
-	Starred    map[string]bool
-	ToggleStar func(string)
+	Recordings   []recordinglibrary.Recording
+	SelectedID   string
+	Select       func(recordinglibrary.Recording)
+	Busy         bool
+	Width        float32
+	AssetPackDir string
+	Stats        map[string]pubgapi.MatchSummary
+	Starred      map[string]bool
+	ToggleStar   func(string)
 }
 
 func reviewMatchTable(c *ui.Context, state *reviewTableState, props reviewTableProps) ui.Element {
@@ -54,7 +55,11 @@ func reviewMatchTable(c *ui.Context, state *reviewTableState, props reviewTableP
 		}
 		ui.Table(c, table, specs, len(rows), func(row, col int) {
 			item := rows[row]
-			reviewMapCellBackground(c, reviewMapName(item.Map), offsets[col])
+			reviewMapCellBackground(c, reviewMapArtBgProps{
+				packDir: props.AssetPackDir,
+				mapName: reviewMapName(item.Map),
+				offset:  offsets[col],
+			})
 			cell := reviewCell(c, item, reviewCellProps{
 				column:     columns[col].ID,
 				starred:    props.Starred[item.ID],

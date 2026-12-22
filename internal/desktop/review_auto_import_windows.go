@@ -104,24 +104,6 @@ func (a *app) startReviewAutoImport(id, player string) {
 	}()
 }
 
-func (a *app) reviewAutoImportMessage() string {
-	r := &a.review
-	if r.selected.ID == "" || r.loaded || pubgmatchid.Normalize(r.selected.MatchID) == "" {
-		return ""
-	}
-	if r.autoImportRunningID == r.selected.ID {
-		return locales.TelemetryFetching()
-	}
-	if err := r.autoImports[r.selected.ID].err; err != nil {
-		return reviewErrorMessage(err)
-	}
-	player := reviewAutoImportPlayer(r.selected, r.autoImportOwners)
-	if player == "" {
-		return locales.TelemetryWaitingForPlayer()
-	}
-	return locales.TelemetryQueued()
-}
-
 func (a *app) reviewAutoImportRetry(c *ui.Context) bool {
 	r := &a.review
 	id := r.selected.ID

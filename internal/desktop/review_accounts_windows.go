@@ -31,6 +31,10 @@ const (
 
 func (a *app) reviewAccountSelector(c *ui.Context, width float32) {
 	accounts := &a.reviewAccounts
+	if accounts.isEmpty() {
+		a.renderEmptyAccountControl(c, width)
+		return
+	}
 	player := accounts.active
 	label := player
 	if label == "" {
@@ -43,6 +47,9 @@ func (a *app) reviewAccountSelector(c *ui.Context, width float32) {
 	trigger := sunbeam.Menu(c, &a.review.accountMenu, label, func(menu sunbeam.MenuBuilder) {
 		a.reviewAccountOptions(c, menu)
 	}).MaxWidth(width).Shrink(1).Justify(ui.Start).PaddingEnd(sunbeam.SpaceTileInset).Label(label)
+	if !a.review.accountMenu {
+		a.review.accountMenuBounds = ui.Rect{}
+	}
 	if !trigger.Pressed() && !trigger.Hovered() {
 		trigger.Background(ui.Transparent)
 	}
@@ -61,17 +68,19 @@ func (a *app) reviewAccountSelector(c *ui.Context, width float32) {
 
 func (a *app) reviewAccountOptions(c *ui.Context, menu sunbeam.MenuBuilder) {
 	profiles := a.reviewAccounts.profiles()
+	var bounds ui.Rect
 	for _, player := range profiles {
-		a.reviewAccountOption(c.Key(player), menu, player)
+		bounds = unionRects(bounds, a.reviewAccountOption(c.Key(player), menu, player).Bounds())
 	}
-	a.reviewAddAccountMenuButton(c, menu, len(profiles) > 0)
+	bounds = unionRects(bounds, a.reviewAddAccountMenuButton(c, menu, len(profiles) > 0).Bounds())
 	if len(profiles) > 0 {
 		menu.Separator()
-		a.reviewAllRecordingsOption(menu)
+		bounds = unionRects(bounds, a.reviewAllRecordingsOption(menu).Bounds())
 	}
+	a.review.accountMenuBounds = syncFloatingOverlayBounds(c, a.review.accountMenu, expandMenuBounds(bounds, reviewMenuMinWidth))
 }
 
-func (a *app) reviewAllRecordingsOption(menu sunbeam.MenuBuilder) {
+func (a *app) reviewAllRecordingsOption(menu sunbeam.MenuBuilder) ui.Element {
 	label := locales.AllReviewRecordings()
 	item := menu.Item(label).Role(ui.RoleMenuItemRadio).Label(label).
 		Checked(a.reviewAccounts.showAll).Disabled(a.review.busy)
@@ -79,9 +88,10 @@ func (a *app) reviewAllRecordingsOption(menu sunbeam.MenuBuilder) {
 		a.reviewAccounts.showAll = true
 		a.refreshReviewRecordings()
 	}
+	return item
 }
 
-func (a *app) reviewAccountOption(c *ui.Context, menu sunbeam.MenuBuilder, player string) {
+func (a *app) reviewAccountOption(c *ui.Context, menu sunbeam.MenuBuilder, player string) ui.Element {
 	accounts := &a.reviewAccounts
 	item := menu.Item(player).MarginEnd(reviewAccountMenuActionWidth).
 		PaddingStart(reviewAccountMenuItemInset + reviewAccountMenuAvatarSize + sunbeam.SpaceTileInset).
@@ -107,6 +117,7 @@ func (a *app) reviewAccountOption(c *ui.Context, menu sunbeam.MenuBuilder, playe
 	if item.Clicked() {
 		a.selectReviewAccount(player)
 	}
+	return item
 }
 
 func (a *app) reviewRemoveAccountButton(c *ui.Context, item ui.Element, player string) {
@@ -134,8 +145,44 @@ func (a *app) reviewRemoveAccountButton(c *ui.Context, item ui.Element, player s
 	}
 }
 
-func (a *app) reviewAddAccountMenuButton(c *ui.Context, menu sunbeam.MenuBuilder, besideAccounts bool) {
-	const faceSize = 6 * sunbeam.SpaceUnit
+func (a *app) renderEmptyAccountControl(c *ui.Context, width float32) {
+	a.review.accountMenu = false
+	a.review.accountMenuBounds = ui.Rect{}
+	label := locales.UnknownReviewAccount()
+	style := sunbeam.TypeLabelMD
+	ui.Row(c).MaxWidth(width).Shrink(1).Height(reviewSettingsSize).
+		AlignItems(ui.Center).Gap(sunbeam.SpaceUnit).PaddingStart(sunbeam.SpaceTileInset).Children(func() {
+		reviewAccountAvatar(c, reviewAccountAvatarProps{size: reviewAccountTriggerAvatarSize}).Shrink(0)
+		ui.Text(c, label).FontSize(style.Size).FontWeight(style.Weight).
+			LineHeight(style.LineHeight).TextColor(sunbeam.Colors(c).Foreground).
+			SingleLine().MinWidth(0).PaddingStart(sunbeam.SpaceTileInset)
+		a.reviewInlineAddAccountButton(c)
+	})
+}
+
+func (a *app) reviewInlineAddAccountButton(c *ui.Context) {
+	const (
+		targetSize = 6 * sunbeam.SpaceUnit
+		faceSize   = 4.5 * sunbeam.SpaceUnit
+		iconSize   = 3 * sunbeam.SpaceUnit
+	)
+	label := locales.AddReviewAccount()
+	button := ui.ButtonBase(c).Size(targetSize, targetSize).
+		Shrink(0).Radius(targetSize / 2).Center().
+		Cursor(ui.CursorPointer).Label(label).Disabled(a.review.busy)
+	button.Children(func() {
+		renderReviewAddAccountFace(c, faceSize, iconSize)
+	})
+	if button.Clicked() {
+		a.openAddReviewAccountDialog()
+	}
+}
+
+func (a *app) reviewAddAccountMenuButton(c *ui.Context, menu sunbeam.MenuBuilder, besideAccounts bool) ui.Element {
+	const (
+		faceSize = 6 * sunbeam.SpaceUnit
+		iconSize = 18
+	)
 	label := locales.AddReviewAccount()
 	button := menu.Item("").Size(reviewAccountMenuAddSize, reviewAccountMenuAddSize).
 		Padding(0).Label(label).Tooltip(label).Cursor(ui.CursorPointer).AlignSelf(ui.End).Disabled(a.review.busy)
@@ -144,20 +191,29 @@ func (a *app) reviewAddAccountMenuButton(c *ui.Context, menu sunbeam.MenuBuilder
 	}
 	button.Children(func() {
 		ui.Box(c).Absolute().Top(0).Bottom(0).Start(0).End(0).Center().PassThrough().Children(func() {
-			face := ui.Box(c).Size(faceSize, faceSize).Center().Radius(faceSize / 2).PassThrough().AccessHidden(true)
-			sunbeam.PrimaryFace(c, face).TextColor(sunbeam.Colors(c).PrimaryForeground).Children(func() {
-				ui.Icon(c, reviewAddAccountIcon).Size(18, 18).PassThrough().AccessHidden(true)
-			})
+			renderReviewAddAccountFace(c, faceSize, iconSize)
 		})
 	})
 	if button.Clicked() {
-		r := &a.review
-		r.accountDraft = ""
-		r.accountError = ""
-		r.accountMessage = ""
-		r.accountMenu = false
-		r.accountDialog = true
+		a.openAddReviewAccountDialog()
 	}
+	return button
+}
+
+func renderReviewAddAccountFace(c *ui.Context, faceSize, iconSize float32) {
+	face := ui.Box(c).Size(faceSize, faceSize).Center().Radius(faceSize / 2).PassThrough().AccessHidden(true)
+	sunbeam.PrimaryFace(c, face).TextColor(sunbeam.Colors(c).PrimaryForeground).Children(func() {
+		ui.Icon(c, reviewAddAccountIcon).Size(iconSize, iconSize).PassThrough().AccessHidden(true)
+	})
+}
+
+func (a *app) openAddReviewAccountDialog() {
+	r := &a.review
+	r.accountDraft = ""
+	r.accountError = ""
+	r.accountMessage = ""
+	r.accountMenu = false
+	r.accountDialog = true
 }
 
 type reviewAccountAvatarProps struct {

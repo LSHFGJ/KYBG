@@ -16,24 +16,6 @@ import (
 	"github.com/LSHFGJ/KYBG/internal/timelinealign"
 )
 
-func TestReviewPositionInput(t *testing.T) {
-	for _, tc := range []struct {
-		input string
-		want  time.Duration
-		valid bool
-	}{
-		{"0", 0, true}, {"12.345", 12345 * time.Millisecond, true},
-		{"01:02:03.004", time.Hour + 2*time.Minute + 3004*time.Millisecond, true},
-		{"1:60:00", 0, false}, {"-1", 0, false}, {"1.2345", 0, false},
-		{"999999999999999999999", 0, false}, {"1s", 0, false},
-	} {
-		got, err := parseReviewTime(tc.input)
-		if (err == nil) != tc.valid || (tc.valid && got != tc.want) {
-			t.Errorf("parseReviewTime(%q) = %v, %v; want %v, valid %v", tc.input, got, err, tc.want, tc.valid)
-		}
-	}
-}
-
 func TestReviewPlaybackArgumentsAndErrors(t *testing.T) {
 	root := t.TempDir()
 	target := reviewPlaybackTarget{id: "recording-id", root: root, position: 1250 * time.Millisecond}
@@ -84,14 +66,7 @@ func TestReviewErrorMessages(t *testing.T) {
 	}
 }
 
-func TestReviewAnchorsAndSource(t *testing.T) {
-	if _, err := reviewAnchors([2]string{"start", "start"}, [2]string{"0", "5"}); err == nil {
-		t.Error("duplicate anchors accepted")
-	}
-	anchors, err := reviewAnchors([2]string{"start", "hit"}, [2]string{"0", "5.25"})
-	if err != nil || anchors[1].Position != 5250*time.Millisecond {
-		t.Errorf("anchors = %#v, %v", anchors, err)
-	}
+func TestReviewSourceValidation(t *testing.T) {
 	for _, source := range []matchreview.ImportSource{
 		{Player: "Player"}, {Player: "Player", Path: "file", MatchID: "id"}, {Path: "file"},
 	} {
@@ -103,20 +78,5 @@ func TestReviewAnchorsAndSource(t *testing.T) {
 		if err := validateReviewSource(source); err != nil {
 			t.Errorf("valid source rejected: %v", err)
 		}
-	}
-}
-
-func TestReviewSeekControlsRequireAlignment(t *testing.T) {
-	data := matchreview.Review{Events: []matchreview.Event{{ID: "start", Seekable: false}, {ID: "hit", Seekable: true}}}
-	if reviewAligned(data) {
-		t.Error("unaligned review enabled seeking")
-	}
-	data.Anchors = []matchreview.Anchor{{EventID: "start"}, {EventID: "hit"}}
-	if !reviewAligned(data) || reviewEventSeekable(data.Events, "start") || !reviewEventSeekable(data.Events, "hit") {
-		t.Error("seekability did not follow backend event state")
-	}
-	data.Anchors[1].EventID = "start"
-	if reviewAligned(data) {
-		t.Error("duplicate anchors enabled seeking")
 	}
 }

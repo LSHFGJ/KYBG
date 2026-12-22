@@ -18,6 +18,12 @@ const (
 	stateSaved     = "saved"
 	stateError     = "error"
 
+	// Game state values reported on Status.Game.
+	GameNotRunning = "not_running"
+	GameMinimized  = "minimized"
+	GameLobby      = "lobby"
+	GameInMatch    = "in_match"
+
 	defaultPollInterval   = 500 * time.Millisecond
 	defaultMaintainEvery  = 30 * time.Second
 	defaultStopTimeout    = 8 * time.Second
@@ -45,9 +51,14 @@ type Config struct {
 
 // Status reports the current automatic recording lifecycle state for UI display.
 type Status struct {
-	State  string
-	Detail string
-	Latest string
+	State     string
+	Detail    string
+	Latest    string
+	Game      string
+	Match     bool
+	Mode      string
+	Map       string
+	AudioWarn bool
 }
 
 type workerHandle interface {
@@ -112,6 +123,7 @@ type controller struct {
 	pending      *matchMeta
 	seen         seenTracker
 	latest       string
+	game         string
 	lastStatus   Status
 	hasStatus    bool
 	missCount    int
@@ -178,6 +190,7 @@ func (c *controller) init() error {
 	if strings.TrimSpace(c.cfg.DemosDir) != "" && c.deps.newSignals != nil {
 		c.signals = c.deps.newSignals(c.cfg.DemosDir)
 	}
+	c.game = GameNotRunning
 	c.nextMaintain = c.deps.now()
 	c.runMaintain()
 	if !c.noSpace {
@@ -252,9 +265,12 @@ func (c *controller) stepWaiting(ctx context.Context) {
 
 func (c *controller) handleNoTargetWaiting() {
 	c.failBackoff = 0
+	c.game = GameNotRunning
 	c.tickMissingTarget()
 	if c.lastStatus.State != stateSaved && !c.noSpace {
 		c.emit(stateWaiting, "Waiting for PUBG")
+	} else if c.lastStatus.Game != GameNotRunning {
+		c.emit(c.lastStatus.State, c.lastStatus.Detail)
 	}
 }
 
@@ -262,12 +278,15 @@ func (c *controller) handleTargetWaiting(ctx context.Context, state gamewindow.S
 	c.reconcileTargetPID(state.Target.PID)
 	c.pollPendingSignals(state.Target.PID)
 	if c.noSpace || c.deps.now().Before(c.retryAt) {
+		c.game = targetGameState(state.Minimized)
 		return
 	}
 	if state.Minimized {
+		c.game = GameMinimized
 		c.emit(stateWaiting, "Waiting for PUBG window to restore")
 		return
 	}
+	c.game = GameLobby
 	if c.startSegment(state.Target) {
 		c.handleSignals(ctx)
 	}

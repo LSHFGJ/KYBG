@@ -41,7 +41,7 @@ func TestAutoFloorAndTheme(t *testing.T) {
 	c.autoFloor = 2
 	c.theme = map3d.ThemeSnow
 	camera := c.buildCamera(100, 100)
-	if camera.VisibleFloor != 2 || camera.Effects&map3d.ThemeMask != map3d.ThemeSnow<<map3d.ThemeShift || map3dReadyText(c) != "3D ready · Auto 3F" {
-		t.Fatal(camera, map3dReadyText(c))
+	if camera.VisibleFloor != 2 || camera.Effects&map3d.ThemeMask != map3d.ThemeSnow<<map3d.ThemeShift {
+		t.Fatal(camera)
 	}
 }

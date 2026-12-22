@@ -27,7 +27,12 @@ func (a *app) reviewImportButton(c *ui.Context) {
 		if matchID.Clicked() {
 			openReviewImportDialog(r, false)
 		}
+		menuBounds := expandMenuBounds(unionRects(json.Bounds(), matchID.Bounds()), reviewMenuMinWidth)
+		r.importMenuBounds = syncFloatingOverlayBounds(c, r.importMenu, menuBounds)
 	}).Size(reviewSettingsSize, reviewSettingsSize).Padding(0).Gap(0).Label(label).Tooltip(label)
+	if !r.importMenu {
+		r.importMenuBounds = ui.Rect{}
+	}
 	reviewFooterIconStyle(c, trigger)
 	trigger.Children(func() {
 		ui.Icon(c, reviewImportIcon).Size(reviewFooterIconSize, reviewFooterIconSize).PassThrough().AccessHidden(true)

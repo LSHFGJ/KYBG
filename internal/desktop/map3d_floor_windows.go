@@ -4,7 +4,6 @@ package desktop
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/LSHFGJ/KYBG/internal/map3d"
@@ -54,18 +53,6 @@ func (c *map3dCameraState) visibleFloor() int16 {
 		return c.autoFloor
 	}
 	return map3dFloorValue(c.floorLabel)
-}
-
-func map3dReadyText(c map3dCameraState) string {
-	if c.floorLabel != "Auto" || c.autoFloor == map3d.FloorAny {
-		return "3D ready"
-	}
-	for label, floor := range map3dFloorByLabel {
-		if floor == c.autoFloor {
-			return "3D ready · Auto " + label
-		}
-	}
-	return fmt.Sprintf("3D ready · Auto %d", c.autoFloor)
 }
 
 func (a *app) maybeUpdateMap3DAutoFloor(gameTime time.Duration) {

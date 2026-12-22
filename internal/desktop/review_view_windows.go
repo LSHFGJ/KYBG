@@ -9,17 +9,18 @@ import (
 )
 
 const (
-	reviewTitleBarHeight = 12 * sunbeam.SpaceUnit
-	reviewSplitterWidth  = 2 * sunbeam.SpaceUnit
-	reviewResizeStep     = 2 * sunbeam.SpaceTileInset
-	reviewVideoHeight    = 90 * sunbeam.SpaceUnit
-	reviewVideoMinHeight = 60 * sunbeam.SpaceUnit
-	reviewTimelineSpace  = 4 * sunbeam.SpaceUnit
-	reviewLowerMinHeight = 20 * sunbeam.SpaceUnit
-	reviewInset          = sunbeam.SpaceCardInsetSM
-	reviewGap            = 2 * sunbeam.SpaceUnit
-	reviewSettingsSize   = 10 * sunbeam.SpaceUnit
-	reviewFooterIconSize = 4.5 * sunbeam.SpaceUnit
+	reviewTitleBarHeight         = 12 * sunbeam.SpaceUnit
+	reviewSplitterWidth          = 2 * sunbeam.SpaceUnit
+	reviewResizeStep             = 2 * sunbeam.SpaceTileInset
+	reviewVideoHeight            = 90 * sunbeam.SpaceUnit
+	reviewVideoMinHeight         = 60 * sunbeam.SpaceUnit
+	reviewTimelineSpace          = 4 * sunbeam.SpaceUnit
+	reviewLowerMinHeight         = 24 * sunbeam.SpaceUnit
+	reviewLowerExpandedMinHeight = 46 * sunbeam.SpaceUnit
+	reviewInset                  = sunbeam.SpaceCardInsetSM
+	reviewGap                    = 2 * sunbeam.SpaceUnit
+	reviewSettingsSize           = 10 * sunbeam.SpaceUnit
+	reviewFooterIconSize         = 4.5 * sunbeam.SpaceUnit
 )
 
 // Lucide Settings glyph, matching the rest of the Sunbeam icon set.
@@ -34,8 +35,8 @@ func (a *app) reviewView(c *ui.Context) {
 		history.Width(width).Role(ui.RoleGroup).Label(locales.MatchHistory()).Children(func() {
 			reviewMatchTable(c, &r.table, reviewTableProps{
 				Recordings: r.recordings, SelectedID: r.selected.ID, Select: a.selectReviewRecording,
-				Width: width, Stats: r.summaries, Starred: a.starredRecordings,
-				ToggleStar: a.toggleReviewStar, Busy: r.busy,
+				Width: width, AssetPackDir: a.map3dCfg.PackDir, Stats: r.summaries,
+				Starred: a.starredRecordings, ToggleStar: a.toggleReviewStar, Busy: r.busy,
 			}).MinHeight(0).Clip()
 			a.reviewHistoryFooter(c, width)
 		})
@@ -43,7 +44,6 @@ func (a *app) reviewView(c *ui.Context) {
 	})
 	a.reviewSettingsDialog(c)
 	a.reviewImportDialog(c)
-	a.reviewAlignmentDialog(c)
 	sunbeam.Dialog(c, &r.accountDialog, locales.AddReviewAccount(), func() {
 		a.reviewAccountForm(c)
 	})
@@ -118,10 +118,15 @@ func (a *app) toggleReviewStar(id string) {
 func (a *app) reviewPane(c *ui.Context) {
 	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 		a.reviewTitleBar(c)
-		ui.Column(c).Grow(1).MinHeight(0).Padding(0, reviewInset, 0, reviewInset).Gap(reviewTimelineSpace).Children(func() {
+		ui.Column(c).AlignSelf(ui.Stretch).Margin(0, 0, 0, sunbeam.SpaceHairline-reviewSplitterWidth).Shrink(0).Children(func() {
 			a.reviewPreview(c)
-			reviewTimelineBar(c, a.reviewTimelineProps())
-			reviewPaneDivider(c, reviewInset)
+		})
+		reviewPaneDivider(c, 0)
+		ui.Column(c).Grow(1).MinHeight(0).Padding(reviewGap, reviewInset, reviewGap, reviewInset).Gap(reviewTimelineSpace).Children(func() {
+			reviewTimelineBar(c, &a.review.timeline, a.reviewTimelineProps(c.Now()))
+			if a.review.map3d.mode != map3dModeVideo {
+				a.map3dToolbar(c)
+			}
 		})
 	})
 }
@@ -130,31 +135,11 @@ func (a *app) reviewTitleBar(c *ui.Context) {
 	bar := c.TitleBar()
 	ui.Column(c).FillWidth().Height(reviewBarHeight(c)).Shrink(0).Children(func() {
 		ui.Row(c).FillWidth().Grow(1).AlignItems(ui.Center).PaddingRight(bar.Right + reviewGap).Children(func() {
-			a.reviewTitleBarDragRegion(c)
+			a.reviewTitleBarLeft(c)
 			a.reviewModeSwitcher(c)
-			if !a.reviewAutoImportRetry(c) {
-				a.reviewAlignmentButton(c)
-			}
-			a.reviewOpenPlayerButton(c)
+			a.reviewAutoImportRetry(c)
 		})
 		reviewPaneDivider(c, 0)
-	})
-}
-
-func (a *app) reviewTitleBarDragRegion(c *ui.Context) {
-	r := &a.review
-	ui.Row(c).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).PaddingLeft(reviewInset).
-		DragWindow().Children(func() {
-		message := r.message
-		if message == "" {
-			message = r.catalogError
-		}
-		if message == "" {
-			message = a.reviewAutoImportMessage()
-		}
-		if message != "" && !r.settingsOpen && !r.importOpen && !r.alignmentOpen {
-			reviewMuted(c, message).MinWidth(0).SingleLine().IgnoreInput(true)
-		}
 	})
 }
 
@@ -171,9 +156,17 @@ func reviewPaneDivider(c *ui.Context, inset float32) {
 
 func (a *app) reviewPreview(c *ui.Context) {
 	_, windowHeight := c.Size()
-	available := windowHeight - reviewBarHeight(c) - reviewLowerMinHeight - 6*reviewTimelineSpace
+	lowerReserve := reviewLowerMinHeight
+	if a.review.timeline.teamMode {
+		lowerReserve = reviewLowerExpandedMinHeight
+	}
+	if a.review.map3d.mode != map3dModeVideo {
+		lowerReserve += map3dToolbarReserveHeight
+	}
+	available := windowHeight - reviewBarHeight(c) - lowerReserve - 4*reviewTimelineSpace
 	height := min(reviewVideoHeight, max(reviewVideoMinHeight, available))
 	if a.review.map3d.mode == map3dModeVideo {
+		a.review.map3d.overlaySnapshot = nil
 		a.review.map3d.host.hide()
 		a.reviewVideoSurface(c, height)
 		return

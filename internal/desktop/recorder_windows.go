@@ -97,17 +97,25 @@ func hasStatus(capabilities []string) bool {
 	return false
 }
 
+func recorderCommand(exePath, pipe string) *exec.Cmd {
+	args := []string{}
+	if pipe != "" {
+		args = append(args, "--pipe-name", pipe)
+	}
+	cmd := exec.Command(filepath.Join(filepath.Dir(exePath), "kybg-recorder.exe"), args...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{
+		HideWindow:    true,
+		CreationFlags: windows.CREATE_NO_WINDOW,
+	}
+	return cmd
+}
+
 func startRecorder(pipe string) error {
 	path, err := os.Executable()
 	if err != nil {
 		return err
 	}
-	args := []string{}
-	if pipe != "" {
-		args = append(args, "--pipe-name", pipe)
-	}
-	cmd := exec.Command(filepath.Join(filepath.Dir(path), "kybg-recorder.exe"), args...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true}
+	cmd := recorderCommand(path, pipe)
 	if err := cmd.Start(); err != nil {
 		return err
 	}

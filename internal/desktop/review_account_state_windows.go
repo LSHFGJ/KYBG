@@ -19,6 +19,10 @@ type reviewAccounts struct {
 	showAll bool
 }
 
+func (a *reviewAccounts) isEmpty() bool {
+	return !a.showAll && a.active == "" && len(a.profiles()) == 0
+}
+
 func (a *reviewAccounts) history(recordings []recordinglibrary.Recording) []recordinglibrary.Recording {
 	if a.showAll {
 		return recordings
