@@ -9,7 +9,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
 	"github.com/LSHFGJ/KYBG/internal/pubgtelemetry"
+	"github.com/egoist/mygo/ui"
 )
 
 const maxTeamTimelineLanes = 4
@@ -111,4 +113,36 @@ func mergeLaneMarkers(lanes []timelineLane) []timelineMarker {
 	}
 	slices.SortStableFunc(merged, func(a, b timelineMarker) int { return cmp.Compare(a.Time, b.Time) })
 	return merged
+}
+
+func activeTimelineMarkers(teamMode bool, props reviewTimelineProps) []timelineMarker {
+	if teamMode && len(props.TeamLanes) > 1 {
+		return mergeLaneMarkers(props.TeamLanes)
+	}
+	return props.Markers
+}
+
+func activeTimelineLanes(teamMode bool, props reviewTimelineProps) []timelineLane {
+	if teamMode && len(props.TeamLanes) > 1 {
+		return props.TeamLanes
+	}
+	return []timelineLane{{ID: "solo", Primary: true, AliveEnd: props.Duration, Markers: props.Markers}}
+}
+
+func reviewTimelineReadout(c *ui.Context, position, duration time.Duration) {
+	palette := sunbeam.Colors(c)
+	style := sunbeam.TypeCaption
+	ui.RichText(c,
+		ui.Span{Text: reviewTimelineClock(position), Weight: sunbeam.TypeLabelMD.Weight},
+		ui.Span{Text: " / " + reviewTimelineClock(duration), Color: palette.MutedForeground},
+	).SingleLine().FontFeatures("tnum").FontSize(style.Size).
+		LineHeight(style.LineHeight).TextColor(palette.Foreground).MarginLeft(sunbeam.SpaceUnit)
+}
+
+func reviewTimelineClock(value time.Duration) string {
+	seconds := int64(value / time.Second)
+	if seconds >= 3600 {
+		return fmt.Sprintf("%02d:%02d:%02d", seconds/3600, seconds/60%60, seconds%60)
+	}
+	return fmt.Sprintf("%02d:%02d", seconds/60, seconds%60)
 }
