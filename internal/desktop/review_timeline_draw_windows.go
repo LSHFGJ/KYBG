@@ -43,14 +43,16 @@ func drawTimelineRuler(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
 	p, l := d.palette, d.layout
 	band := ui.Rect{X: r.X + l.trackLeft, Y: r.Y, W: l.trackWidth, H: l.rulerH}
 	drawPhaseBands(pt, band, d)
-	tickLabelY := r.Y + timelineZoneBandHeight + 2
+	timeBandY := r.Y + timelineZoneBandHeight
+	timeBandH := l.rulerH - timelineZoneBandHeight
 	for _, tick := range computeTimelineTicks(d.props.Duration, l.trackWidth) {
 		tx := r.X + l.trackLeft + timelineXForTime(tick.Time, d.props.Duration, l.trackWidth)
 		tickH := float32(3.5)
 		if tick.Major {
 			tickH = 5.5
 			if tx+34 < r.X+r.W {
-				pt.Text(tx+3, tickLabelY, tick.Label, 10, p.MutedForeground)
+				_, th := pt.MeasureText(0, ui.Span{Text: tick.Label, Size: 10})
+				pt.Text(tx+3, timeBandY+(timeBandH-th)/2, tick.Label, 10, p.MutedForeground)
 			}
 		}
 		pt.Line(tx, r.Y+l.rulerH-tickH, tx, r.Y+l.rulerH, sunbeam.SpaceHairline, p.Faint)
@@ -69,16 +71,43 @@ func drawPhaseBands(pt *ui.Painter, band ui.Rect, d timelineDrawArgs) {
 			continue
 		}
 		zoneFill, timeWash, topBar, labelInk := timelinePhaseColors(p, i, total)
-		active := hasActive && span.Index == activeZone.Index
-		if active {
+		if hasActive && span.Index == activeZone.Index {
 			topBar = p.Info.Mix(p.Foreground, 0.55)
 			labelInk = p.Foreground
 		}
 		pt.Fill(ui.Rect{X: sx, Y: band.Y, W: w, H: timelineZoneBandHeight}, zoneFill, 0)
 		pt.Fill(ui.Rect{X: sx, Y: band.Y + timelineZoneBandHeight, W: w, H: band.H - timelineZoneBandHeight}, timeWash, 0)
 		pt.Fill(ui.Rect{X: sx, Y: band.Y, W: w, H: 2}, topBar, 0)
-		if tag := formatZoneBandLabel(span.Index, w); tag != "" {
-			pt.Text(sx+4, band.Y+2.5, tag, 9.5, labelInk)
+		drawZoneBandLabel(pt, zoneLabelSpec{ui.Rect{X: sx, Y: band.Y + 2, W: w, H: timelineZoneBandHeight - 2}, span.Index, labelInk})
+	}
+}
+
+type zoneLabelSpec struct {
+	box   ui.Rect
+	phase int
+	color ui.Color
+}
+
+func zoneLabelCandidates(phase int) [3]string {
+	return [3]string{
+		fmt.Sprintf("ZONE %d", phase),
+		fmt.Sprintf("Z%d", phase),
+		fmt.Sprintf("%d", phase),
+	}
+}
+
+func drawZoneBandLabel(pt *ui.Painter, spec zoneLabelSpec) {
+	const fontSize float32 = 9.5
+	for _, text := range zoneLabelCandidates(spec.phase) {
+		tw, th := pt.MeasureText(0, ui.Span{Text: text, Size: fontSize})
+		padX := float32(4)
+		if tw+2*padX <= spec.box.W {
+			pt.Text(spec.box.X+padX, spec.box.Y+(spec.box.H-th)/2, text, fontSize, spec.color)
+			return
+		}
+		if tw+2 <= spec.box.W {
+			pt.Text(spec.box.X+(spec.box.W-tw)/2, spec.box.Y+(spec.box.H-th)/2, text, fontSize, spec.color)
+			return
 		}
 	}
 }
@@ -96,19 +125,6 @@ func drawTimelinePhaseGuides(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
 		sx := r.X + l.trackLeft + timelineXForTime(span.Start, d.props.Duration, l.trackWidth)
 		pt.Line(sx, r.Y, sx, r.Y+l.rulerH, sunbeam.SpaceHairline, rulerSep)
 		pt.Line(sx, r.Y+l.rulerH, sx, r.Y+r.H, sunbeam.SpaceHairline, laneGuide)
-	}
-}
-
-func formatZoneBandLabel(phase int, widthPx float32) string {
-	switch {
-	case widthPx >= 46:
-		return fmt.Sprintf("ZONE %d", phase)
-	case widthPx >= 20:
-		return fmt.Sprintf("Z%d", phase)
-	case widthPx >= 11:
-		return fmt.Sprintf("%d", phase)
-	default:
-		return ""
 	}
 }
 
@@ -217,7 +233,9 @@ func drawTimelineCluster(pt *ui.Painter, d timelineClusterDraw) {
 
 func drawTimelineClusterCapsule(pt *ui.Painter, d timelineClusterDraw, tint ui.Color) {
 	label := fmt.Sprintf("%d", len(d.cluster.Markers))
-	w := max(float32(22), float32(14+len(label)*6))
+	const fontSize float32 = 10.5
+	tw, th := pt.MeasureText(0, ui.Span{Text: label, Size: fontSize})
+	w := max(float32(20), tw+12)
 	const h float32 = 18
 	rect := ui.Rect{X: d.cx - w/2, Y: d.cy - h/2, W: w, H: h}
 	fill := d.palette.Secondary
@@ -226,7 +244,7 @@ func drawTimelineClusterCapsule(pt *ui.Painter, d timelineClusterDraw, tint ui.C
 	}
 	pt.Fill(rect, fill, h/2)
 	pt.Stroke(rect, tint, h/2, 1)
-	pt.Text(rect.X+6, rect.Y+2, label, 10.5, d.palette.Foreground)
+	pt.Text(rect.X+(rect.W-tw)/2, rect.Y+(rect.H-th)/2, label, fontSize, d.palette.Foreground)
 }
 
 func drawSingleTimelineMarker(pt *ui.Painter, d timelineClusterDraw, tint ui.Color) {

@@ -63,18 +63,11 @@ func TestTimelinePhaseBlueProgression(t *testing.T) {
 	}
 }
 
-func TestFormatZoneBandLabel(t *testing.T) {
-	if got := formatZoneBandLabel(1, 60); got != "ZONE 1" {
-		t.Fatalf("got %q, want ZONE 1", got)
-	}
-	if got := formatZoneBandLabel(9, 28); got != "Z9" {
-		t.Fatalf("got %q, want Z9", got)
-	}
-	if got := formatZoneBandLabel(9, 14); got != "9" {
-		t.Fatalf("got %q, want 9", got)
-	}
-	if got := formatZoneBandLabel(9, 8); got != "" {
-		t.Fatalf("got %q, want empty", got)
+func TestZoneLabelCandidates(t *testing.T) {
+	got := zoneLabelCandidates(9)
+	want := [3]string{"ZONE 9", "Z9", "9"}
+	if got != want {
+		t.Fatalf("got %v, want %v", got, want)
 	}
 }
 
