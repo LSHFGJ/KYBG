@@ -159,7 +159,11 @@ func extractZonePhaseSpans(zones []pubgtelemetry.ZoneSnapshot, matchStart time.T
 	if n := len(spans); n > 0 {
 		spans[n-1].End = duration
 	}
-	return slices.DeleteFunc(spans, func(s timelineSpan) bool { return s.End <= s.Start })
+	spans = slices.DeleteFunc(spans, func(s timelineSpan) bool { return s.End <= s.Start })
+	if len(spans) > 0 && spans[0].Start > 0 {
+		spans = append([]timelineSpan{{Start: 0, End: spans[0].Start, Label: "ZONE 0", Index: 0}}, spans...)
+	}
+	return spans
 }
 
 func timelineActorName(p pubgtelemetry.Player) string { return cmp.Or(p.Name, p.ID, "unknown") }

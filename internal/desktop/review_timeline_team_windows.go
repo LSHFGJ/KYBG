@@ -5,6 +5,7 @@ package desktop
 import (
 	"cmp"
 	"fmt"
+	"math"
 	"slices"
 	"strings"
 	"time"
@@ -158,17 +159,72 @@ func activeTimelinePhase(phases []timelineSpan, pos time.Duration) (timelineSpan
 
 func reviewTimelineZoneBadge(c *ui.Context, span timelineSpan) {
 	p := sunbeam.Colors(c)
-	tint := p.Info
-	text := p.Info
-	if p.Background.R < 128 {
-		tint = p.Info.Mix(p.Foreground, 0.22)
-		text = p.Info.Mix(p.Foreground, 0.58)
+	bg, border, text := p.Secondary, p.Border, p.MutedForeground
+	if span.Index > 0 {
+		tint := p.Info
+		text = p.Info
+		if p.Background.R < 128 {
+			tint = p.Info.Mix(p.Foreground, 0.22)
+			text = p.Info.Mix(p.Foreground, 0.58)
+		}
+		bg, border = tint.Alpha(0.24), tint.Alpha(0.55)
 	}
 	ui.Row(c).Height(5*sunbeam.SpaceUnit).PaddingX(2*sunbeam.SpaceUnit).
 		Radius(2.5*sunbeam.SpaceUnit).Center().Shrink(0).MarginLeft(sunbeam.SpaceUnit).
-		Background(tint.Alpha(0.24)).Border(sunbeam.SpaceHairline, tint.Alpha(0.55)).Children(func() {
+		Background(bg).Border(sunbeam.SpaceHairline, border).Children(func() {
 		ui.Text(c, span.Label).SingleLine().FontFeatures("tnum").
 			FontSize(sunbeam.TypeCaption.Size - 2).FontWeight(sunbeam.TypeLabelMD.Weight).
 			TextColor(text)
 	})
+}
+
+type phaseColorInput struct {
+	phase      int
+	coloredIdx int
+	totalZones int
+}
+
+func countColoredZones(phases []timelineSpan) int {
+	n := 0
+	for _, s := range phases {
+		if s.Index > 0 {
+			n++
+		}
+	}
+	return n
+}
+
+func zoneLabelCandidates(phase int) [3]string {
+	return [3]string{
+		fmt.Sprintf("ZONE %d", phase),
+		fmt.Sprintf("Z%d", phase),
+		fmt.Sprintf("%d", phase),
+	}
+}
+
+func computePhaseColors(p *sunbeam.Palette, in phaseColorInput) (zoneFill, timeWash, label ui.Color) {
+	if in.phase <= 0 {
+		return ui.Transparent, ui.Transparent, p.MutedForeground
+	}
+	t := float32(0.35)
+	if in.totalZones > 1 {
+		ratio := float64(min(max(in.coloredIdx, 0), in.totalZones-1)) / float64(in.totalZones-1)
+		t = float32(math.Pow(ratio, 1.15))
+	}
+	if p.Background.R < 128 {
+		zoneFill = p.Info.Alpha(0.16 + 0.82*t)
+		timeWash = p.Info.Alpha(0.04 + 0.20*t)
+		label = p.Info.Mix(p.Foreground, 0.78)
+		if t >= 0.55 {
+			label = p.Foreground
+		}
+		return zoneFill, timeWash, label
+	}
+	zoneFill = p.Info.Alpha(0.10 + 0.66*t)
+	timeWash = p.Info.Alpha(0.03 + 0.14*t)
+	label = p.Foreground
+	if t >= 0.65 {
+		label = p.Background
+	}
+	return zoneFill, timeWash, label
 }

@@ -41,8 +41,7 @@ func drawTimelineCanvas(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
 
 func drawTimelineRuler(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
 	p, l := d.palette, d.layout
-	band := ui.Rect{X: r.X + l.trackLeft, Y: r.Y, W: l.trackWidth, H: l.rulerH}
-	drawPhaseBands(pt, band, d)
+	drawPhaseBands(pt, r, d)
 	timeBandY := r.Y + timelineZoneBandHeight
 	timeBandH := l.rulerH - timelineZoneBandHeight
 	for _, tick := range computeTimelineTicks(d.props.Duration, l.trackWidth) {
@@ -52,34 +51,58 @@ func drawTimelineRuler(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
 			tickH = 5.5
 			if tx+34 < r.X+r.W {
 				_, th := pt.MeasureText(0, ui.Span{Text: tick.Label, Size: 10})
-				pt.Text(tx+3, timeBandY+(timeBandH-th)/2, tick.Label, 10, p.MutedForeground)
+				pt.Text(tx+3, timeBandY+(timeBandH-th)/2+0.5, tick.Label, 10, p.MutedForeground)
 			}
 		}
 		pt.Line(tx, r.Y+l.rulerH-tickH, tx, r.Y+l.rulerH, sunbeam.SpaceHairline, p.Faint)
 	}
 }
 
-func drawPhaseBands(pt *ui.Painter, band ui.Rect, d timelineDrawArgs) {
-	p := d.palette
-	total := len(d.props.Phases)
+func drawPhaseBands(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
+	p, l := d.palette, d.layout
+	totalZones := countColoredZones(d.props.Phases)
 	activeZone, hasActive := activeTimelinePhase(d.props.Phases, d.position)
+	coloredIdx := 0
 	for i, span := range d.props.Phases {
-		sx := band.X + timelineXForTime(span.Start, d.props.Duration, band.W)
-		ex := band.X + timelineXForTime(span.End, d.props.Duration, band.W)
-		w := ex - sx - 1
+		sx, ex := phaseBandEdges(r, d, i)
+		w := ex - sx
+		if i < len(d.props.Phases)-1 {
+			w--
+		}
+		zoneFill, timeWash, labelInk := computePhaseColors(p, phaseColorInput{span.Index, coloredIdx, totalZones})
+		if span.Index > 0 {
+			coloredIdx++
+		}
 		if w < 2 {
 			continue
 		}
-		zoneFill, timeWash, topBar, labelInk := timelinePhaseColors(p, i, total)
 		if hasActive && span.Index == activeZone.Index {
-			topBar = p.Info.Mix(p.Foreground, 0.55)
 			labelInk = p.Foreground
 		}
-		pt.Fill(ui.Rect{X: sx, Y: band.Y, W: w, H: timelineZoneBandHeight}, zoneFill, 0)
-		pt.Fill(ui.Rect{X: sx, Y: band.Y + timelineZoneBandHeight, W: w, H: band.H - timelineZoneBandHeight}, timeWash, 0)
-		pt.Fill(ui.Rect{X: sx, Y: band.Y, W: w, H: 2}, topBar, 0)
-		drawZoneBandLabel(pt, zoneLabelSpec{ui.Rect{X: sx, Y: band.Y + 2, W: w, H: timelineZoneBandHeight - 2}, span.Index, labelInk})
+		if zoneFill.A > 0 {
+			pt.Fill(ui.Rect{X: sx, Y: r.Y, W: w, H: timelineZoneBandHeight}, zoneFill, 0)
+			pt.Fill(ui.Rect{X: sx, Y: r.Y + timelineZoneBandHeight, W: w, H: l.rulerH - timelineZoneBandHeight}, timeWash, 0)
+		}
+		labelBox := ui.Rect{X: sx, Y: r.Y, W: w, H: timelineZoneBandHeight}
+		if i == 0 {
+			labelBox.X = r.X + l.trackLeft
+			labelBox.W = max(0, sx+w-labelBox.X)
+		}
+		drawZoneBandLabel(pt, zoneLabelSpec{labelBox, span.Index, labelInk})
 	}
+}
+
+func phaseBandEdges(r ui.Rect, d timelineDrawArgs, index int) (float32, float32) {
+	l, span := d.layout, d.props.Phases[index]
+	sx := r.X + l.trackLeft + timelineXForTime(span.Start, d.props.Duration, l.trackWidth)
+	ex := r.X + l.trackLeft + timelineXForTime(span.End, d.props.Duration, l.trackWidth)
+	if index == 0 {
+		sx = r.X
+	}
+	if index == len(d.props.Phases)-1 {
+		ex = r.X + r.W
+	}
+	return sx, ex
 }
 
 type zoneLabelSpec struct {
@@ -88,25 +111,19 @@ type zoneLabelSpec struct {
 	color ui.Color
 }
 
-func zoneLabelCandidates(phase int) [3]string {
-	return [3]string{
-		fmt.Sprintf("ZONE %d", phase),
-		fmt.Sprintf("Z%d", phase),
-		fmt.Sprintf("%d", phase),
-	}
-}
-
 func drawZoneBandLabel(pt *ui.Painter, spec zoneLabelSpec) {
 	const fontSize float32 = 9.5
 	for _, text := range zoneLabelCandidates(spec.phase) {
 		tw, th := pt.MeasureText(0, ui.Span{Text: text, Size: fontSize})
+		// All-caps labels carry no descenders; offset slightly down to center cap height optically.
+		textY := spec.box.Y + (spec.box.H-th)/2 + fontSize*0.14
 		padX := float32(4)
 		if tw+2*padX <= spec.box.W {
-			pt.Text(spec.box.X+padX, spec.box.Y+(spec.box.H-th)/2, text, fontSize, spec.color)
+			pt.Text(spec.box.X+padX, textY, text, fontSize, spec.color)
 			return
 		}
 		if tw+2 <= spec.box.W {
-			pt.Text(spec.box.X+(spec.box.W-tw)/2, spec.box.Y+(spec.box.H-th)/2, text, fontSize, spec.color)
+			pt.Text(spec.box.X+(spec.box.W-tw)/2, textY, text, fontSize, spec.color)
 			return
 		}
 	}
@@ -114,38 +131,20 @@ func drawZoneBandLabel(pt *ui.Painter, spec zoneLabelSpec) {
 
 func drawTimelinePhaseGuides(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
 	p, l := d.palette, d.layout
-	rulerSep := p.Info.Alpha(0.32)
-	laneGuide := p.Info.Alpha(0.16)
+	rulerSep := p.Border
+	laneGuide := p.Info.Alpha(0.14)
 	if p.Background.R < 128 {
-		base := p.Info.Mix(p.Foreground, 0.30)
-		rulerSep = base.Alpha(0.38)
-		laneGuide = base.Alpha(0.18)
+		rulerSep = p.Info.Mix(p.Foreground, 0.25).Alpha(0.32)
+		laneGuide = p.Info.Mix(p.Foreground, 0.25).Alpha(0.16)
 	}
 	for _, span := range d.props.Phases {
+		if span.Start <= 0 {
+			continue
+		}
 		sx := r.X + l.trackLeft + timelineXForTime(span.Start, d.props.Duration, l.trackWidth)
 		pt.Line(sx, r.Y, sx, r.Y+l.rulerH, sunbeam.SpaceHairline, rulerSep)
 		pt.Line(sx, r.Y+l.rulerH, sx, r.Y+r.H, sunbeam.SpaceHairline, laneGuide)
 	}
-}
-
-func timelinePhaseColors(p *sunbeam.Palette, index, total int) (zoneFill, timeWash, topBar, label ui.Color) {
-	t := float32(0.35)
-	if total > 1 {
-		t = float32(min(max(index, 0), total-1)) / float32(total-1)
-	}
-	if p.Background.R < 128 {
-		base := p.Info.Mix(p.Foreground, 0.36-0.24*t)
-		zoneFill = base.Alpha(0.24 + 0.44*t)
-		timeWash = base.Alpha(0.06 + 0.18*t)
-		topBar = base.Alpha(0.58 + 0.40*t)
-		label = p.Info.Mix(p.Foreground, 0.72)
-		return zoneFill, timeWash, topBar, label
-	}
-	zoneFill = p.Info.Alpha(0.14 + 0.36*t)
-	timeWash = p.Info.Alpha(0.04 + 0.12*t)
-	topBar = p.Info.Alpha(0.45 + 0.50*t)
-	label = p.Info.Mix(p.Foreground, 0.48)
-	return zoneFill, timeWash, topBar, label
 }
 
 type timelineLaneDraw struct {

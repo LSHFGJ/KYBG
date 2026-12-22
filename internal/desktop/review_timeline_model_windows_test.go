@@ -97,16 +97,18 @@ func TestExtractZonePhaseSpans(t *testing.T) {
 		{At: start.Add(10 * time.Minute), Phase: intPtr(3)},
 	}
 	spans := extractZonePhaseSpans(zones, start, 10*time.Minute)
-	assertEq(t, len(spans), 2)
-	assertEq(t, spans[0], timelineSpan{Start: time.Minute, End: 4 * time.Minute, Label: "ZONE 1", Index: 1})
-	assertEq(t, spans[1], timelineSpan{Start: 4 * time.Minute, End: 10 * time.Minute, Label: "ZONE 2", Index: 2})
+	assertEq(t, len(spans), 3)
+	assertEq(t, spans[0], timelineSpan{Start: 0, End: time.Minute, Label: "ZONE 0", Index: 0})
+	assertEq(t, spans[1], timelineSpan{Start: time.Minute, End: 4 * time.Minute, Label: "ZONE 1", Index: 1})
+	assertEq(t, spans[2], timelineSpan{Start: 4 * time.Minute, End: 10 * time.Minute, Label: "ZONE 2", Index: 2})
 	fallback := extractZonePhaseSpans([]pubgtelemetry.ZoneSnapshot{
 		{ElapsedTime: 30, Phase: intPtr(1)},
 		{ElapsedTime: 120, Phase: intPtr(2)},
 	}, time.Time{}, 5*time.Minute)
-	assertEq(t, len(fallback), 2)
-	assertEq(t, fallback[0].Start, 30*time.Second)
-	assertEq(t, fallback[1].Start, 2*time.Minute)
+	assertEq(t, len(fallback), 3)
+	assertEq(t, fallback[0].Index, 0)
+	assertEq(t, fallback[1].Start, 30*time.Second)
+	assertEq(t, fallback[2].Start, 2*time.Minute)
 }
 
 func TestExtractReplayTimelineMarkersPlayerAndFallback(t *testing.T) {

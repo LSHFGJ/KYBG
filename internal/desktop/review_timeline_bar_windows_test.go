@@ -49,16 +49,20 @@ func TestComputeTimelineLayoutSoloAndTeam(t *testing.T) {
 
 func TestTimelinePhaseBlueProgression(t *testing.T) {
 	for _, palette := range []*sunbeam.Palette{sunbeam.Light(), sunbeam.Dark()} {
-		var prevZoneA, prevTopA uint8
+		z0Fill, z0Wash, _ := computePhaseColors(palette, phaseColorInput{phase: 0, coloredIdx: 0, totalZones: 9})
+		if z0Fill.A != 0 || z0Wash.A != 0 {
+			t.Fatalf("ZONE 0 must be uncolored, got fill=%+v wash=%+v", z0Fill, z0Wash)
+		}
+		var prevZoneA uint8
 		for i := range 9 {
-			zoneFill, _, topBar, _ := timelinePhaseColors(palette, i, 9)
-			if zoneFill == palette.Primary || topBar == palette.Primary {
+			zoneFill, _, _ := computePhaseColors(palette, phaseColorInput{phase: i + 1, coloredIdx: i, totalZones: 9})
+			if zoneFill == palette.Primary {
 				t.Fatalf("zone %d must not use Primary yellow", i+1)
 			}
-			if i > 0 && (zoneFill.A <= prevZoneA || topBar.A <= prevTopA) {
-				t.Fatalf("zone %d blue alpha did not deepen: zone %d<=%d top %d<=%d", i+1, zoneFill.A, prevZoneA, topBar.A, prevTopA)
+			if i > 0 && zoneFill.A <= prevZoneA+12 {
+				t.Fatalf("zone %d blue step too small: %d vs prev %d", i+1, zoneFill.A, prevZoneA)
 			}
-			prevZoneA, prevTopA = zoneFill.A, topBar.A
+			prevZoneA = zoneFill.A
 		}
 	}
 }
