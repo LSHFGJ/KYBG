@@ -16,7 +16,7 @@ const (
 	reviewVideoMinHeight         = 60 * sunbeam.SpaceUnit
 	reviewTimelineSpace          = 4 * sunbeam.SpaceUnit
 	reviewLowerMinHeight         = 24 * sunbeam.SpaceUnit
-	reviewLowerExpandedMinHeight = 36 * sunbeam.SpaceUnit
+	reviewLowerExpandedMinHeight = 46 * sunbeam.SpaceUnit
 	reviewInset                  = sunbeam.SpaceCardInsetSM
 	reviewGap                    = 2 * sunbeam.SpaceUnit
 	reviewSettingsSize           = 10 * sunbeam.SpaceUnit
@@ -161,7 +161,7 @@ func reviewPaneDivider(c *ui.Context, inset float32) {
 func (a *app) reviewPreview(c *ui.Context) {
 	_, windowHeight := c.Size()
 	lowerReserve := reviewLowerMinHeight
-	if a.review.timeline.expanded {
+	if a.review.timeline.teamMode {
 		lowerReserve = reviewLowerExpandedMinHeight
 	}
 	if a.review.map3d.mode != map3dModeVideo {

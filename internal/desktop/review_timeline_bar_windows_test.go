@@ -26,24 +26,24 @@ func TestTimelineMarkerColorAvoidsPrimaryYellow(t *testing.T) {
 	}
 }
 
-func TestComputeTimelineLayoutCompactAndExpanded(t *testing.T) {
-	compact := computeTimelineLayout(600, false)
-	if compact.zonesH != 0 || compact.trackLeft != timelineTrackPadX {
-		t.Fatalf("unexpected compact layout: %+v", compact)
+func TestComputeTimelineLayoutSoloAndTeam(t *testing.T) {
+	solo := computeTimelineLayout(600, 1)
+	if solo.laneCount != 1 || solo.trackLeft != timelineTrackPadX {
+		t.Fatalf("unexpected solo layout: %+v", solo)
 	}
-	if compact.totalH != timelineRulerHeight+timelineCompactLaneHeight {
-		t.Fatalf("got compact height %v, want %v", compact.totalH, timelineRulerHeight+timelineCompactLaneHeight)
+	if solo.totalH != timelineRulerHeight+timelineSoloLaneHeight {
+		t.Fatalf("got solo height %v, want %v", solo.totalH, timelineRulerHeight+timelineSoloLaneHeight)
 	}
 
-	expanded := computeTimelineLayout(600, true)
-	if expanded.zonesH != timelineZoneOverlayHeight || expanded.rulerH != timelineExpandedRulerH {
-		t.Fatalf("unexpected expanded layout: %+v", expanded)
+	team := computeTimelineLayout(600, 4)
+	if team.laneCount != 4 || team.laneH != timelineTeamLaneHeight {
+		t.Fatalf("unexpected team layout: %+v", team)
 	}
-	if expanded.trackLeft != timelineTrackPadX || expanded.trackWidth != compact.trackWidth {
-		t.Fatalf("expanded mode should keep full track width without left header: %+v vs %+v", expanded, compact)
+	if team.trackLeft != timelineTrackPadX || team.trackWidth != solo.trackWidth {
+		t.Fatalf("team mode should keep full track width without left header: %+v vs %+v", team, solo)
 	}
-	if expanded.eventsY != expanded.rulerH || expanded.totalH != timelineExpandedRulerH+timelineEventLaneHeight {
-		t.Fatalf("invalid expanded geometry: %+v", expanded)
+	if team.totalH != timelineRulerHeight+4*timelineTeamLaneHeight {
+		t.Fatalf("got team height %v, want %v", team.totalH, timelineRulerHeight+4*timelineTeamLaneHeight)
 	}
 }
 

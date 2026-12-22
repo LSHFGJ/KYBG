@@ -1,0 +1,114 @@
+//go:build windows
+
+package desktop
+
+import (
+	"cmp"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/LSHFGJ/KYBG/internal/pubgtelemetry"
+)
+
+const maxTeamTimelineLanes = 4
+
+type timelineLane struct {
+	ID       string
+	Label    string
+	Primary  bool
+	AliveEnd time.Duration
+	Markers  []timelineMarker
+}
+
+func extractTeamTimelineLanes(replay *pubgtelemetry.Replay, playerID string, duration time.Duration) []timelineLane {
+	if replay == nil || duration <= 0 || playerID == "" {
+		return nil
+	}
+	teamID := replay.Teams[playerID]
+	if teamID <= 0 {
+		return nil
+	}
+	members := collectSquadMembers(replay, playerID, teamID)
+	if len(members) <= 1 {
+		return nil
+	}
+	lanes := make([]timelineLane, 0, len(members))
+	for _, member := range members {
+		markers, aliveEnd := extractSquadMemberTimeline(replay, member, duration)
+		lanes = append(lanes, timelineLane{
+			ID:       member.ID,
+			Label:    timelineActorName(member),
+			Primary:  member.ID == playerID,
+			AliveEnd: aliveEnd,
+			Markers:  markers,
+		})
+	}
+	return lanes
+}
+
+func collectSquadMembers(replay *pubgtelemetry.Replay, playerID string, teamID int) []pubgtelemetry.Player {
+	var members []pubgtelemetry.Player
+	for id, tid := range replay.Teams {
+		if tid != teamID {
+			continue
+		}
+		player, ok := replay.Players[id]
+		if !ok {
+			player = pubgtelemetry.Player{ID: id}
+		}
+		members = append(members, player)
+	}
+	slices.SortFunc(members, func(a, b pubgtelemetry.Player) int {
+		if a.ID == playerID && b.ID != playerID {
+			return -1
+		}
+		if b.ID == playerID && a.ID != playerID {
+			return 1
+		}
+		if c := cmp.Compare(strings.ToLower(timelineActorName(a)), strings.ToLower(timelineActorName(b))); c != 0 {
+			return c
+		}
+		return cmp.Compare(a.ID, b.ID)
+	})
+	if len(members) > maxTeamTimelineLanes {
+		members = members[:maxTeamTimelineLanes]
+	}
+	return members
+}
+
+func extractSquadMemberTimeline(replay *pubgtelemetry.Replay, member pubgtelemetry.Player, duration time.Duration) ([]timelineMarker, time.Duration) {
+	aliveEnd := duration
+	actorName := timelineActorName(member)
+	var markers []timelineMarker
+	for idx, e := range replay.Match.Events {
+		at := clampMatchTime(e.At.Sub(replay.Match.Start), duration)
+		if e.Kind == pubgtelemetry.Kill && e.Victim.ID == member.ID {
+			aliveEnd = at
+		}
+		m, ok := classifyPlayerReplayEvent(e, member.ID)
+		if !ok {
+			continue
+		}
+		m.ID = fmt.Sprintf("team-%s-%s-%d", member.ID, e.Kind, idx)
+		m.Time = at
+		m.Detail = actorName
+		markers = append(markers, m)
+	}
+	slices.SortStableFunc(markers, func(a, b timelineMarker) int { return cmp.Compare(a.Time, b.Time) })
+	return markers, aliveEnd
+}
+
+func mergeLaneMarkers(lanes []timelineLane) []timelineMarker {
+	total := 0
+	for _, lane := range lanes {
+		total += len(lane.Markers)
+	}
+	merged := make([]timelineMarker, 0, total)
+	for _, lane := range lanes {
+		merged = append(merged, lane.Markers...)
+	}
+	slices.SortStableFunc(merged, func(a, b timelineMarker) int { return cmp.Compare(a.Time, b.Time) })
+	return merged
+}

@@ -14,22 +14,19 @@ import (
 const (
 	timelineControlButtonSize float32 = 7 * sunbeam.SpaceUnit   // 28 DIP compact round control
 	timelineControlIconSize   float32 = 3.5 * sunbeam.SpaceUnit // 14 DIP
-	timelineRulerHeight       float32 = 5.5 * sunbeam.SpaceUnit // 22 DIP compact zone+time ruler
-	timelineZoneOverlayHeight float32 = 3.5 * sunbeam.SpaceUnit // 14 DIP labeled zone band in tracks mode
-	timelineExpandedRulerH    float32 = 8 * sunbeam.SpaceUnit   // 32 DIP fused zone+time ruler
-	timelineCompactLaneHeight float32 = 7 * sunbeam.SpaceUnit   // 28 DIP
-	timelineEventLaneHeight   float32 = 10 * sunbeam.SpaceUnit  // 40 DIP
+	timelineRulerHeight       float32 = 5.5 * sunbeam.SpaceUnit // 22 DIP unified zone+time ruler
+	timelineSoloLaneHeight    float32 = 7 * sunbeam.SpaceUnit   // 28 DIP
+	timelineTeamLaneHeight    float32 = 6.5 * sunbeam.SpaceUnit // 26 DIP per squadmate
 	timelineTrackPadX         float32 = 2.5 * sunbeam.SpaceUnit // 10 DIP
 	timelineClusterHitRadius  float32 = 3.5 * sunbeam.SpaceUnit // 14 DIP
 )
 
-// Lucide Play, Pause, Skip Back, Skip Forward, and Layers icons for the timeline dock.
+// Lucide Play, Pause, Skip Back, Skip Forward icons for the timeline dock.
 var (
-	timelinePlayIcon   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>`))
-	timelinePauseIcon  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></svg>`))
-	timelinePrevIcon   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" x2="5" y1="19" y2="5"/></svg>`))
-	timelineNextIcon   = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" x2="19" y1="5" y2="19"/></svg>`))
-	timelineTracksIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>`))
+	timelinePlayIcon  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>`))
+	timelinePauseIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="14" y="4" width="4" height="16" rx="1"/><rect x="6" y="4" width="4" height="16" rx="1"/></svg>`))
+	timelinePrevIcon  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="19 20 9 12 19 4 19 20"/><line x1="5" x2="5" y1="19" y2="5"/></svg>`))
+	timelineNextIcon  = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="5 4 15 12 5 20 5 4"/><line x1="19" x2="19" y1="5" y2="19"/></svg>`))
 )
 
 type reviewTimelineProps struct {
@@ -37,6 +34,7 @@ type reviewTimelineProps struct {
 	Position   time.Duration
 	Phases     []timelineSpan
 	Markers    []timelineMarker
+	TeamLanes  []timelineLane
 	Seek       func(time.Duration)
 	Jump       func(string)
 	TogglePlay func(time.Time)
@@ -50,9 +48,9 @@ type timelineLayout struct {
 	trackLeft  float32
 	trackWidth float32
 	rulerH     float32
-	zonesH     float32
-	eventsY    float32
-	eventsH    float32
+	laneY      float32
+	laneH      float32
+	laneCount  int
 	totalH     float32
 }
 
@@ -68,16 +66,24 @@ type timelineBtnVisual struct {
 }
 
 type timelineInputArgs struct {
-	canvas   ui.Element
-	layout   timelineLayout
-	clusters []timelineCluster
-	props    reviewTimelineProps
+	canvas       ui.Element
+	layout       timelineLayout
+	laneClusters [][]timelineCluster
+	props        reviewTimelineProps
+}
+
+type timelineHoverHit struct {
+	lane    int
+	cluster int
 }
 
 func reviewTimelineBar(c *ui.Context, state *reviewTimelineState, props reviewTimelineProps) ui.Element {
 	if props.Duration <= 0 {
 		state.closePopover()
 		return ui.Element{}
+	}
+	if state.teamMode && len(props.TeamLanes) <= 1 {
+		state.teamMode = false
 	}
 	return ui.Column(c).FillWidth().Gap(sunbeam.SpaceUnit).Shrink(0).
 		Role(ui.RoleGroup).Label(locales.GameTimeline()).Children(func() {
@@ -88,8 +94,9 @@ func reviewTimelineBar(c *ui.Context, state *reviewTimelineState, props reviewTi
 
 func reviewTimelineTransport(c *ui.Context, state *reviewTimelineState, props reviewTimelineProps) {
 	pos := state.displayPosition(props.Position, props.Duration, c.Now())
-	prevMarker, hasPrev := prevTimelineMarker(props.Markers, pos)
-	nextMarker, hasNext := nextTimelineMarker(props.Markers, pos)
+	navMarkers := activeTimelineMarkers(state.teamMode, props)
+	prevMarker, hasPrev := prevTimelineMarker(navMarkers, pos)
+	nextMarker, hasNext := nextTimelineMarker(navMarkers, pos)
 	canEdit := props.Ready && !props.Busy
 
 	ui.Row(c).FillWidth().AlignItems(ui.Center).Gap(sunbeam.SpaceUnit).Children(func() {
@@ -106,6 +113,20 @@ func reviewTimelineTransport(c *ui.Context, state *reviewTimelineState, props re
 	})
 }
 
+func activeTimelineMarkers(teamMode bool, props reviewTimelineProps) []timelineMarker {
+	if teamMode && len(props.TeamLanes) > 1 {
+		return mergeLaneMarkers(props.TeamLanes)
+	}
+	return props.Markers
+}
+
+func activeTimelineLanes(teamMode bool, props reviewTimelineProps) []timelineLane {
+	if teamMode && len(props.TeamLanes) > 1 {
+		return props.TeamLanes
+	}
+	return []timelineLane{{ID: "solo", Primary: true, AliveEnd: props.Duration, Markers: props.Markers}}
+}
+
 func reviewTimelinePlayButton(c *ui.Context, props reviewTimelineProps, canEdit bool) {
 	icon, label := timelinePlayIcon, locales.Play()
 	if props.Playing {
@@ -120,10 +141,10 @@ func reviewTimelinePlayButton(c *ui.Context, props reviewTimelineProps, canEdit 
 func reviewTimelineTransportRight(c *ui.Context, state *reviewTimelineState, props reviewTimelineProps) {
 	if props.ClockBadge != "" {
 		sunbeam.Badge(c, props.ClockBadge)
-	} else if len(props.Markers) > 0 {
-		sunbeam.Badge(c, fmt.Sprintf("%d events", len(props.Markers)))
+	} else if count := len(activeTimelineMarkers(state.teamMode, props)); count > 0 {
+		sunbeam.Badge(c, fmt.Sprintf("%d events", count))
 	}
-	reviewTimelineExpandButton(c, state)
+	reviewTimelineScopeToggle(c, state, len(props.TeamLanes) > 1)
 }
 
 func reviewTimelineIconButton(c *ui.Context, spec timelineIconBtnSpec) bool {
@@ -138,26 +159,46 @@ func reviewTimelineIconButton(c *ui.Context, spec timelineIconBtnSpec) bool {
 	return btn.Clicked() && !spec.disabled
 }
 
-func reviewTimelineExpandButton(c *ui.Context, state *reviewTimelineState) {
-	label := "Tracks"
-	if state.expanded {
-		label = "Compact"
+func reviewTimelineScopeToggle(c *ui.Context, state *reviewTimelineState, teamAvailable bool) {
+	p := sunbeam.Colors(c)
+	track := ui.Row(c).Height(timelineControlButtonSize).Padding(2).Gap(2).
+		Radius(timelineControlButtonSize / 2).Background(p.FlatFace).Shrink(0).
+		Role(ui.RoleGroup).Label("Timeline scope")
+	track.Children(func() {
+		if timelineScopeSegment(c, "Solo", timelineBtnVisual{active: !state.teamMode}) && state.teamMode {
+			state.teamMode = false
+			state.closePopover()
+		}
+		if timelineScopeSegment(c, "Team", timelineBtnVisual{disabled: !teamAvailable, active: state.teamMode}) && teamAvailable && !state.teamMode {
+			state.teamMode = true
+			state.closePopover()
+		}
+	})
+}
+
+func timelineScopeSegment(c *ui.Context, label string, visual timelineBtnVisual) bool {
+	const segH = timelineControlButtonSize - 4
+	p := sunbeam.Colors(c)
+	btn := ui.ButtonBase(c).Height(segH).Radius(segH / 2).PaddingX(sunbeam.SpaceTileInset).
+		Center().Cursor(ui.CursorPointer).Label(label).Disabled(visual.disabled)
+	switch {
+	case visual.disabled:
+		btn.Opacity(0.4).TextColor(p.MutedForeground)
+	case visual.active:
+		btn.Background(p.FlatThumb).TextColor(p.Foreground)
+	case btn.Hovered():
+		btn.Background(p.FlatFaceHover).TextColor(p.Foreground)
+	default:
+		btn.TextColor(p.MutedForeground)
 	}
-	btn := ui.ButtonBase(c).Height(timelineControlButtonSize).
-		Radius(timelineControlButtonSize / 2).PaddingX(sunbeam.SpaceTileInset).
-		Shrink(0).Row().AlignItems(ui.Center).Gap(sunbeam.SpaceUnit).
-		Cursor(ui.CursorPointer).Label(label)
-	styleTimelineControlButton(btn, sunbeam.Colors(c), timelineBtnVisual{active: state.expanded})
+	if visual.disabled {
+		sunbeam.Tooltip(btn, "Team timeline requires squad telemetry")
+	}
 	btn.Children(func() {
-		ui.Icon(c, timelineTracksIcon).Size(timelineControlIconSize, timelineControlIconSize).
-			PassThrough().AccessHidden(true)
 		ui.Text(c, label).SingleLine().FontSize(sunbeam.TypeCaption.Size).
 			FontWeight(sunbeam.TypeLabelMD.Weight).PassThrough()
 	})
-	if btn.Clicked() {
-		state.expanded = !state.expanded
-		state.closePopover()
-	}
+	return btn.Clicked() && !visual.disabled
 }
 
 func styleTimelineControlButton(btn ui.Element, p *sunbeam.Palette, visual timelineBtnVisual) {
@@ -175,34 +216,38 @@ func styleTimelineControlButton(btn ui.Element, p *sunbeam.Palette, visual timel
 	}
 }
 
-func computeTimelineLayout(totalWidth float32, expanded bool) timelineLayout {
-	layout := timelineLayout{
-		rulerH:    timelineRulerHeight,
-		eventsH:   timelineCompactLaneHeight,
-		trackLeft: timelineTrackPadX,
+func computeTimelineLayout(totalWidth float32, laneCount int) timelineLayout {
+	lanes := max(1, laneCount)
+	laneH := timelineSoloLaneHeight
+	if lanes > 1 {
+		laneH = timelineTeamLaneHeight
 	}
-	if expanded {
-		layout.zonesH = timelineZoneOverlayHeight
-		layout.rulerH = timelineExpandedRulerH
-		layout.eventsH = timelineEventLaneHeight
+	return timelineLayout{
+		trackLeft:  timelineTrackPadX,
+		trackWidth: max(1, totalWidth-2*timelineTrackPadX),
+		rulerH:     timelineRulerHeight,
+		laneY:      timelineRulerHeight,
+		laneH:      laneH,
+		laneCount:  lanes,
+		totalH:     timelineRulerHeight + float32(lanes)*laneH,
 	}
-	layout.eventsY = layout.rulerH
-	layout.totalH = layout.eventsY + layout.eventsH
-	layout.trackWidth = max(1, totalWidth-2*timelineTrackPadX)
-	return layout
 }
 
 func reviewTimelineCanvas(c *ui.Context, state *reviewTimelineState, props reviewTimelineProps) {
 	p := sunbeam.Colors(c)
-	layout := computeTimelineLayout(state.canvasWidth, state.expanded)
+	lanes := activeTimelineLanes(state.teamMode, props)
+	layout := computeTimelineLayout(state.canvasWidth, len(lanes))
 	canvas := ui.Box(c).FillWidth().Height(layout.totalH).Radius(sunbeam.RadiusLG).
 		Background(p.ArtStrip).Border(sunbeam.SpaceHairline, p.Border).Cursor(ui.CursorPointer)
 	if w := canvas.Bounds().W; w > 0 && w != state.canvasWidth {
 		state.canvasWidth = w
-		layout = computeTimelineLayout(w, state.expanded)
+		layout = computeTimelineLayout(w, len(lanes))
 	}
-	clusters := buildTimelineClusters(props.Markers, props.Duration, layout.trackWidth)
-	hoveredIdx := handleTimelineCanvasInput(c, state, timelineInputArgs{canvas, layout, clusters, props})
+	laneClusters := make([][]timelineCluster, len(lanes))
+	for i, lane := range lanes {
+		laneClusters[i] = buildTimelineClusters(lane.Markers, props.Duration, layout.trackWidth)
+	}
+	hit := handleTimelineCanvasInput(c, state, timelineInputArgs{canvas, layout, laneClusters, props})
 	position := state.displayPosition(props.Position, props.Duration, c.Now())
 	if !state.scrubHoldUntil.IsZero() {
 		if remaining := state.scrubHoldUntil.Sub(c.Now()); remaining > 0 {
@@ -210,23 +255,28 @@ func reviewTimelineCanvas(c *ui.Context, state *reviewTimelineState, props revie
 		}
 	}
 	canvas.Draw(func(pt *ui.Painter, r ui.Rect) {
-		drawTimelineCanvas(pt, r, timelineDrawArgs{p, layout, props, position, clusters, hoveredIdx, state})
+		drawTimelineCanvas(pt, r, timelineDrawArgs{p, layout, props, lanes, laneClusters, position, hit, state})
 	})
-	renderTimelinePopover(c, state, timelinePopoverArgs{canvas, layout, clusters, props})
+	renderTimelinePopover(c, state, timelinePopoverArgs{canvas, layout, laneClusters, props})
 }
 
-func handleTimelineCanvasInput(c *ui.Context, state *reviewTimelineState, in timelineInputArgs) int {
+func handleTimelineCanvasInput(c *ui.Context, state *reviewTimelineState, in timelineInputArgs) timelineHoverHit {
 	px, py, over := in.canvas.PointerPosition()
-	hoveredIdx := -1
-	inEvents := py >= in.layout.eventsY && py <= in.layout.eventsY+in.layout.eventsH
-	if over && inEvents && px >= in.layout.trackLeft-timelineClusterHitRadius {
-		hoveredIdx = findNearestCluster(in.clusters, px-in.layout.trackLeft, timelineClusterHitRadius)
+	hit := timelineHoverHit{lane: -1, cluster: -1}
+	if over && py >= in.layout.laneY && px >= in.layout.trackLeft-timelineClusterHitRadius {
+		laneIdx := int((py - in.layout.laneY) / in.layout.laneH)
+		if laneIdx >= 0 && laneIdx < len(in.laneClusters) {
+			if ci := findNearestCluster(in.laneClusters[laneIdx], px-in.layout.trackLeft, timelineClusterHitRadius); ci >= 0 {
+				hit = timelineHoverHit{lane: laneIdx, cluster: ci}
+			}
+		}
 	}
 	canSeek := in.props.Ready && !in.props.Busy && in.props.Seek != nil
 	now := c.Now()
 	if in.canvas.Pressed() {
-		if !state.scrubbing && in.canvas.Clicked() && hoveredIdx >= 0 && len(in.clusters[hoveredIdx].Markers) > 1 {
-			state.pinCluster(in.clusters[hoveredIdx], in.layout.trackLeft+in.clusters[hoveredIdx].X)
+		if !state.scrubbing && in.canvas.Clicked() && hit.cluster >= 0 && len(in.laneClusters[hit.lane][hit.cluster].Markers) > 1 {
+			cluster := in.laneClusters[hit.lane][hit.cluster]
+			state.pinCluster(hit.lane, cluster, in.layout.trackLeft+cluster.X)
 		} else if canSeek {
 			state.closePopover()
 			target := timelineTimeForX(px-in.layout.trackLeft, in.layout.trackWidth, in.props.Duration)
@@ -235,12 +285,13 @@ func handleTimelineCanvasInput(c *ui.Context, state *reviewTimelineState, in tim
 	} else {
 		state.finishScrub(now, in.props)
 	}
-	if !state.scrubbing && hoveredIdx >= 0 {
-		state.hoverCluster(in.clusters[hoveredIdx], in.layout.trackLeft+in.clusters[hoveredIdx].X)
+	if !state.scrubbing && hit.cluster >= 0 {
+		cluster := in.laneClusters[hit.lane][hit.cluster]
+		state.hoverCluster(hit.lane, cluster, in.layout.trackLeft+cluster.X)
 	} else if !state.scrubbing && !state.pinned {
 		state.noteHoverOut(c)
 	}
-	return hoveredIdx
+	return hit
 }
 
 func reviewTimelineReadout(c *ui.Context, position, duration time.Duration) {

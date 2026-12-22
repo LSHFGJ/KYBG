@@ -195,15 +195,18 @@ func (a *app) map3dIndependentTimelineProps() reviewTimelineProps {
 	pos := clampMatchTime(m.clock.position, duration)
 	var phases []timelineSpan
 	var markers []timelineMarker
+	var teamLanes []timelineLane
 	if m.loaded != nil && m.loaded.replay != nil && duration > 0 {
 		phases = extractZonePhaseSpans(m.loaded.replay.Zones, m.loaded.replay.Match.Start, duration)
 		markers = extractReplayTimelineMarkers(m.loaded.replay, m.loaded.playerID, duration)
+		teamLanes = extractTeamTimelineLanes(m.loaded.replay, m.loaded.playerID, duration)
 	}
 	return reviewTimelineProps{
 		Duration:   duration,
 		Position:   pos,
 		Phases:     phases,
 		Markers:    markers,
+		TeamLanes:  teamLanes,
 		Playing:    m.clock.playing,
 		Ready:      duration > 0,
 		Busy:       a.review.busy,

@@ -22,7 +22,7 @@ const (
 )
 
 type reviewTimelineState struct {
-	expanded       bool
+	teamMode       bool
 	canvasWidth    float32
 	scrubbing      bool
 	scrubResume    bool
@@ -39,10 +39,10 @@ type reviewTimelineState struct {
 }
 
 type timelinePopoverArgs struct {
-	canvas   ui.Element
-	layout   timelineLayout
-	clusters []timelineCluster
-	props    reviewTimelineProps
+	canvas       ui.Element
+	layout       timelineLayout
+	laneClusters [][]timelineCluster
+	props        reviewTimelineProps
 }
 
 type timelinePopoverRowArgs struct {
@@ -127,18 +127,18 @@ func (s *reviewTimelineState) closePopover() {
 	s.popoverBounds = ui.Rect{}
 }
 
-func (s *reviewTimelineState) hoverCluster(cluster timelineCluster, anchorX float32) {
+func (s *reviewTimelineState) hoverCluster(laneIdx int, cluster timelineCluster, anchorX float32) {
 	if s.pinned {
 		return
 	}
 	s.popoverOpen = true
-	s.activeKey = clusterKey(cluster)
+	s.activeKey = laneClusterKey(laneIdx, cluster)
 	s.anchorX = anchorX
 	s.hoverOutAt = time.Time{}
 }
 
-func (s *reviewTimelineState) pinCluster(cluster timelineCluster, anchorX float32) {
-	key := clusterKey(cluster)
+func (s *reviewTimelineState) pinCluster(laneIdx int, cluster timelineCluster, anchorX float32) {
+	key := laneClusterKey(laneIdx, cluster)
 	if s.pinned && s.activeKey == key {
 		s.closePopover()
 		return
@@ -167,8 +167,13 @@ func (s *reviewTimelineState) noteHoverOut(c *ui.Context) {
 	c.After(remaining)
 }
 
+type timelineClusterListArgs struct {
+	cluster timelineCluster
+	props   reviewTimelineProps
+}
+
 func renderTimelinePopover(c *ui.Context, state *reviewTimelineState, args timelinePopoverArgs) {
-	cluster, ok := findClusterByKey(args.clusters, state.activeKey)
+	cluster, ok := findLaneClusterByKey(args.laneClusters, state.activeKey)
 	if !state.popoverOpen || !ok {
 		state.popoverBounds = ui.Rect{}
 		if !ok && state.popoverOpen {
@@ -184,7 +189,7 @@ func renderTimelinePopover(c *ui.Context, state *reviewTimelineState, args timel
 		sunbeam.PanelSurface(c, panel)
 		panel.Radius(sunbeam.RadiusFocus).Children(func() {
 			sunbeam.Layer(sunbeam.Raised, func() {
-				renderTimelineClusterList(c, state, timelinePopoverArgs{args.canvas, args.layout, []timelineCluster{cluster}, args.props})
+				renderTimelineClusterList(c, state, timelineClusterListArgs{cluster, args.props})
 			})
 		})
 	})
@@ -198,14 +203,13 @@ func renderTimelinePopover(c *ui.Context, state *reviewTimelineState, args timel
 	}
 }
 
-func renderTimelineClusterList(c *ui.Context, state *reviewTimelineState, args timelinePopoverArgs) {
+func renderTimelineClusterList(c *ui.Context, state *reviewTimelineState, args timelineClusterListArgs) {
 	p := sunbeam.Colors(c)
-	cluster := args.clusters[0]
-	shown := min(len(cluster.Markers), timelinePopoverMaxItems)
+	shown := min(len(args.cluster.Markers), timelinePopoverMaxItems)
 	for i := range shown {
-		renderTimelinePopoverRow(c, state, timelinePopoverRowArgs{cluster.Markers[i], args.props})
+		renderTimelinePopoverRow(c, state, timelinePopoverRowArgs{args.cluster.Markers[i], args.props})
 	}
-	if extra := len(cluster.Markers) - shown; extra > 0 {
+	if extra := len(args.cluster.Markers) - shown; extra > 0 {
 		ui.Text(c, fmt.Sprintf("+%d more events", extra)).
 			FontSize(sunbeam.TypeCaption.Size).TextColor(p.MutedForeground).PaddingLeft(sunbeam.SpaceTileInset)
 	}
@@ -214,9 +218,13 @@ func renderTimelineClusterList(c *ui.Context, state *reviewTimelineState, args t
 func renderTimelinePopoverRow(c *ui.Context, state *reviewTimelineState, args timelinePopoverRowArgs) {
 	p := sunbeam.Colors(c)
 	marker := args.marker
+	text := marker.Label
+	if marker.Detail != "" {
+		text = marker.Detail + " · " + marker.Label
+	}
 	row := ui.ButtonBase(c).Key(marker.ID).FillWidth().Padding(sunbeam.SpaceUnit, sunbeam.SpaceTileInset).
 		Radius(sunbeam.RadiusLG).Row().AlignItems(ui.Center).Gap(sunbeam.SpaceTileInset).
-		Cursor(ui.CursorPointer).Label(marker.Label)
+		Cursor(ui.CursorPointer).Label(text)
 	if row.Hovered() {
 		row.Background(p.FlatFaceHover)
 	}
@@ -224,7 +232,7 @@ func renderTimelinePopoverRow(c *ui.Context, state *reviewTimelineState, args ti
 		ui.Box(c).Size(8, 8).Radius(4).Shrink(0).Background(timelineMarkerColor(p, marker.Kind))
 		ui.Text(c, reviewTimelineClock(marker.Time)).SingleLine().Shrink(0).
 			FontFeatures("tnum").FontSize(sunbeam.TypeCaption.Size).TextColor(p.MutedForeground)
-		ui.Text(c, marker.Label).SingleLine().Grow(1).MinWidth(0).
+		ui.Text(c, text).SingleLine().Grow(1).MinWidth(0).
 			FontSize(sunbeam.TypeBodySM.Size).TextColor(p.Foreground)
 	})
 	if row.Clicked() {
@@ -246,20 +254,22 @@ func jumpToTimelineMarker(props reviewTimelineProps, marker timelineMarker) {
 	}
 }
 
-func clusterKey(cluster timelineCluster) string {
+func laneClusterKey(laneIdx int, cluster timelineCluster) string {
 	if len(cluster.Markers) == 0 {
 		return ""
 	}
-	return fmt.Sprintf("%s:%d", cluster.Markers[0].ID, len(cluster.Markers))
+	return fmt.Sprintf("%d:%s:%d", laneIdx, cluster.Markers[0].ID, len(cluster.Markers))
 }
 
-func findClusterByKey(clusters []timelineCluster, key string) (timelineCluster, bool) {
+func findLaneClusterByKey(laneClusters [][]timelineCluster, key string) (timelineCluster, bool) {
 	if key == "" {
 		return timelineCluster{}, false
 	}
-	for _, cluster := range clusters {
-		if clusterKey(cluster) == key {
-			return cluster, true
+	for laneIdx, clusters := range laneClusters {
+		for _, cluster := range clusters {
+			if laneClusterKey(laneIdx, cluster) == key {
+				return cluster, true
+			}
 		}
 	}
 	return timelineCluster{}, false

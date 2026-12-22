@@ -11,13 +11,14 @@ import (
 )
 
 type timelineDrawArgs struct {
-	palette    *sunbeam.Palette
-	layout     timelineLayout
-	props      reviewTimelineProps
-	position   time.Duration
-	clusters   []timelineCluster
-	hoveredIdx int
-	state      *reviewTimelineState
+	palette      *sunbeam.Palette
+	layout       timelineLayout
+	props        reviewTimelineProps
+	lanes        []timelineLane
+	laneClusters [][]timelineCluster
+	position     time.Duration
+	hit          timelineHoverHit
+	state        *reviewTimelineState
 }
 
 type timelineClusterDraw struct {
@@ -32,7 +33,7 @@ func drawTimelineCanvas(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
 	pt.Clip(r, sunbeam.RadiusLG, func() {
 		drawTimelineRuler(pt, r, d)
 		pt.Line(r.X, r.Y+d.layout.rulerH, r.X+r.W, r.Y+d.layout.rulerH, sunbeam.SpaceHairline, d.palette.Border)
-		drawTimelineEventLane(pt, r, d)
+		drawTimelineLanes(pt, r, d)
 		drawTimelinePlayhead(pt, r, d)
 	})
 }
@@ -41,14 +42,13 @@ func drawTimelineRuler(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
 	p, l := d.palette, d.layout
 	band := ui.Rect{X: r.X + l.trackLeft, Y: r.Y, W: l.trackWidth, H: l.rulerH}
 	drawPhaseBands(pt, band, d)
-	labelY := r.Y + l.zonesH + 3
 	for _, tick := range computeTimelineTicks(d.props.Duration, l.trackWidth) {
 		tx := r.X + l.trackLeft + timelineXForTime(tick.Time, d.props.Duration, l.trackWidth)
 		tickH := float32(4)
 		if tick.Major {
 			tickH = 6
 			if tx+34 < r.X+r.W {
-				pt.Text(tx+3, labelY, tick.Label, 10.5, p.MutedForeground)
+				pt.Text(tx+3, r.Y+4, tick.Label, 10.5, p.MutedForeground)
 			}
 		}
 		pt.Line(tx, r.Y+l.rulerH-tickH, tx, r.Y+l.rulerH, sunbeam.SpaceHairline, p.Faint)
@@ -65,12 +65,9 @@ func drawPhaseBands(pt *ui.Painter, band ui.Rect, d timelineDrawArgs) {
 		if w < 2 {
 			continue
 		}
-		wash, topBar, textInk := timelinePhaseColors(p, span.Index, total)
+		wash, topBar, _ := timelinePhaseColors(p, span.Index, total)
 		pt.Fill(ui.Rect{X: sx, Y: band.Y, W: w, H: band.H}, wash, 0)
 		pt.Fill(ui.Rect{X: sx, Y: band.Y, W: w, H: 2.5}, topBar, 0)
-		if d.state.expanded && w >= 22 {
-			pt.Text(sx+4, band.Y+3, span.Label, 9.5, textInk)
-		}
 	}
 }
 
@@ -85,17 +82,66 @@ func timelinePhaseColors(p *sunbeam.Palette, index, total int) (wash, topBar, la
 	return wash, topBar, label
 }
 
-func drawTimelineEventLane(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
+type timelineLaneDraw struct {
+	rect ui.Rect
+	lane timelineLane
+	draw timelineDrawArgs
+}
+
+func drawTimelineLanes(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
 	p, l := d.palette, d.layout
-	railY := r.Y + l.eventsY + l.eventsH/2
 	trackX := r.X + l.trackLeft
-	pt.Fill(ui.Rect{X: trackX, Y: railY - 2, W: l.trackWidth, H: 4}, p.FlatFace, 2)
-	progW := timelineXForTime(d.position, d.props.Duration, l.trackWidth)
-	pt.Fill(ui.Rect{X: trackX, Y: railY - 2, W: progW, H: 4}, p.ArtBarStrong, 2)
-	for i, cluster := range d.clusters {
-		active := i == d.hoveredIdx || (d.state.popoverOpen && d.state.activeKey == clusterKey(cluster))
-		drawTimelineCluster(pt, timelineClusterDraw{trackX + cluster.X, railY, p, cluster, active})
+	multi := len(d.lanes) > 1
+	for idx, lane := range d.lanes {
+		laneTop := r.Y + l.laneY + float32(idx)*l.laneH
+		if idx > 0 {
+			pt.Line(r.X, laneTop, r.X+r.W, laneTop, sunbeam.SpaceHairline, p.Border)
+		}
+		drawTimelineLaneChrome(pt, timelineLaneDraw{ui.Rect{X: r.X, Y: laneTop, W: r.W, H: l.laneH}, lane, d})
+		railY := laneTop + l.laneH/2
+		if multi {
+			railY = laneTop + l.laneH*0.58
+		}
+		drawTimelineLaneRail(pt, timelineLaneDraw{ui.Rect{X: trackX, Y: railY, W: l.trackWidth, H: 4}, lane, d})
+		for ci, cluster := range d.laneClusters[idx] {
+			active := (d.hit.lane == idx && d.hit.cluster == ci) ||
+				(d.state.popoverOpen && d.state.activeKey == laneClusterKey(idx, cluster))
+			drawTimelineCluster(pt, timelineClusterDraw{trackX + cluster.X, railY, p, cluster, active})
+		}
 	}
+}
+
+func drawTimelineLaneChrome(pt *ui.Painter, in timelineLaneDraw) {
+	if len(in.draw.lanes) <= 1 {
+		return
+	}
+	p := in.draw.palette
+	accent := p.MutedForeground
+	labelColor := p.MutedForeground
+	if in.lane.Primary {
+		accent = p.Foreground
+		labelColor = p.Foreground
+	}
+	pt.Fill(ui.Rect{X: in.rect.X, Y: in.rect.Y + 3, W: 2.5, H: in.rect.H - 6}, accent, 1)
+	if in.lane.Label != "" {
+		pt.Text(in.rect.X+timelineTrackPadX, in.rect.Y+2, in.lane.Label, 9.5, labelColor)
+	}
+}
+
+func drawTimelineLaneRail(pt *ui.Painter, in timelineLaneDraw) {
+	p, d := in.draw.palette, in.draw
+	pt.Fill(ui.Rect{X: in.rect.X, Y: in.rect.Y - 2, W: in.rect.W, H: in.rect.H}, p.FlatFace, 2)
+	aliveEnd := in.lane.AliveEnd
+	if aliveEnd <= 0 || aliveEnd > d.props.Duration {
+		aliveEnd = d.props.Duration
+	}
+	if len(d.lanes) > 1 {
+		aliveW := timelineXForTime(aliveEnd, d.props.Duration, in.rect.W)
+		pt.Fill(ui.Rect{X: in.rect.X, Y: in.rect.Y - 2, W: aliveW, H: in.rect.H}, p.ArtBar, 2)
+	}
+	progTime := min(d.position, aliveEnd)
+	progW := timelineXForTime(progTime, d.props.Duration, in.rect.W)
+	pt.Fill(ui.Rect{X: in.rect.X, Y: in.rect.Y - 2, W: progW, H: in.rect.H}, p.ArtBarStrong, 2)
 }
 
 func drawTimelinePlayhead(pt *ui.Painter, r ui.Rect, d timelineDrawArgs) {
