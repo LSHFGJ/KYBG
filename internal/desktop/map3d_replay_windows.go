@@ -115,21 +115,21 @@ func (a *app) startMap3DReplayWorker(id string, loader func(context.Context) (pu
 }
 
 func (a *app) finishMap3DReplayError(ctx context.Context, gen uint64, id string, err error) {
-	mygo.RunOnMain(func() {
+	a.postUI(func() {
 		m := &a.review.map3d
-		if a.closed || ctx.Err() != nil || m.replayGen != gen || a.review.selected.ID != id {
+		if ctx.Err() != nil || m.replayGen != gen || a.review.selected.ID != id {
 			return
 		}
 		m.replayLoading = false
 		m.replayErr = err.Error()
-		a.window.Invalidate()
+		a.notifyMap3D()
 	})
 }
 
 func (a *app) finishMap3DReplaySuccess(ctx context.Context, gen uint64, loaded *map3dLoadedReplay) {
-	mygo.RunOnMain(func() {
+	a.postUI(func() {
 		m := &a.review.map3d
-		if a.closed || ctx.Err() != nil || m.replayGen != gen || a.review.selected.ID != loaded.recordingID {
+		if ctx.Err() != nil || m.replayGen != gen || a.review.selected.ID != loaded.recordingID {
 			return
 		}
 		m.replayLoading = false
@@ -140,7 +140,8 @@ func (a *app) finishMap3DReplaySuccess(ctx context.Context, gen uint64, loaded *
 		m.resetViewForReload()
 		m.camera.reset(initialReplayTarget(loaded, m.atlas))
 		a.ensureMap3DWorld()
-		a.window.Invalidate()
+		a.notifyMap3D()
+		a.notifyReview()
 	})
 }
 
@@ -247,10 +248,11 @@ func (a *app) browseMap3DTelemetryJSON() {
 				Extensions: []string{"json"},
 			}},
 		})
-		mygo.RunOnMain(func() {
+		a.postUI(func() {
 			state := &a.review.map3d
 			state.browsingJSON = false
-			if a.closed || ctx.Err() != nil || err != nil || len(paths) == 0 {
+			if ctx.Err() != nil || err != nil || len(paths) == 0 {
+				a.notifyMap3D()
 				return
 			}
 			chosen := filepath.Clean(paths[0])
@@ -260,7 +262,7 @@ func (a *app) browseMap3DTelemetryJSON() {
 			if a.review.selected.ID == id {
 				a.invalidateMap3DReplay(id)
 				a.startMap3DReplayFile(id, chosen)
-				a.window.Invalidate()
+				a.notifyMap3D()
 			}
 		})
 	}()

@@ -10,7 +10,6 @@ import (
 	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
 	"github.com/LSHFGJ/KYBG/internal/pubgmatchid"
 	"github.com/LSHFGJ/KYBG/internal/recordinglibrary"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -80,15 +79,15 @@ func (a *app) startReviewAutoImport(id, player string) {
 	}
 	r.autoImports[id] = attempt
 	r.autoImportRunningID = id
-	a.window.Invalidate()
+	a.notifyReview()
 	ctx, service := r.ctx, r.service
 	go func() {
 		data, err := service.ImportDetected(ctx, id, player)
 		if errors.Is(err, recordinglibrary.ErrReviewChanged) {
 			data, err = service.Load(id)
 		}
-		mygo.RunOnMain(func() {
-			if a.closed || ctx.Err() != nil {
+		a.postUI(func() {
+			if ctx.Err() != nil {
 				return
 			}
 			r.autoImportRunningID = ""
@@ -98,24 +97,27 @@ func (a *app) startReviewAutoImport(id, player string) {
 			if err == nil && r.selected.ID == id && !r.loaded {
 				a.setReviewData(data)
 			}
-			a.window.Invalidate()
+			a.notifyReview()
 			a.queueReviewAutoImport()
 		})
 	}()
 }
 
-func (a *app) reviewAutoImportRetry(c *ui.Context) bool {
-	r := &a.review
-	id := r.selected.ID
-	attempt := r.autoImports[id]
-	if r.loaded || attempt.err == nil {
-		return false
-	}
-	player := reviewAutoImportPlayer(r.selected, r.autoImportOwners)
-	if sunbeam.GhostButton(c, locales.RetryTelemetry()).
-		Disabled(r.busy || r.autoImportRunningID != "" || player == "").Clicked() {
-		delete(r.autoImports, id)
-		a.startReviewAutoImport(id, player)
-	}
-	return true
+func (a *app) reviewAutoImportRetry() {
+	ui.Dynamic(func() {
+		_ = a.sig.review.Get()
+		r := &a.review
+		id := r.selected.ID
+		attempt := r.autoImports[id]
+		if r.loaded || attempt.err == nil {
+			return
+		}
+		player := reviewAutoImportPlayer(r.selected, r.autoImportOwners)
+		sunbeam.GhostButton(locales.RetryTelemetry()).
+			Disabled(r.busy || r.autoImportRunningID != "" || player == "").
+			OnClick(func() {
+				delete(r.autoImports, id)
+				a.startReviewAutoImport(id, player)
+			})
+	})
 }

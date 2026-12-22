@@ -9,8 +9,8 @@ type Tile struct{ h *handle }
 // handle, including Close. A bound view retains its own native reference.
 type World struct{ h *handle }
 
-// View owns a renderer for a borrowed child window. Create, use and close it
-// on the owning UI thread, before destroying the window. A Go UI goroutine
+// View owns an offscreen D3D11 renderer backed by a shared DXGI texture.
+// Create, use and close it on the owning UI thread. A Go UI goroutine
 // must use runtime.LockOSThread for that lifetime.
 type View struct {
 	h     *handle

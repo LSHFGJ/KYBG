@@ -7,7 +7,6 @@ import (
 	"time"
 
 	"github.com/LSHFGJ/KYBG/internal/map3d"
-	"github.com/egoist/mygo"
 )
 
 const (
@@ -108,21 +107,21 @@ func (a *app) startMap3DWorldWorker(packDir, slug string, focusTarget [3]float64
 }
 
 func (a *app) finishMap3DWorldError(ctx context.Context, gen uint64, err error) {
-	mygo.RunOnMain(func() {
+	a.postUI(func() {
 		m := &a.review.map3d
-		if a.closed || ctx.Err() != nil || m.worldGen != gen {
+		if ctx.Err() != nil || m.worldGen != gen {
 			return
 		}
 		m.worldLoading = false
 		m.worldErr = err.Error()
-		a.window.Invalidate()
+		a.notifyMap3D()
 	})
 }
 
 func (a *app) finishMap3DWorldSuccess(ctx context.Context, gen uint64, atlas *map3d.Atlas, world *map3d.World) {
-	mygo.RunOnMain(func() {
+	a.postUI(func() {
 		m := &a.review.map3d
-		if a.closed || ctx.Err() != nil || m.worldGen != gen {
+		if ctx.Err() != nil || m.worldGen != gen {
 			_ = world.Close()
 			return
 		}
@@ -136,7 +135,7 @@ func (a *app) finishMap3DWorldSuccess(ctx context.Context, gen uint64, atlas *ma
 		if m.camera.target == ([3]float64{}) && m.loaded == nil {
 			m.camera.reset(initialReplayTarget(nil, atlas))
 		}
-		a.window.Invalidate()
+		a.notifyMap3D()
 	})
 }
 
@@ -178,7 +177,7 @@ func (a *app) maybeUpdateMap3DNeighborhood() {
 	focus := map3d.Focus{East: float32(east), South: float32(south), Width: width}
 	go func() {
 		_, err := world.Neighborhood(&focus)
-		mygo.RunOnMain(func() {
+		a.postUI(func() {
 			a.finishMap3DNeighborhood(ctx, gen, map3dNeighborhoodResult{cell: cell, width: width, err: err})
 		})
 	}()
@@ -198,7 +197,7 @@ func (a *app) finishMap3DNeighborhood(ctx context.Context, gen uint64, res map3d
 		state.floorProbe.hasResult = false
 		state.floorProbe.at = time.Time{}
 		state.losGen = 0
-		a.window.Invalidate()
+		a.notifyMap3D()
 	}
 }
 
@@ -263,10 +262,10 @@ func (a *app) dispatchMap3DLOS(q map3dLOSQuery) {
 		jobs := []map3d.WorldJob{{Ray: q.job()}}
 		err := q.world.QueryRayWorld(jobs)
 		text := formatMap3DLOSResult(jobs[0].Ray, q.start, q.finish, err)
-		mygo.RunOnMain(func() {
+		a.postUI(func() {
 			state := &a.review.map3d
 			state.losInFlight = false
-			if a.closed || ctx.Err() != nil || state.worldGen != q.worldGen {
+			if ctx.Err() != nil || state.worldGen != q.worldGen {
 				return
 			}
 			state.losRay = computeMap3DLOSRay(q, jobs[0].Ray, err)
@@ -276,7 +275,7 @@ func (a *app) dispatchMap3DLOS(q map3dLOSQuery) {
 			state.losTargetID = q.targetID
 			state.losRoles = q.roles
 			state.losFloor = q.floor
-			a.window.Invalidate()
+			a.notifyMap3D()
 		})
 	}()
 }

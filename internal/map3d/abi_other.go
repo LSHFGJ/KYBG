@@ -26,4 +26,5 @@ func (*View) SeekMatchUs(int64) error     { return ErrUnsupported }
 func (*View) PresentIfDirty() (FrameStatus, Status, error) {
 	return FrameStatus{}, ErrUnsupported, ErrUnsupported
 }
-func (*View) Close() error { return ErrUnsupported }
+func (*View) SharedInfo() (Shared, error) { return Shared{}, ErrUnsupported }
+func (*View) Close() error                { return ErrUnsupported }

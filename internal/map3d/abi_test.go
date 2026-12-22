@@ -56,6 +56,10 @@ func TestViewABI(t *testing.T) {
 	checkLayout(t, []uintptr{40, 0, 4, 8, 16, 24, 32}, []uintptr{
 		unsafe.Sizeof(f), unsafe.Offsetof(f.Bytes), unsafe.Offsetof(f.Flags), unsafe.Offsetof(f.ResidentBytes),
 		unsafe.Offsetof(f.ReservedBytes), unsafe.Offsetof(f.CompletedSubmission), unsafe.Offsetof(f.Generation)})
+	var sh Shared
+	checkLayout(t, []uintptr{32, 0, 4, 8, 16, 20, 24}, []uintptr{
+		unsafe.Sizeof(sh), unsafe.Offsetof(sh.Bytes), unsafe.Offsetof(sh.ABI), unsafe.Offsetof(sh.Handle),
+		unsafe.Offsetof(sh.Width), unsafe.Offsetof(sh.Height), unsafe.Offsetof(sh.Generation)})
 }
 
 func checkLayout(t *testing.T, want, got []uintptr) {

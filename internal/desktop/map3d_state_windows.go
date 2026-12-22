@@ -4,10 +4,11 @@ package desktop
 
 import (
 	"context"
+	"math"
 	"time"
 
-	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
 	"github.com/LSHFGJ/KYBG/internal/map3d"
+	"github.com/egoist/mygo/native"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -17,15 +18,29 @@ const (
 	map3dModeSplit
 )
 
+type map3dDragMode uint8
+
+const (
+	map3dDragNone map3dDragMode = iota
+	map3dDragOrbit
+	map3dDragPan
+)
+
 type map3dState struct {
 	mode            int
 	prevMode        int
 	boundsPrimed    bool
 	camera          map3dCameraState
 	clock           map3dIndependentClock
-	floorSelect     sunbeam.SelectState
-	host            map3dHWNDHost
-	overlaySnapshot *ui.Bitmap
+	floorSelectOpen bool
+	texture         *native.Texture
+	shared          *native.SharedTexture
+	sharedGen       uint64
+	pixelW          uint32
+	pixelH          uint32
+	drag            map3dDragMode
+	lastX           float32
+	lastY           float32
 	view            *map3d.View
 	viewFailed      bool
 	worldBound      bool
@@ -106,6 +121,13 @@ func (m *map3dState) closeWorld() {
 }
 
 func (m *map3dState) resetViewForReload() {
+	if m.texture != nil {
+		m.texture.Clear()
+	}
+	m.shared = nil
+	m.sharedGen = 0
+	m.pixelW, m.pixelH = 0, 0
+	m.drag = map3dDragNone
 	if m.view != nil {
 		_ = m.view.Close()
 		m.view = nil
@@ -114,7 +136,6 @@ func (m *map3dState) resetViewForReload() {
 	m.tracksAppended = false
 	m.hasSeek = false
 	m.viewFailed = false
-	m.overlaySnapshot = nil
 }
 
 func (m *map3dState) close() {
@@ -123,7 +144,6 @@ func (m *map3dState) close() {
 	m.replayLoadID = ""
 	m.loaded = nil
 	m.resetViewForReload()
-	m.host.destroy()
 	m.closeWorld()
 	m.clock.reset()
 	m.losText = ""
@@ -143,4 +163,81 @@ func (m *map3dState) onRecordingChanged() {
 	m.clock.reset()
 	m.losText = ""
 	m.losGen = 0
+}
+
+func (a *app) handleMap3DPointer(ev ui.PointerEvent, scale float32) {
+	m := &a.review.map3d
+	switch ev.Kind {
+	case ui.PointerPress:
+		switch ev.Button {
+		case 0:
+			m.drag = map3dDragOrbit
+		case 1, 2:
+			m.drag = map3dDragPan
+		default:
+			m.drag = map3dDragNone
+		}
+		m.lastX, m.lastY = ev.X, ev.Y
+	case ui.PointerMove:
+		a.moveMap3DDrag(ev.X, ev.Y, scale)
+	case ui.PointerRelease, ui.PointerCancel:
+		m.drag = map3dDragNone
+	}
+}
+
+func (a *app) moveMap3DDrag(x, y, scale float32) {
+	m := &a.review.map3d
+	if m.drag == map3dDragNone {
+		return
+	}
+	if scale <= 0 {
+		scale = 1
+	}
+	dx := int(math.Round(float64((x - m.lastX) * scale)))
+	dy := int(math.Round(float64((y - m.lastY) * scale)))
+	if dx == 0 && dy == 0 {
+		return
+	}
+	if dx != 0 {
+		m.lastX = x
+	}
+	if dy != 0 {
+		m.lastY = y
+	}
+	if m.drag == map3dDragOrbit {
+		m.camera.orbit(dx, dy)
+	} else {
+		m.camera.pan(dx, dy)
+	}
+	a.notifyMap3D()
+}
+
+func (a *app) handleMap3DScroll(ev ui.ScrollEvent) bool {
+	if ev.DY == 0 {
+		return true
+	}
+	a.review.map3d.camera.zoomScroll(ev.DY)
+	a.notifyMap3D()
+	return true
+}
+
+func map3dPixelSize(bounds ui.Rect, scale float32) (uint32, uint32) {
+	if bounds.W <= 0 || bounds.H <= 0 || scale <= 0 {
+		return 0, 0
+	}
+	w := math.Round(float64(bounds.W * scale))
+	h := math.Round(float64(bounds.H * scale))
+	if w <= 0 || h <= 0 {
+		return 0, 0
+	}
+	return uint32(w), uint32(h)
+}
+
+func updateMap3DFollow(m *map3dState, gameTime time.Duration) {
+	if !m.camera.follow || m.loaded == nil || m.loaded.sampler == nil || m.loaded.playerID == "" {
+		return
+	}
+	if sample, ok := m.loaded.sampler.Sample(m.loaded.playerID, gameTime); ok {
+		m.camera.setTarget(float3Target(sample.World))
+	}
 }

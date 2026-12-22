@@ -32,6 +32,7 @@ var (
 	viewAppend     = dll.NewProc("kybg_view_v1_append")
 	viewSeek       = dll.NewProc("kybg_view_v1_seek")
 	viewPresent    = dll.NewProc("kybg_view_v1_present_if_dirty")
+	viewShared     = dll.NewProc("kybg_view_v1_shared")
 	viewSetOverlay = dll.NewProc("kybg_view_v1_set_overlay")
 	viewDestroy    = dll.NewProc("kybg_view_v1_destroy")
 )

@@ -84,6 +84,7 @@ pub struct KybgFocus {
 pub struct KybgViewDesc {
     pub bytes: u32,
     pub abi: u32,
+    /// Unused in headless shared-texture mode; may be 0.
     pub child_hwnd: usize,
     pub video_cap_bytes: u64,
     pub width_px: u32,
@@ -112,6 +113,17 @@ pub struct KybgFrameStatus {
     pub resident_bytes: u64,
     pub reserved_bytes: u64,
     pub completed_submission: u64,
+    pub generation: u64,
+}
+
+#[repr(C)]
+#[derive(Clone, Copy, Default, Debug, PartialEq, Eq)]
+pub struct KybgShared {
+    pub bytes: u32,
+    pub abi: u32,
+    pub handle: u64,
+    pub width: u32,
+    pub height: u32,
     pub generation: u64,
 }
 

@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
+	mygostyle "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -25,111 +26,226 @@ var (
 	reviewNoticeInfoIcon    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M12 16v-4"/><path d="M12 8h.01"/></svg>`))
 )
 
-type reviewTitleNoticeState struct {
-	open           bool
+type reviewHoverPopoverState struct {
+	open           *ui.Signal[bool]
 	pinned         bool
 	hoverDismissed bool
-	hoverOutAt     time.Time
+	triggerHovered bool
+	panelHovered   bool
+	focusWithin    bool
+	stopped        bool
+	cancelClose    func()
+	delay          time.Duration
 }
 
-type reviewTitlePopoverProps struct {
-	trigger ui.Element
-	open    *bool
-	notice  reviewTitleNotice
+func newReviewHoverPopoverState(delay time.Duration) *reviewHoverPopoverState {
+	st := &reviewHoverPopoverState{open: ui.NewSignal(false), delay: delay}
+	ui.OnCleanup(func() {
+		st.stopped = true
+		st.cancelTimer()
+	})
+	return st
 }
 
-func (a *app) reviewTitleBarLeft(c *ui.Context) {
-	r := &a.review
-	notice := resolveReviewTitleNotice(r)
-	if notice.kind == reviewNoticeNone {
-		r.titleNoticeOpen = false
-		r.titleNoticeBounds = ui.Rect{}
+func (st *reviewHoverPopoverState) cancelTimer() {
+	if st.cancelClose != nil {
+		st.cancelClose()
+		st.cancelClose = nil
 	}
-	ui.Row(c).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).
-		PaddingLeft(reviewInset).Gap(sunbeam.SpaceTileInset).Children(func() {
-		if notice.kind != reviewNoticeNone {
-			a.reviewTitleBarNoticeControl(c, notice)
+}
+
+func (st *reviewHoverPopoverState) keepOpen() bool {
+	return st.pinned || st.triggerHovered || st.panelHovered || st.focusWithin
+}
+
+func (st *reviewHoverPopoverState) setTriggerHovered(in bool) {
+	st.triggerHovered = in
+	if in {
+		if !st.hoverDismissed {
+			st.cancelTimer()
+			st.open.Set(true)
 		}
-		a.reviewTitleBarMatchRegion(c)
-	})
-}
-
-func (a *app) reviewTitleBarNoticeControl(c *ui.Context, notice reviewTitleNotice) {
-	trigger := reviewTitleBarNoticeTrigger(c, notice)
-	state := ui.Local(trigger, "reviewTitleNotice", func() reviewTitleNoticeState {
-		return reviewTitleNoticeState{}
-	})
-	hovered := trigger.Hovered()
-	state.updateTrigger(hovered, trigger.Clicked())
-	trigger.Expanded(state.open)
-	if state.open && !trigger.Pressed() {
-		trigger.Background(sunbeam.Colors(c).FlatFaceHover)
-	}
-	panel := renderReviewTitleNoticePopover(c, reviewTitlePopoverProps{trigger, &state.open, notice})
-	if panel.Dismissed() || a.review.settingsOpen || a.review.importOpen {
-		*state = reviewTitleNoticeState{hoverDismissed: hovered}
-		a.review.titleNoticeOpen = false
-		a.review.titleNoticeBounds = ui.Rect{}
 		return
 	}
-	a.review.titleNoticeOpen = state.open
-	a.review.titleNoticeBounds = syncFloatingOverlayBounds(c, state.open, panel.Bounds())
-	state.updateHover(c, hovered || panel.Hovered() || panel.FocusWithin())
+	st.hoverDismissed = false
+	st.updateClose()
 }
 
-func reviewTitleBarNoticeTrigger(c *ui.Context, notice reviewTitleNotice) ui.Element {
-	palette := sunbeam.Colors(c)
-	trigger := ui.ButtonBase(c).
-		Size(reviewTitleNoticeButtonSize, reviewTitleNoticeButtonSize).
-		Radius(reviewTitleNoticeButtonSize / 2).
-		Shrink(0).Center().Cursor(ui.CursorPointer).
-		Label(notice.text).Description(notice.text)
-	switch {
-	case trigger.Pressed():
-		trigger.Background(palette.FlatFacePressed)
-	case trigger.Hovered():
-		trigger.Background(palette.FlatFaceHover)
+func (st *reviewHoverPopoverState) togglePin() {
+	pin := !st.pinned
+	st.pinned = pin
+	st.hoverDismissed = st.triggerHovered && !pin
+	st.cancelTimer()
+	st.open.Set(pin)
+}
+
+func (st *reviewHoverPopoverState) setPanelHovered(in bool) {
+	st.panelHovered = in
+	st.updateClose()
+}
+
+func (st *reviewHoverPopoverState) setFocusWithin(in bool) {
+	st.focusWithin = in
+	st.updateClose()
+}
+
+func (st *reviewHoverPopoverState) dismiss() {
+	st.pinned = false
+	st.hoverDismissed = st.triggerHovered
+	st.cancelTimer()
+	st.open.Set(false)
+}
+
+func (st *reviewHoverPopoverState) onOpenChanged(isOpen bool) {
+	if !isOpen {
+		st.pinned = false
+		st.cancelTimer()
+		if st.triggerHovered {
+			st.hoverDismissed = true
+		}
 	}
-	return trigger.Children(func() {
-		renderReviewNoticeGlyph(c, notice.kind)
+}
+
+func (st *reviewHoverPopoverState) updateClose() {
+	if !st.open.Peek() || st.keepOpen() {
+		st.cancelTimer()
+		return
+	}
+	if st.cancelClose != nil || st.stopped {
+		return
+	}
+	st.cancelClose = ui.Current().After(st.delay, func() {
+		st.cancelClose = nil
+		if st.stopped || st.keepOpen() {
+			return
+		}
+		st.open.Set(false)
 	})
 }
 
-func renderReviewTitleNoticePopover(c *ui.Context, props reviewTitlePopoverProps) ui.Element {
-	return ui.PopoverBase(c, props.trigger, props.open, func(panel ui.Element) {
-		panel.AttachTo(props.trigger, ui.AnchorBottomStart, ui.AnchorTopStart).
-			Margin(sunbeam.SpaceTileInset, 0, 0, 0).
-			Padding(reviewTitlePopoverInset).Gap(sunbeam.SpaceTileInset).
-			MinWidth(reviewTitlePopoverMinWidth).MaxWidth(reviewTitlePopoverMaxWidth)
-		sunbeam.PanelSurface(c, panel)
-		panel.Radius(sunbeam.RadiusFocus).Children(func() {
-			sunbeam.Layer(sunbeam.Raised, func() {
-				ui.Row(c).AlignItems(ui.Start).Gap(sunbeam.SpaceTileInset).Children(func() {
-					ui.Box(c).PaddingTop(2).Shrink(0).Children(func() {
-						renderReviewNoticeGlyph(c, props.notice.kind)
-					})
-					style := sunbeam.TypeBodySM
-					ui.Text(c, props.notice.text).FontSize(style.Size).FontWeight(style.Weight).
-						LineHeight(style.LineHeight).TextColor(sunbeam.Colors(c).Foreground).
-						Grow(1).MinWidth(0)
-				})
-			})
+func (a *app) reviewTitleBarLeft() {
+	noticeSig := ui.NewMemo(func() reviewTitleNotice {
+		_ = a.sig.review.Get()
+		_ = a.sig.catalog.Get()
+		_ = a.sig.status.Get()
+		return resolveReviewTitleNotice(&a.review)
+	})
+	ui.Watch(func() bool { return noticeSig.Get().kind == reviewNoticeNone }, func(none, _ bool) {
+		if none {
+			a.review.titleNoticeOpen, a.review.titleNoticeBounds = false, ui.Rect{}
+			a.notifyOverlay()
+		}
+	})
+	ui.Row().Style(
+		mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(mygostyle.Fill),
+		mygostyle.Align(mygostyle.Center), mygostyle.Padding(0, 0, 0, reviewInset), mygostyle.Gap(sunbeam.SpaceTileInset),
+	).Children(func() {
+		ui.Show(func() bool { return noticeSig.Get().kind != reviewNoticeNone }, func() {
+			a.reviewTitleBarNoticeControl(noticeSig)
 		})
+		a.reviewTitleBarMatchRegion()
 	})
 }
 
-func renderReviewNoticeGlyph(c *ui.Context, kind reviewNoticeKind) {
-	if kind == reviewNoticeProgress {
-		sunbeam.Spinner(c).Size(reviewTitleNoticeIconSize, reviewTitleNoticeIconSize).
-			PassThrough().AccessHidden(true)
-		return
-	}
-	icon, tint := reviewNoticeVisual(sunbeam.Colors(c), kind)
-	ui.Icon(c, icon).Size(reviewTitleNoticeIconSize, reviewTitleNoticeIconSize).
-		TextColor(tint).PassThrough().AccessHidden(true)
+func (a *app) reviewTitleBarNoticeControl(noticeSig *ui.Memo[reviewTitleNotice]) {
+	state := newReviewHoverPopoverState(reviewTitleHoverCloseDelay)
+	trigger := reviewTitleBarNoticeTrigger(noticeSig, state.open)
+	trigger.OnHover(state.setTriggerHovered).OnClick(state.togglePin)
+	ui.Watch(func() bool {
+		return a.sig.settingsOpen.Get() || a.sig.importOpen.Get()
+	}, func(modalOpen, _ bool) {
+		if modalOpen {
+			state.dismiss()
+		}
+	})
+	ui.Watch(state.open.Get, func(isOpen, _ bool) {
+		a.review.titleNoticeOpen = isOpen
+		state.onOpenChanged(isOpen)
+		if !isOpen {
+			a.review.titleNoticeBounds = ui.Rect{}
+		}
+		a.notifyOverlay()
+	})
+	a.renderReviewTitleNoticePopover(trigger, state, noticeSig)
 }
 
-func reviewNoticeVisual(p *sunbeam.Palette, kind reviewNoticeKind) (*ui.SVG, ui.Color) {
+func reviewTitleBarNoticeTrigger(noticeSig *ui.Memo[reviewTitleNotice], open *ui.Signal[bool]) ui.Element {
+	trigger := ui.ButtonBase().Style(
+		mygostyle.Width(reviewTitleNoticeButtonSize), mygostyle.Height(reviewTitleNoticeButtonSize),
+		mygostyle.Radius(reviewTitleNoticeButtonSize/2), mygostyle.NoShrink(true),
+		mygostyle.Align(mygostyle.Center), mygostyle.Justify(mygostyle.Center), mygostyle.Cursor(mygostyle.CursorPointer),
+		mygostyle.Dynamic(func() mygostyle.Attr {
+			palette := sunbeam.Colors()
+			if open.Get() {
+				return mygostyle.Of(mygostyle.Background(palette.FlatFaceHover), mygostyle.Pressed(mygostyle.Background(palette.FlatFacePressed)))
+			}
+			return mygostyle.Of(mygostyle.Hover(mygostyle.Background(palette.FlatFaceHover)), mygostyle.Pressed(mygostyle.Background(palette.FlatFacePressed)))
+		}),
+	).Label(func() string { return noticeSig.Get().text }).
+		Description(func() string { return noticeSig.Get().text }).
+		Expanded(open)
+	return trigger.Children(func() {
+		ui.Dynamic(func() { renderReviewNoticeGlyph(noticeSig.Get().kind) })
+	})
+}
+
+func (a *app) renderReviewTitleNoticePopover(trigger ui.Element, state *reviewHoverPopoverState, noticeSig *ui.Memo[reviewTitleNotice]) {
+	c := ui.Current()
+	place := ui.Placement{Side: ui.SideBottom, Align: mygostyle.Start, Offset: sunbeam.SpaceTileInset}
+	ui.PopoverBase(trigger, state.open, func(panel ui.Element) {
+		panel.Style(
+			mygostyle.Padding(reviewTitlePopoverInset), mygostyle.Gap(sunbeam.SpaceTileInset),
+			mygostyle.MinWidth(reviewTitlePopoverMinWidth), mygostyle.MaxWidth(reviewTitlePopoverMaxWidth),
+		).OnHover(state.setPanelHovered)
+		sunbeam.PanelSurface(panel)
+		panel.Style(mygostyle.Radius(sunbeam.RadiusFocus)).Children(func() {
+			sunbeam.Layer(sunbeam.Raised, func() { renderReviewTitleNoticeBody(noticeSig) })
+		})
+		ui.Watch(panel.FocusWithin, func(in, _ bool) { state.setFocusWithin(in) })
+		ui.Watch(func() ui.Rect {
+			_, _ = panel.Size().Get(), c.Size().Get()
+			if !state.open.Get() {
+				return ui.Rect{}
+			}
+			return panel.Bounds()
+		}, func(bounds, _ ui.Rect) {
+			a.review.titleNoticeBounds = syncFloatingOverlayBounds(state.open.Peek(), bounds, a.notifyOverlay)
+		})
+		ui.OnCleanup(func() {
+			state.setPanelHovered(false)
+			state.setFocusWithin(false)
+			a.review.titleNoticeBounds = ui.Rect{}
+			c.After(0, a.notifyOverlay)
+		})
+	}, place)
+}
+
+func renderReviewTitleNoticeBody(noticeSig *ui.Memo[reviewTitleNotice]) {
+	st := sunbeam.TypeBodySM
+	ui.Row().Style(mygostyle.Align(mygostyle.Start), mygostyle.Gap(sunbeam.SpaceTileInset)).Children(func() {
+		ui.Box().Style(mygostyle.Padding(2, 0, 0, 0), mygostyle.NoShrink(true)).Children(func() {
+			ui.Dynamic(func() { renderReviewNoticeGlyph(noticeSig.Get().kind) })
+		})
+		ui.Text(func() string { return noticeSig.Get().text }).Style(
+			mygostyle.FontSize(st.Size), mygostyle.FontWeight(st.Weight), mygostyle.LineHeight(st.LineHeight),
+			mygostyle.TextColor(func() mygostyle.Color { return sunbeam.Colors().Foreground }),
+			mygostyle.Grow(1), mygostyle.MinWidth(0),
+		)
+	})
+}
+
+func renderReviewNoticeGlyph(kind reviewNoticeKind) {
+	if kind == reviewNoticeProgress {
+		sunbeam.Spinner().Style(mygostyle.Width(reviewTitleNoticeIconSize), mygostyle.Height(reviewTitleNoticeIconSize)).
+			PassThrough(true).AccessHidden(true)
+		return
+	}
+	icon, tint := reviewNoticeVisual(sunbeam.Colors(), kind)
+	ui.Icon(icon).Style(mygostyle.Width(reviewTitleNoticeIconSize), mygostyle.Height(reviewTitleNoticeIconSize), mygostyle.TextColor(tint)).
+		PassThrough(true).AccessHidden(true)
+}
+
+func reviewNoticeVisual(p *sunbeam.Palette, kind reviewNoticeKind) (*ui.SVG, mygostyle.Color) {
 	const dangerTextTint = 0.25
 	switch kind {
 	case reviewNoticeError:
@@ -141,69 +257,44 @@ func reviewNoticeVisual(p *sunbeam.Palette, kind reviewNoticeKind) (*ui.SVG, ui.
 	}
 }
 
-func (s *reviewTitleNoticeState) updateTrigger(hovered, clicked bool) {
-	if clicked {
-		pin := !s.pinned
-		*s = reviewTitleNoticeState{
-			open:           pin,
-			pinned:         pin,
-			hoverDismissed: hovered && s.pinned,
-		}
-	} else if !hovered {
-		s.hoverDismissed = false
-	} else if !s.hoverDismissed {
-		s.open = true
-	}
-}
-
-func (s *reviewTitleNoticeState) updateHover(c *ui.Context, keepOpen bool) {
-	if !s.open || s.pinned || keepOpen {
-		s.hoverOutAt = time.Time{}
-		return
-	}
-	now := c.Now()
-	if s.hoverOutAt.IsZero() {
-		s.hoverOutAt = now
-	}
-	remaining := reviewTitleHoverCloseDelay - now.Sub(s.hoverOutAt)
-	if remaining <= 0 {
-		s.open = false
-		s.hoverOutAt = time.Time{}
-		c.Invalidate()
-		return
-	}
-	c.After(remaining)
-}
-
-func (a *app) reviewTitleBarMatchRegion(c *ui.Context) {
-	r := &a.review
-	ui.Row(c).Grow(1).MinWidth(0).FillHeight().AlignItems(ui.Center).
-		Gap(sunbeam.SpaceTileInset).DragWindow().Children(func() {
-		if r.selected.ID == "" {
-			return
-		}
-		summary := r.summaries[r.selected.ID]
-		played := reviewPlayedAgo(c, reviewPlayedAt(r.selected, summary))
-		info := formatReviewTitleMatchInfo(r.selected, summary, played)
-		renderReviewTitleMatchInfo(c, info)
+func (a *app) reviewTitleBarMatchRegion() {
+	tick := reviewMinuteTick()
+	ui.Row().Style(
+		mygostyle.Grow(1), mygostyle.MinWidth(0), mygostyle.Height(mygostyle.Fill),
+		mygostyle.Align(mygostyle.Center), mygostyle.Gap(sunbeam.SpaceTileInset),
+	).DragWindow().Children(func() {
+		ui.Dynamic(func() {
+			_ = a.sig.review.Get()
+			_ = a.sig.catalog.Get()
+			_ = tick.Get()
+			r := &a.review
+			if r.selected.ID == "" {
+				return
+			}
+			summary := r.summaries[r.selected.ID]
+			played := reviewPlayedAgo(reviewPlayedAt(r.selected, summary))
+			renderReviewTitleMatchInfo(formatReviewTitleMatchInfo(r.selected, summary, played))
+		})
 	})
 }
 
-func renderReviewTitleMatchInfo(c *ui.Context, info reviewTitleMatchInfo) {
-	colors := sunbeam.Colors(c)
+func renderReviewTitleMatchInfo(info reviewTitleMatchInfo) {
 	titleStyle := sunbeam.TypeLabelMD
+	fg := func() mygostyle.Color { return sunbeam.Colors().Foreground }
 	if info.placement != "" {
-		ui.Text(c, info.placement).FontSize(titleStyle.Size).FontWeight(titleStyle.Weight).
-			LineHeight(titleStyle.LineHeight).TextColor(colors.Foreground).
-			FontFeatures("tnum").SingleLine().Shrink(0).IgnoreInput(true)
+		ui.Text(info.placement).Style(
+			mygostyle.FontSize(titleStyle.Size), mygostyle.FontWeight(titleStyle.Weight), mygostyle.LineHeight(titleStyle.LineHeight),
+			mygostyle.TextColor(fg), mygostyle.FontFeatures("tnum"), mygostyle.SingleLine(true), mygostyle.NoShrink(true),
+		).IgnoreInput(true)
 	}
 	if info.mapName != "" {
-		ui.Text(c, info.mapName).FontSize(titleStyle.Size).FontWeight(titleStyle.Weight).
-			LineHeight(titleStyle.LineHeight).TextColor(colors.Foreground).
-			SingleLine().Shrink(0).IgnoreInput(true)
+		ui.Text(info.mapName).Style(
+			mygostyle.FontSize(titleStyle.Size), mygostyle.FontWeight(titleStyle.Weight), mygostyle.LineHeight(titleStyle.LineHeight),
+			mygostyle.TextColor(fg), mygostyle.SingleLine(true), mygostyle.NoShrink(true),
+		).IgnoreInput(true)
 	}
 	if info.meta != "" {
-		reviewMuted(c, "·").SingleLine().Shrink(0).IgnoreInput(true)
-		reviewMuted(c, info.meta).FontFeatures("tnum").SingleLine().MinWidth(0).IgnoreInput(true)
+		reviewMuted("·").Style(mygostyle.SingleLine(true), mygostyle.NoShrink(true)).IgnoreInput(true)
+		reviewMuted(info.meta).Style(mygostyle.FontFeatures("tnum"), mygostyle.SingleLine(true), mygostyle.MinWidth(0)).IgnoreInput(true)
 	}
 }

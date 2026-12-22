@@ -13,6 +13,7 @@ import (
 	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
 	"github.com/LSHFGJ/KYBG/internal/recorderclient"
 	"github.com/egoist/mygo"
+	"github.com/egoist/mygo/native"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -38,9 +39,11 @@ type app struct {
 	reviewFont        string
 	player            reviewPlayer
 	map3dCfg          map3dConfig
+	map3dTexture      *native.Texture
 	map3dPackDraft    string
 	map3dPackBrowsing bool
 	map3dPackStatus   string
+	sig               appSignals
 }
 
 type Options struct {
@@ -62,7 +65,8 @@ func Run(options Options) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &app{pipe: options.Pipe, dir: options.RecordingDir, replayDir: options.ReplayDir, maxBytes: options.MaxBytes,
-		reserveBytes: options.ReserveBytes, ctx: ctx, cancel: cancel, done: make(chan struct{})}
+		reserveBytes: options.ReserveBytes, ctx: ctx, cancel: cancel, done: make(chan struct{}),
+		map3dTexture: native.NewTexture()}
 	a.captureSettings.Store(&settings)
 	a.reviewFont = loadReviewFont()
 	mygo.Theme.SetSource(mygo.ThemeDark)
@@ -92,6 +96,16 @@ func (a *app) saveCaptureSettings(settings autorecord.CaptureSettings) error {
 }
 
 func (a *app) open() {
+	a.heading = locales.RecorderConnecting()
+	a.detail = locales.RecorderChecking()
+	a.auto = autorecord.Status{State: "waiting", Detail: "Preparing automatic recording..."}
+	if cfg, err := loadMap3DConfig(); err == nil {
+		a.map3dCfg = cfg
+	}
+	a.prepareReview()
+	a.review.map3d.texture = a.ensureMap3DTexture()
+	a.ensureSignals()
+	a.syncBoundSignals()
 	a.window = mygo.NewWindow(mygo.WindowOptions{
 		Title: locales.AppTitle(), Width: 1240, Height: 680,
 		MinWidth: 1080, MinHeight: 540, UseContentSize: true,
@@ -103,25 +117,30 @@ func (a *app) open() {
 		a.closeReview()
 		a.cancel()
 	})
-	a.heading = locales.RecorderConnecting()
-	a.detail = locales.RecorderChecking()
-	a.auto = autorecord.Status{State: "waiting", Detail: "Preparing automatic recording..."}
-	if cfg, err := loadMap3DConfig(); err == nil {
-		a.map3dCfg = cfg
-	}
-	a.openReview()
+	a.startReviewCatalog()
 	go a.runAutomatic(a.ctx)
 	go a.runRecorderStatus(a.ctx)
-	a.window.Invalidate()
 }
 
-func (a *app) view(c *ui.Context) {
+func (a *app) ensureMap3DTexture() *native.Texture {
+	if a.map3dTexture == nil {
+		a.map3dTexture = native.NewTexture()
+	}
+	if a.review.map3d.texture == nil {
+		a.review.map3d.texture = a.map3dTexture
+	}
+	return a.map3dTexture
+}
+
+func (a *app) view() {
+	c := ui.Current()
 	theme := sunbeam.Theme(true)
 	if a.reviewFont != "" {
 		theme.Font = a.reviewFont
 	}
 	c.SetTheme(theme)
-	a.reviewView(c)
+	a.installSignalMirrors()
+	a.reviewView()
 }
 
 func (a *app) runRecorderStatus(ctx context.Context) {
@@ -146,8 +165,8 @@ func (a *app) runRecorderStatus(ctx context.Context) {
 }
 
 func (a *app) applyRecorderStatus(ctx context.Context, heading, detail string) {
-	mygo.RunOnMain(func() {
-		if a.closed || ctx.Err() != nil {
+	a.postUI(func() {
+		if ctx.Err() != nil {
 			return
 		}
 		if a.heading == heading && a.detail == detail {
@@ -155,7 +174,7 @@ func (a *app) applyRecorderStatus(ctx context.Context, heading, detail string) {
 		}
 		a.heading = heading
 		a.detail = detail
-		a.window.Invalidate()
+		a.notifyStatus()
 	})
 }
 

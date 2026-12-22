@@ -109,11 +109,20 @@ type Stats struct {
 	Loads, Evictions, Queries, Traversals uintptr
 }
 
+// ViewDesc configures a native view. ChildHWND is unused and may be 0.
 type ViewDesc struct {
 	Bytes, ABI        uint32
 	ChildHWND         uintptr
 	VideoCapBytes     uint64
 	WidthPx, HeightPx uint32
+}
+
+// Shared describes the view's D3D11 shared BGRA8 NT handle and dimensions.
+type Shared struct {
+	Bytes, ABI    uint32
+	Handle        uint64
+	Width, Height uint32
+	Generation    uint64
 }
 
 // Camera uses column-major matrices. Rotation has one pad per column.

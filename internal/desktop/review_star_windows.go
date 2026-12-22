@@ -6,6 +6,7 @@ import (
 	"math"
 
 	"github.com/AstraFoundry/design/packages/mygo/sunbeam"
+	s "github.com/egoist/mygo/style"
 	"github.com/egoist/mygo/ui"
 
 	locales "github.com/LSHFGJ/KYBG/internal/desktop/locales"
@@ -13,24 +14,39 @@ import (
 
 const starColumnID = "starred"
 
-func reviewStarCell(c *ui.Context, starred bool, toggleStar func()) ui.Element {
+func reviewStarCell(starred func() bool, toggleStar func()) ui.Element {
 	const controlSize = 6 * sunbeam.SpaceUnit
-	toggle := ui.ToggleBase(c, &starred).Size(controlSize, controlSize).Radius(controlSize / 2).Cursor(ui.CursorPointer).Label(locales.StarThisGame())
-	palette := sunbeam.Colors(c)
-	if toggle.Hovered() {
-		toggle.Background(palette.FlatFaceHover)
-	}
+	on := ui.NewSignal(ui.Untrack(starred))
+	toggle := ui.ToggleBase(on).Style(
+		s.Width(controlSize),
+		s.Height(controlSize),
+		s.Radius(controlSize/2),
+		s.Cursor(s.CursorPointer),
+		s.Dynamic(func() s.Attr {
+			return s.Hover(s.Background(sunbeam.Colors().FlatFaceHover))
+		}),
+	).Label(locales.StarThisGame()).OnChange(func() {
+		if toggleStar != nil {
+			toggleStar()
+		}
+	})
+	ui.Watch(starred, func(v, _ bool) {
+		on.Set(v)
+	})
+	ui.Effect(func() {
+		_ = on.Get()
+		_ = sunbeam.Colors()
+		toggle.Repaint()
+	})
 	toggle.Draw(func(p *ui.Painter, bounds ui.Rect) {
+		palette := sunbeam.Colors()
 		shape := starPath(bounds)
-		if starred {
+		if on.Peek() {
 			p.FillPath(shape, palette.Primary)
 		} else {
 			p.StrokePath(shape, 1.5*sunbeam.SpaceHairline, palette.Primary)
 		}
 	})
-	if toggle.Changed() {
-		toggleStar()
-	}
 	return sunbeam.Tooltip(toggle, locales.StarThisGame())
 }
 

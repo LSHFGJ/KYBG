@@ -54,7 +54,7 @@ unsafe fn with_view(view: *mut KybgView, call: impl FnOnce(&mut KybgView) -> Api
 }
 
 /// # Safety
-/// Supply a readable descriptor, disjoint output and a child HWND live through destroy.
+/// Supply a readable descriptor and disjoint output storage.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kybg_view_v1_create(
     desc: *const KybgViewDesc,
@@ -63,7 +63,7 @@ pub unsafe extern "C" fn kybg_view_v1_create(
     unsafe {
         open(out, || {
             let d = descriptor(desc)?;
-            if d.abi != 1 || d.child_hwnd == 0 {
+            if d.abi != 1 {
                 return Err(KYBG_INVALID);
             }
             let size = viewport(d.width_px, d.height_px)?;
@@ -192,6 +192,18 @@ pub unsafe extern "C" fn kybg_view_v1_present_if_dirty(
             let (code, frame) = v.state.present(world.as_deref(), v.renderer.as_mut())?;
             *out = frame;
             Ok(code)
+        })
+    }
+}
+
+/// # Safety
+/// Exclusively borrow the view on its UI thread with disjoint writable output storage.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kybg_view_v1_shared(view: *mut KybgView, out: *mut KybgShared) -> i32 {
+    unsafe {
+        with_view(view, |v| {
+            output(out)?.write(v.renderer.shared());
+            Ok(KYBG_OK)
         })
     }
 }

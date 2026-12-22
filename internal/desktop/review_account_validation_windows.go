@@ -11,7 +11,6 @@ import (
 
 	"github.com/LSHFGJ/KYBG/internal/desktop/locales"
 	"github.com/LSHFGJ/KYBG/internal/pubgapi"
-	"github.com/egoist/mygo"
 )
 
 const (
@@ -31,11 +30,13 @@ func (a *app) saveReviewAccount() {
 	}
 	if containsReviewProfile(a.reviewAccounts.profiles(), player) {
 		r.accountError = locales.ReviewAccountAlreadyAdded()
+		a.notifyReview()
 		return
 	}
 	apiKey := strings.TrimSpace(os.Getenv(reviewAccountAPIKeyEnv))
 	if apiKey == "" {
 		r.accountMessage = locales.ReviewAccountAPIKeyRequired()
+		a.notifyReview()
 		return
 	}
 
@@ -43,10 +44,11 @@ func (a *app) saveReviewAccount() {
 	check := &reviewAccountCheck{cancel: cancel}
 	r.accountCheck = check
 	r.accountMessage = locales.CheckingReviewAccount()
+	a.notifyReview()
 	go func() {
 		defer cancel()
 		player, err := pubgapi.LookupSteamPlayer(ctx, apiKey, player)
-		mygo.RunOnMain(func() {
+		a.postUI(func() {
 			a.finishReviewAccountCheck(check, player, err)
 		})
 	}()
@@ -66,7 +68,10 @@ func (a *app) finishReviewAccountCheck(check *reviewAccountCheck, player string,
 	}
 	r.accountCheck = nil
 	r.accountMessage = ""
-	defer a.window.Invalidate()
+	defer func() {
+		a.notifyCatalog()
+		a.notifyReview()
+	}()
 	accounts := &a.reviewAccounts
 
 	switch {

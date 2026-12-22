@@ -1,6 +1,7 @@
 mod basemap;
 mod device;
 mod mesh;
+mod output;
 mod overlay;
 mod palette;
 mod shader;
@@ -13,22 +14,23 @@ use crate::{
 };
 use device::Device;
 use mesh::Meshes;
+use output::SharedOutput;
 use overlay::Overlay;
 use targets::Targets;
 use windows::{
     Win32::{
-        Foundation::{E_FAIL, E_OUTOFMEMORY, HWND},
+        Foundation::{E_FAIL, E_OUTOFMEMORY},
         Graphics::{
             Direct3D::*,
             Direct3D11::*,
             Dxgi::{Common::*, *},
         },
-        UI::WindowsAndMessaging::{GWL_STYLE, GetWindowLongW, IsWindow, WS_CHILD},
     },
     core::Result as Win,
 };
 
 const COLOR: DXGI_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
+const MUTEX_TIMEOUT_MS: u32 = 50;
 const ONE: DXGI_SAMPLE_DESC = DXGI_SAMPLE_DESC {
     Count: 1,
     Quality: 0,
@@ -49,20 +51,15 @@ fn error(e: windows::core::Error) -> i32 {
 
 struct Native {
     gpu: Device,
+    output: Option<SharedOutput>,
     targets: Option<Targets>,
     meshes: Meshes,
     overlay: Overlay,
     size: [u32; 2],
+    generation: u64,
 }
 
 pub fn create_renderer(desc: KybgViewDesc) -> Api<Box<dyn Renderer>> {
-    let hwnd = HWND(desc.child_hwnd as _);
-    let valid = unsafe {
-        IsWindow(Some(hwnd)).as_bool() && GetWindowLongW(hwnd, GWL_STYLE) as u32 & WS_CHILD.0 != 0
-    };
-    if !valid {
-        return Err(KYBG_INVALID);
-    }
     let size = [desc.width_px.max(1), desc.height_px.max(1)];
     if desc.video_cap_bytes != 0 && desc.video_cap_bytes < Targets::bytes(size) {
         return Err(KYBG_BUDGET);
@@ -73,22 +70,27 @@ pub fn create_renderer(desc: KybgViewDesc) -> Api<Box<dyn Renderer>> {
     }
     Ok(Box::new(Native {
         gpu,
-        size,
+        output: None,
         targets: None,
         meshes: Meshes::default(),
         overlay: Overlay::default(),
+        size,
+        generation: 0,
     }))
 }
 
 impl Native {
     fn resize(&mut self, size: [u32; 2]) -> Win<()> {
-        if size != self.size {
+        if size != self.size || self.output.is_none() {
+            unsafe { self.gpu.ctx.ClearState() };
             self.targets = None;
-            unsafe {
-                self.gpu.ctx.ClearState();
-                self.gpu
-                    .swap
-                    .ResizeBuffers(0, size[0], size[1], COLOR, DXGI_SWAP_CHAIN_FLAG(0))?;
+            if let Some(out) = self.output.as_mut() {
+                out.recreate(&self.gpu, size)?;
+                self.generation = out.generation();
+            } else {
+                let out = SharedOutput::new(&self.gpu, size, self.generation + 1)?;
+                self.generation = out.generation();
+                self.output = Some(out);
             }
             self.size = size;
         }
@@ -101,20 +103,25 @@ impl Native {
     fn render(&mut self, frame: &Frame) -> Api<()> {
         self.resize(frame.state.size).map_err(error)?;
         let gpu = &self.gpu;
+        let output = self.output.as_ref().unwrap();
+        let guard = output.acquire(0, MUTEX_TIMEOUT_MS)?;
         let targets = self.targets.as_ref().unwrap();
-        gpu.begin();
-        if frame.flags & SCENE != 0 {
-            targets.geometry(gpu);
-            self.meshes.draw(gpu, frame).map_err(error)?;
-            targets.shade(gpu, frame)?;
-        }
-        targets.composite(gpu).map_err(error)?;
-        self.overlay.draw(gpu, frame.state).map_err(error)?;
-        unsafe {
-            gpu.ctx.End(&gpu.done);
-            gpu.swap.Present(1, DXGI_PRESENT(0)).ok().map_err(error)?;
-        }
-        Ok(())
+        let result = (|| {
+            gpu.begin();
+            if frame.flags & SCENE != 0 {
+                targets.geometry(gpu);
+                self.meshes.draw(gpu, frame).map_err(error)?;
+                targets.shade(gpu, frame)?;
+            }
+            targets.composite(gpu, output);
+            self.overlay.draw(gpu, frame.state).map_err(error)?;
+            unsafe { gpu.ctx.End(&gpu.done) };
+            Ok(())
+        })();
+        unsafe { gpu.ctx.ClearState() };
+        guard.release();
+        unsafe { gpu.ctx.Flush() };
+        result
     }
 }
 
@@ -143,9 +150,18 @@ impl Renderer for Native {
         if bytes > self.gpu.cap {
             return Err(KYBG_BUDGET);
         }
-        let result = self.render(frame);
-        unsafe { self.gpu.ctx.ClearState() };
-        result?;
+        self.render(frame)?;
         Ok(bytes)
+    }
+
+    fn shared(&self) -> KybgShared {
+        self.output.as_ref().map_or_else(
+            || KybgShared {
+                bytes: size_of::<KybgShared>() as u32,
+                abi: 1,
+                ..Default::default()
+            },
+            SharedOutput::info,
+        )
     }
 }

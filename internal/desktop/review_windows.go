@@ -12,7 +12,6 @@ import (
 	"github.com/LSHFGJ/KYBG/internal/matchreview"
 	"github.com/LSHFGJ/KYBG/internal/pubgapi"
 	"github.com/LSHFGJ/KYBG/internal/recordinglibrary"
-	"github.com/egoist/mygo"
 	"github.com/egoist/mygo/ui"
 )
 
@@ -60,7 +59,7 @@ type reviewState struct {
 	map3d                          map3dState
 }
 
-func (a *app) openReview() {
+func (a *app) prepareReview() {
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.review = reviewState{ctx: ctx, cancel: cancel, map3d: newMap3DState()}
 	config, err := a.automaticConfig()
@@ -71,7 +70,17 @@ func (a *app) openReview() {
 	a.review.root = config.RecordingDir
 	a.review.service = matchreview.New(config.RecordingDir)
 	a.review.catalogWake = make(chan struct{}, 1)
-	go a.watchReviewCatalog(ctx, a.review.service, reviewCatalogSource{config.DemosDir, a.review.catalogWake})
+}
+
+func (a *app) startReviewCatalog() {
+	if a.review.service == nil || a.review.catalogWake == nil {
+		return
+	}
+	config, err := a.automaticConfig()
+	if err != nil {
+		return
+	}
+	go a.watchReviewCatalog(a.review.ctx, a.review.service, reviewCatalogSource{config.DemosDir, a.review.catalogWake})
 }
 
 func (a *app) closeReview() {
@@ -89,24 +98,25 @@ func (a *app) reviewWork(work func() (func(), error)) {
 	ctx, selectedID := a.review.ctx, a.review.selected.ID
 	a.review.busy = true
 	a.review.message = locales.Working()
+	a.notifyReview()
 	go func() {
 		apply, err := work()
-		mygo.RunOnMain(func() {
-			if a.closed || ctx.Err() != nil {
+		a.postUI(func() {
+			if ctx.Err() != nil {
 				return
 			}
 			a.review.busy = false
 			a.review.message = ""
 			defer a.refreshReviewRecordings()
-			a.window.Invalidate()
-			if a.review.selected.ID != selectedID {
-				return
+			if a.review.selected.ID == selectedID {
+				if err != nil {
+					a.review.message = reviewErrorMessage(err)
+				} else if apply != nil {
+					apply()
+				}
 			}
-			if err != nil {
-				a.review.message = reviewErrorMessage(err)
-			} else if apply != nil {
-				apply()
-			}
+			a.notifyReview()
+			a.notifyCatalog()
 		})
 	}()
 }
@@ -209,7 +219,7 @@ func (a *app) importReview(local bool) {
 	})
 	if !local {
 		r.message = locales.TelemetryFetching()
-		a.window.Invalidate()
+		a.notifyReview()
 	}
 }
 
@@ -239,10 +249,10 @@ func (a *app) openSeparateReview(position time.Duration) {
 	target := reviewPlaybackTarget{id: r.selected.ID, root: r.root, position: position}
 	a.reviewWork(func() (func(), error) {
 		err := a.player.start(ctx, target, func() {
-			mygo.RunOnMain(func() {
-				if !a.closed && ctx.Err() == nil && a.review.selected.ID == target.id {
+			a.postUI(func() {
+				if ctx.Err() == nil && a.review.selected.ID == target.id {
 					a.review.message = locales.ReviewPlaybackStopped()
-					a.window.Invalidate()
+					a.notifyReview()
 				}
 			})
 		})
