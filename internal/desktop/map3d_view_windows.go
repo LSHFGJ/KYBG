@@ -139,11 +139,8 @@ func (a *app) syncMap3DViewport(c *ui.Context, bounds ui.Rect) {
 		a.tickUnalignedMap3DClock(c)
 		return
 	}
-	m.host.camera = &m.camera
-	m.host.onInput = a.window.Invalidate
-	m.host.onContextMenu = func(px, py int) {
-		a.openPreviewContextMenuFromMap3D(bounds, px, py)
-	}
+	m.host.camera, m.host.onInput = &m.camera, a.window.Invalidate
+	m.host.onContextMenu = func(px, py int) { a.openPreviewContextMenuFromMap3D(bounds, px, py) }
 	if !m.host.ensure(a.window.NativeHandle(), rect) || !a.ensureMap3DView(rect) {
 		m.overlaySnapshot = nil
 		m.host.hide()
