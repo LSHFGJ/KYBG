@@ -118,11 +118,9 @@ func (a *app) toggleReviewStar(id string) {
 func (a *app) reviewPane(c *ui.Context) {
 	ui.Column(c).Grow(1).MinWidth(0).MinHeight(0).Children(func() {
 		a.reviewTitleBar(c)
-		preview := ui.Column(c).AlignSelf(ui.Stretch).Margin(0, 0, 0, sunbeam.SpaceHairline-reviewSplitterWidth).Shrink(0)
-		preview.Children(func() {
+		ui.Column(c).AlignSelf(ui.Stretch).Margin(0, 0, 0, sunbeam.SpaceHairline-reviewSplitterWidth).Shrink(0).Children(func() {
 			a.reviewPreview(c)
 		})
-		a.reviewPreviewContextMenu(c, preview)
 		reviewPaneDivider(c, 0)
 		ui.Column(c).Grow(1).MinHeight(0).Padding(reviewGap, reviewInset, reviewGap, reviewInset).Gap(reviewTimelineSpace).Children(func() {
 			reviewTimelineBar(c, &a.review.timeline, a.reviewTimelineProps(c.Now()))

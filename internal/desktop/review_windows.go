@@ -55,8 +55,6 @@ type reviewState struct {
 	importMenuBounds               ui.Rect
 	accountMenuBounds              ui.Rect
 	previewMenuOpen                bool
-	previewMenuPos                 ui.Point
-	previewOrigin                  ui.Point
 	previewMenuBounds              ui.Rect
 	timeline                       reviewTimelineState
 	map3d                          map3dState

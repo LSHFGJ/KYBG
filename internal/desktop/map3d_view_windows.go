@@ -52,6 +52,8 @@ func (a *app) renderMap3DReviewArea(c *ui.Context, height float32) {
 			viewportBox = a.map3dViewportBox(c, height).Grow(1).MinWidth(0)
 		})
 	} else {
+		a.review.previewMenuOpen = false
+		a.review.previewMenuBounds = ui.Rect{}
 		viewportBox = a.map3dViewportBox(c, height).FillWidth()
 	}
 	a.syncMap3DViewport(c, viewportBox.Bounds())
@@ -140,7 +142,6 @@ func (a *app) syncMap3DViewport(c *ui.Context, bounds ui.Rect) {
 		return
 	}
 	m.host.camera, m.host.onInput = &m.camera, a.window.Invalidate
-	m.host.onContextMenu = func(px, py int) { a.openPreviewContextMenuFromMap3D(bounds, px, py) }
 	if !m.host.ensure(a.window.NativeHandle(), rect) || !a.ensureMap3DView(rect) {
 		m.overlaySnapshot = nil
 		m.host.hide()

@@ -123,12 +123,7 @@ func (a *app) reviewVideoSurfaceBox(c *ui.Context, height float32) ui.Element {
 	surface.Height(height).Shrink(0).Center().Background(sunbeam.Substrate).Children(func() {
 		a.reviewVideoContent(c)
 	})
-	if surface.RightClicked() && r.selected.ID != "" && !r.busy {
-		if px, py, ok := surface.PointerPosition(); ok {
-			r.previewMenuPos = ui.Point{X: px, Y: py}
-			r.previewMenuOpen = true
-		}
-	}
+	a.attachVideoContextMenu(c, surface)
 	return surface
 }
 

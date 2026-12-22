@@ -43,7 +43,7 @@ func (h *map3dHWNDHost) handleMessage(msg, wParam, lParam uintptr) (bool, uintpt
 		h.moveDrag(lParam)
 		return true, 0
 	case winWMLButtonUp, winWMRButtonUp, winWMMButtonUp:
-		h.endDrag(msg, lParam)
+		h.endDrag()
 		return true, 0
 	case winWMCaptureChanged:
 		h.drag = map3dDragNone
@@ -63,10 +63,6 @@ func (h *map3dHWNDHost) startDrag(msg, lParam uintptr) {
 		h.drag = map3dDragPan
 	}
 	h.lastX, h.lastY = map3DPoint(lParam)
-	if msg == winWMRButtonDown {
-		h.rightDownX, h.rightDownY = h.lastX, h.lastY
-		h.rightDragged = false
-	}
 	_, _, _ = procMap3DSetCapture.Call(h.hwnd)
 }
 
@@ -77,11 +73,6 @@ func (h *map3dHWNDHost) moveDrag(lParam uintptr) {
 	x, y := map3DPoint(lParam)
 	dx, dy := x-h.lastX, y-h.lastY
 	h.lastX, h.lastY = x, y
-	if h.drag == map3dDragPan && !h.rightDragged {
-		if absInt(x-h.rightDownX) > 3 || absInt(y-h.rightDownY) > 3 {
-			h.rightDragged = true
-		}
-	}
 	if dx == 0 && dy == 0 {
 		return
 	}
@@ -95,25 +86,12 @@ func (h *map3dHWNDHost) moveDrag(lParam uintptr) {
 	}
 }
 
-func (h *map3dHWNDHost) endDrag(msg, lParam uintptr) {
+func (h *map3dHWNDHost) endDrag() {
 	if h.drag == map3dDragNone {
 		return
 	}
-	wasRightClick := msg == winWMRButtonUp && !h.rightDragged
 	h.drag = map3dDragNone
-	h.rightDragged = false
 	_, _, _ = procMap3DReleaseCapture.Call()
-	if wasRightClick && h.onContextMenu != nil {
-		x, y := map3DPoint(lParam)
-		h.onContextMenu(x, y)
-	}
-}
-
-func absInt(v int) int {
-	if v < 0 {
-		return -v
-	}
-	return v
 }
 
 func (h *map3dHWNDHost) wheelZoom(wParam uintptr) {
