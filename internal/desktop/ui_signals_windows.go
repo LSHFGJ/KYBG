@@ -86,52 +86,49 @@ func (a *app) syncBoundSignals() {
 
 func (a *app) installSignalMirrors() {
 	a.ensureSignals()
-	a.syncBoundSignals()
 	r := &a.review
-	ui.Effect(func() {
-		open := a.sig.settingsOpen.Get()
+	ui.Watch(a.sig.settingsOpen.Get, func(open, _ bool) {
 		r.settingsOpen = open
 		bumpRev(a.sig.overlay)
 	})
-	ui.Effect(func() {
-		r.settingsTab = a.sig.settingsTab.Get()
+	ui.Watch(a.sig.settingsTab.Get, func(tab, _ int) {
+		r.settingsTab = tab
 	})
-	ui.Effect(func() {
-		r.importMenu = a.sig.importMenu.Get()
-		if !r.importMenu {
+	ui.Watch(a.sig.importMenu.Get, func(open, _ bool) {
+		r.importMenu = open
+		if !open {
 			r.importMenuBounds = ui.Rect{}
 		}
 		bumpRev(a.sig.overlay)
 	})
-	ui.Effect(func() {
-		r.importOpen = a.sig.importOpen.Get()
+	ui.Watch(a.sig.importOpen.Get, func(open, _ bool) {
+		r.importOpen = open
 		bumpRev(a.sig.overlay)
 	})
-	ui.Effect(func() {
-		r.accountMenu = a.sig.accountMenu.Get()
-		if !r.accountMenu {
+	ui.Watch(a.sig.accountMenu.Get, func(open, _ bool) {
+		r.accountMenu = open
+		if !open {
 			r.accountMenuBounds = ui.Rect{}
 		}
 		bumpRev(a.sig.overlay)
 	})
-	ui.Effect(func() {
-		open := a.sig.accountDialog.Get()
+	ui.Watch(a.sig.accountDialog.Get, func(open, _ bool) {
 		r.accountDialog = open
 		if !open {
 			r.cancelAccountCheck()
 		}
 		bumpRev(a.sig.overlay)
 	})
-	ui.Effect(func() {
-		r.removeAccountOpen = a.sig.removeAccountOpen.Get()
+	ui.Watch(a.sig.removeAccountOpen.Get, func(open, _ bool) {
+		r.removeAccountOpen = open
 		bumpRev(a.sig.overlay)
 	})
-	ui.Effect(func() {
-		r.map3d.floorSelectOpen = a.sig.map3dFloorOpen.Get()
+	ui.Watch(a.sig.map3dFloorOpen.Get, func(open, _ bool) {
+		r.map3d.floorSelectOpen = open
 		bumpRev(a.sig.overlay)
 	})
-	ui.Effect(func() {
-		r.historyWidth = a.sig.historyWidth.Get()
+	ui.Watch(a.sig.historyWidth.Get, func(w, _ float32) {
+		r.historyWidth = w
 		bumpRev(a.sig.overlay)
 	})
 }

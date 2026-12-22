@@ -42,13 +42,14 @@ func (a *app) reviewRecorderStatusControl() {
 	state := newReviewHoverPopoverState(reviewRecorderHoverCloseDelay)
 	trigger := reviewRecorderStatusTrigger(stateSig)
 	trigger.Expanded(state.open).OnHover(state.setTriggerHovered).OnClick(state.togglePin)
-	ui.Effect(func() {
-		if a.sig.settingsOpen.Get() || a.sig.importOpen.Get() {
+	ui.Watch(func() bool {
+		return a.sig.settingsOpen.Get() || a.sig.importOpen.Get()
+	}, func(modalOpen, _ bool) {
+		if modalOpen {
 			state.dismiss()
 		}
 	})
-	ui.Effect(func() {
-		isOpen := state.open.Get()
+	ui.Watch(state.open.Get, func(isOpen, _ bool) {
 		a.review.recorderStatusOpen = isOpen
 		state.onOpenChanged(isOpen)
 		if !isOpen {
@@ -71,17 +72,21 @@ func (a *app) renderReviewRecorderPopover(trigger ui.Element, state *reviewHover
 		panel.Style(mygostyle.Radius(sunbeam.RadiusFocus)).Children(func() {
 			sunbeam.Layer(sunbeam.Raised, a.renderRecorderPopoverBody)
 		})
-		ui.Effect(func() { state.setFocusWithin(panel.FocusWithin()) })
-		ui.Effect(func() {
-			_ = panel.Size().Get()
-			_ = c.Size().Get()
-			a.review.recorderStatusBounds = syncFloatingOverlayBounds(state.open.Get(), panel.Bounds(), a.notifyOverlay)
+		ui.Watch(panel.FocusWithin, func(in, _ bool) { state.setFocusWithin(in) })
+		ui.Watch(func() ui.Rect {
+			_, _ = panel.Size().Get(), c.Size().Get()
+			if !state.open.Get() {
+				return ui.Rect{}
+			}
+			return panel.Bounds()
+		}, func(bounds, _ ui.Rect) {
+			a.review.recorderStatusBounds = syncFloatingOverlayBounds(state.open.Peek(), bounds, a.notifyOverlay)
 		})
 		ui.OnCleanup(func() {
 			state.setPanelHovered(false)
 			state.setFocusWithin(false)
 			a.review.recorderStatusBounds = ui.Rect{}
-			a.notifyOverlay()
+			c.After(0, a.notifyOverlay)
 		})
 	}, place)
 }

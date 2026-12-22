@@ -96,8 +96,9 @@ func (a *app) buildReviewTable(widthVal *ui.Memo[float32], tick *ui.Signal[uint6
 	tb.Sort(state.sort).Select(state.selected).RowHeight(11 * sunbeam.SpaceUnit).
 		RowLabel(reviewTableRowLabel).HeaderCell(reviewTableHeaderCell(columns)).
 		Style(s.Grow(1)).Label(locales.MatchRecords())
-	tb.Rows.SelectionColor(sunbeam.Colors().FlatFace)
-	tb.Rows.SelectionTextColor(sunbeam.Colors().Foreground)
+	p := ui.Untrack(sunbeam.Colors)
+	tb.Rows.SelectionColor(p.FlatFace)
+	tb.Rows.SelectionTextColor(p.Foreground)
 	tb.Disabled(func() bool { _ = a.sig.review.Get(); return a.review.busy })
 }
 

@@ -14,9 +14,11 @@ import (
 func (a *app) reviewAccountForm() {
 	r := &a.review
 	draft := ui.NewSignal(r.accountDraft)
-	ui.Effect(func() {
+	ui.Watch(func() string {
 		_ = a.sig.review.Get()
-		syncStringSignal(draft, r.accountDraft)
+		return r.accountDraft
+	}, func(val, _ string) {
+		syncStringSignal(draft, val)
 	})
 	field := ui.Field(locales.PlayerName(), func() {
 		sunbeam.TextInput(draft, "").OnChange(func() {

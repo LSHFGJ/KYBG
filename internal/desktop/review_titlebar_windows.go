@@ -130,10 +130,9 @@ func (a *app) reviewTitleBarLeft() {
 		_ = a.sig.status.Get()
 		return resolveReviewTitleNotice(&a.review)
 	})
-	ui.Effect(func() {
-		if noticeSig.Get().kind == reviewNoticeNone {
-			a.review.titleNoticeOpen = false
-			a.review.titleNoticeBounds = ui.Rect{}
+	ui.Watch(func() bool { return noticeSig.Get().kind == reviewNoticeNone }, func(none, _ bool) {
+		if none {
+			a.review.titleNoticeOpen, a.review.titleNoticeBounds = false, ui.Rect{}
 			a.notifyOverlay()
 		}
 	})
@@ -159,8 +158,7 @@ func (a *app) reviewTitleBarNoticeControl(noticeSig *ui.Memo[reviewTitleNotice])
 			state.dismiss()
 		}
 	})
-	ui.Effect(func() {
-		isOpen := state.open.Get()
+	ui.Watch(state.open.Get, func(isOpen, _ bool) {
 		a.review.titleNoticeOpen = isOpen
 		state.onOpenChanged(isOpen)
 		if !isOpen {
@@ -203,17 +201,21 @@ func (a *app) renderReviewTitleNoticePopover(trigger ui.Element, state *reviewHo
 		panel.Style(mygostyle.Radius(sunbeam.RadiusFocus)).Children(func() {
 			sunbeam.Layer(sunbeam.Raised, func() { renderReviewTitleNoticeBody(noticeSig) })
 		})
-		ui.Effect(func() { state.setFocusWithin(panel.FocusWithin()) })
-		ui.Effect(func() {
-			_ = panel.Size().Get()
-			_ = c.Size().Get()
-			a.review.titleNoticeBounds = syncFloatingOverlayBounds(state.open.Get(), panel.Bounds(), a.notifyOverlay)
+		ui.Watch(panel.FocusWithin, func(in, _ bool) { state.setFocusWithin(in) })
+		ui.Watch(func() ui.Rect {
+			_, _ = panel.Size().Get(), c.Size().Get()
+			if !state.open.Get() {
+				return ui.Rect{}
+			}
+			return panel.Bounds()
+		}, func(bounds, _ ui.Rect) {
+			a.review.titleNoticeBounds = syncFloatingOverlayBounds(state.open.Peek(), bounds, a.notifyOverlay)
 		})
 		ui.OnCleanup(func() {
 			state.setPanelHovered(false)
 			state.setFocusWithin(false)
 			a.review.titleNoticeBounds = ui.Rect{}
-			a.notifyOverlay()
+			c.After(0, a.notifyOverlay)
 		})
 	}, place)
 }

@@ -17,7 +17,7 @@ var reviewImportJSONIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org
 var reviewImportMatchIDIcon = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 9h16M4 15h16M10 3 8 21M16 3l-2 18"/></svg>`))
 
 func (a *app) reviewImportButton() {
-	r := &a.review
+	c, r := ui.Current(), &a.review
 	label := locales.ImportTelemetry()
 	trigger := sunbeam.Menu(a.sig.importMenu, "", func(menu sunbeam.MenuBuilder) {
 		json := reviewImportMenuItem(menu, reviewImportSource{locales.FromTelemetryJSON(), reviewImportJSONIcon})
@@ -29,7 +29,7 @@ func (a *app) reviewImportButton() {
 			a.openReviewImportDialog(false)
 		})
 		menuBounds := expandMenuBounds(unionRects(json.Bounds(), matchID.Bounds()), reviewMenuMinWidth)
-		r.importMenuBounds = syncFloatingOverlayBounds(true, menuBounds, a.notifyOverlay)
+		r.importMenuBounds = syncFloatingOverlayBounds(true, menuBounds, func() { c.After(0, a.notifyOverlay) })
 	}).Label(label).Tooltip(label).Style(
 		s.Width(reviewSettingsSize),
 		s.Height(reviewSettingsSize),

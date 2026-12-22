@@ -98,9 +98,11 @@ func (a *app) reviewSettingsContent(tab int) {
 
 func (a *app) map3dPackDirectorySettings() {
 	draft := ui.NewSignal(a.map3dPackDraft)
-	ui.Effect(func() {
+	ui.Watch(func() string {
 		_ = a.sig.review.Get()
-		syncStringSignal(draft, a.map3dPackDraft)
+		return a.map3dPackDraft
+	}, func(val, _ string) {
+		syncStringSignal(draft, val)
 	})
 	ui.Field(map3dPackDirLabel, func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(sunbeam.SpaceUnit)).Children(func() {

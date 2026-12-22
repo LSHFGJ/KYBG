@@ -30,10 +30,15 @@ func (a *app) attachVideoContextMenu(surface ui.Element) {
 		if r.selected.ID == "" {
 			return
 		}
-		p := sunbeam.Colors()
+		p := ui.Untrack(sunbeam.Colors)
+		topHighlight := sunbeam.Shadow{X: 0, Y: 1, Color: p.PanelHighlight, Inset: true}
 		m.Style(
-			sunbeam.PanelSurfaceStyle(),
 			s.Radius(sunbeam.RadiusXL),
+			s.BorderWidth(sunbeam.SpaceHairline),
+			s.BorderColor(p.PanelEdge),
+			ui.GradientFill(ui.LinearGradient{From: p.PanelFaceFrom, To: p.PanelFaceTo, Angle: 180}),
+			s.Shadow(topHighlight, p.PanelShadow...),
+			s.TextColor(p.Foreground),
 			s.Padding(sunbeam.SpaceUnit),
 			s.Gap(2),
 			s.MinWidth(reviewMenuMinWidth),

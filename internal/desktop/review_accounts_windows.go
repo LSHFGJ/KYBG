@@ -99,6 +99,7 @@ func (a *app) renderAccountMenuTrigger(widthVal *ui.Memo[float32], key reviewAcc
 }
 
 func (a *app) reviewAccountOptions(menu sunbeam.MenuBuilder) {
+	c := ui.Current()
 	ui.Dynamic(func() {
 		_ = a.sig.catalog.Get()
 		profiles := a.reviewAccounts.profiles()
@@ -111,7 +112,7 @@ func (a *app) reviewAccountOptions(menu sunbeam.MenuBuilder) {
 			menu.Separator()
 			bounds = unionRects(bounds, a.reviewAllRecordingsOption(menu).Bounds())
 		}
-		a.review.accountMenuBounds = syncFloatingOverlayBounds(true, expandMenuBounds(bounds, reviewMenuMinWidth), a.notifyOverlay)
+		a.review.accountMenuBounds = syncFloatingOverlayBounds(true, expandMenuBounds(bounds, reviewMenuMinWidth), func() { c.After(0, a.notifyOverlay) })
 	})
 }
 

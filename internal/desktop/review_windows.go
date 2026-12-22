@@ -59,7 +59,7 @@ type reviewState struct {
 	map3d                          map3dState
 }
 
-func (a *app) openReview() {
+func (a *app) prepareReview() {
 	ctx, cancel := context.WithCancel(a.ctx)
 	a.review = reviewState{ctx: ctx, cancel: cancel, map3d: newMap3DState()}
 	config, err := a.automaticConfig()
@@ -70,7 +70,17 @@ func (a *app) openReview() {
 	a.review.root = config.RecordingDir
 	a.review.service = matchreview.New(config.RecordingDir)
 	a.review.catalogWake = make(chan struct{}, 1)
-	go a.watchReviewCatalog(ctx, a.review.service, reviewCatalogSource{config.DemosDir, a.review.catalogWake})
+}
+
+func (a *app) startReviewCatalog() {
+	if a.review.service == nil || a.review.catalogWake == nil {
+		return
+	}
+	config, err := a.automaticConfig()
+	if err != nil {
+		return
+	}
+	go a.watchReviewCatalog(a.review.ctx, a.review.service, reviewCatalogSource{config.DemosDir, a.review.catalogWake})
 }
 
 func (a *app) closeReview() {

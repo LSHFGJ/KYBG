@@ -79,12 +79,16 @@ func (a *app) reviewHistoryFooter(widthVal *ui.Memo[float32]) {
 }
 
 func reviewFooterIconStyle(button ui.Element) {
-	p := sunbeam.Colors()
 	button.Style(
 		s.Background(s.Transparent),
-		s.TextColor(p.MutedForeground),
-		s.Hover(s.Background(p.FlatFaceHover), s.TextColor(p.Foreground)),
-		s.Pressed(s.Background(p.FlatFacePressed), s.TextColor(p.Foreground)),
+		s.Dynamic(func() s.Attr {
+			p := sunbeam.Colors()
+			return s.Of(
+				s.TextColor(p.MutedForeground),
+				s.Hover(s.Background(p.FlatFaceHover), s.TextColor(p.Foreground)),
+				s.Pressed(s.Background(p.FlatFacePressed), s.TextColor(p.Foreground)),
+			)
+		}),
 	)
 }
 

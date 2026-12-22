@@ -160,7 +160,7 @@ func (a *app) retryMap3DLoad() {
 }
 
 func (a *app) syncMap3DViewport(bounds ui.Rect, scheduleTick func()) bool {
-	m, rect := &a.review.map3d, map3dPixelBounds(a.window.NativeHandle(), bounds)
+	m, rect := &a.review.map3d, map3dPixelBounds(a.windowHandle(), bounds)
 	if !a.canShowMap3DViewport(bounds) || rect.w <= 0 || rect.h <= 0 {
 		changed := a.hideMap3DViewportForOverlay(bounds, rect)
 		if !m.boundsPrimed && a.canShowMap3DViewport(bounds) {
@@ -172,7 +172,7 @@ func (a *app) syncMap3DViewport(bounds ui.Rect, scheduleTick func()) bool {
 	}
 	m.host.camera, m.host.onInput = &m.camera, a.notifyMap3D
 	had := m.overlaySnapshot != nil
-	if !m.host.ensure(a.window.NativeHandle(), rect) || !a.ensureMap3DView(rect) {
+	if !m.host.ensure(a.windowHandle(), rect) || !a.ensureMap3DView(rect) {
 		m.overlaySnapshot = nil
 		m.host.hide()
 		return had
@@ -190,7 +190,7 @@ func (a *app) hideMap3DViewportForOverlay(bounds ui.Rect, rect map3dPixelRect) b
 	m, prev := &a.review.map3d, a.review.map3d.overlaySnapshot
 	if m.mode != map3dModeVideo && a.hasMap3DOverlayOpen(bounds) && rect.w > 0 && rect.h > 0 {
 		if m.host.visible && m.overlaySnapshot == nil {
-			m.overlaySnapshot = captureParentClientRect(a.window.NativeHandle(), m.host.bounds)
+			m.overlaySnapshot = captureParentClientRect(a.windowHandle(), m.host.bounds)
 		}
 	} else {
 		m.overlaySnapshot = nil

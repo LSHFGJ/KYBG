@@ -77,23 +77,45 @@ type timelineController struct {
 }
 
 func newTimelineController(a *app, c *ui.Context) *timelineController {
-	st := &a.review.timeline
-	return &timelineController{
-		app: a, c: c, state: st, curPalette: sunbeam.Colors(),
-		hasTimeline: ui.NewSignal(false), modelRev: ui.NewSignal(uint64(1)),
-		posSig: ui.NewSignal(time.Duration(0)), durationSig: ui.NewSignal(time.Duration(0)),
-		playingSig: ui.NewSignal(false), canEditSig: ui.NewSignal(false), teamAvailSig: ui.NewSignal(false),
-		teamModeSig: ui.NewSignal(st.teamMode), popoverOpen: ui.NewSignal(st.popoverOpen),
-		activeKey: ui.NewSignal(st.activeKey), anchorX: ui.NewSignal(st.anchorX),
-		hoverHitSig: ui.NewSignal(timelineHoverHit{-1, -1}), curHit: timelineHoverHit{-1, -1},
+	st, now := &a.review.timeline, c.Now()
+	p := a.reviewTimelineProps(now)
+	has, teamAvail := p.Duration > 0, p.Duration > 0 && len(p.TeamLanes) > 1
+	if !teamAvail {
+		st.teamMode = false
 	}
+	if !has {
+		st.closePopover()
+	}
+	lanes := activeTimelineLanes(st.teamMode, p)
+	layout := computeTimelineLayout(st.canvasWidth, len(lanes))
+	clusters := buildLaneClusters(lanes, p.Duration, layout.trackWidth)
+	pos, rev, m3 := st.displayPosition(p.Position, p.Duration, now), a.sig.review.Peek(), a.sig.map3d.Peek()
+	return &timelineController{
+		app: a, c: c, state: st, curPalette: ui.Untrack(sunbeam.Colors),
+		curProps: p, curLanes: lanes, curLayout: layout, curClusters: clusters, curPos: pos,
+		lastKey:     timelineStructKey{rev, m3, uint64(p.Duration), len(p.Phases), len(p.Markers), len(p.TeamLanes)},
+		hasTimeline: ui.NewSignal(has), modelRev: ui.NewSignal(uint64(1)),
+		posSig: ui.NewSignal(pos), durationSig: ui.NewSignal(p.Duration),
+		playingSig: ui.NewSignal(has && p.Playing), canEditSig: ui.NewSignal(has && p.Ready && !p.Busy),
+		teamAvailSig: ui.NewSignal(teamAvail), teamModeSig: ui.NewSignal(st.teamMode),
+		popoverOpen: ui.NewSignal(st.popoverOpen), activeKey: ui.NewSignal(st.activeKey),
+		anchorX: ui.NewSignal(st.anchorX), hoverHitSig: ui.NewSignal(timelineHoverHit{-1, -1}),
+		curHit: timelineHoverHit{-1, -1},
+	}
+}
+
+func buildLaneClusters(lanes []timelineLane, duration time.Duration, trackWidth float32) [][]timelineCluster {
+	clusters := make([][]timelineCluster, len(lanes))
+	for i, lane := range lanes {
+		clusters[i] = buildTimelineClusters(lane.Markers, duration, trackWidth)
+	}
+	return clusters
 }
 
 func (a *app) reviewTimelineSection() {
 	tl := newTimelineController(a, ui.Current())
 	ui.OnCleanup(tl.cancelTimers)
 	type syncTick struct{ rev, map3d, play uint64 }
-	tl.syncFromApp(a.sig.review.Peek(), a.sig.map3d.Peek())
 	ui.Watch(func() syncTick {
 		return syncTick{a.sig.review.Get(), a.sig.map3d.Get(), a.sig.playback.Get()}
 	}, func(cur, _ syncTick) {
@@ -142,11 +164,7 @@ func (tl *timelineController) refreshPlayback() {
 func (tl *timelineController) rebuildGeometry() {
 	tl.curLanes = activeTimelineLanes(tl.state.teamMode, tl.curProps)
 	tl.curLayout = computeTimelineLayout(tl.state.canvasWidth, len(tl.curLanes))
-	clusters := make([][]timelineCluster, len(tl.curLanes))
-	for i, lane := range tl.curLanes {
-		clusters[i] = buildTimelineClusters(lane.Markers, tl.curProps.Duration, tl.curLayout.trackWidth)
-	}
-	tl.curClusters = clusters
+	tl.curClusters = buildLaneClusters(tl.curLanes, tl.curProps.Duration, tl.curLayout.trackWidth)
 	if tl.state.popoverOpen {
 		if _, ok := findLaneClusterByKey(tl.curClusters, tl.state.activeKey); !ok {
 			tl.state.closePopover()
@@ -191,73 +209,6 @@ func reviewTimelineTransport(tl *timelineController) {
 	})
 }
 
-func timelineIcon(svg *ui.SVG) {
-	ui.Icon(svg).Style(s.Width(timelineControlIconSize), s.Height(timelineControlIconSize)).PassThrough(true).AccessHidden(true)
-}
-func timelineRoundBtnStyle() s.Attr {
-	return s.Of(
-		s.Width(timelineControlButtonSize), s.Height(timelineControlButtonSize),
-		s.Radius(timelineControlButtonSize/2), s.NoShrink(true), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
-		s.Dynamic(func() s.Attr {
-			p := sunbeam.Colors()
-			return s.Of(s.TextColor(p.MutedForeground), s.Hover(s.Background(p.FlatFaceHover), s.TextColor(p.Foreground)),
-				s.Pressed(s.Background(p.FlatFacePressed), s.TextColor(p.Foreground)), s.Disabled(s.Opacity(0.4), s.TextColor(p.MutedForeground)))
-		}),
-	)
-}
-
-func reviewTimelinePlayButton(tl *timelineController) {
-	disabled := func() bool { return !tl.canEditSig.Get() || tl.curProps.TogglePlay == nil }
-	label := func() string {
-		if tl.playingSig.Get() {
-			return locales.Pause()
-		}
-		return locales.Play()
-	}
-	ui.ButtonBase().Style(timelineRoundBtnStyle()).Label(label).Disabled(disabled).OnClick(func() {
-		if !disabled() && tl.curProps.TogglePlay != nil {
-			tl.curProps.TogglePlay(tl.c.Now())
-		}
-	}).Children(func() {
-		ui.Show(tl.playingSig, func() { timelineIcon(timelinePauseIcon) }, func() { timelineIcon(timelinePlayIcon) })
-	})
-}
-func reviewTimelineIconButton(b timelineIconBtn) {
-	btn := ui.ButtonBase().Style(timelineRoundBtnStyle()).Label(b.label).Disabled(b.disabled).OnClick(func() {
-		if !b.disabled() {
-			b.onClick()
-		}
-	})
-	sunbeam.Tooltip(btn, b.label).Children(func() { timelineIcon(b.icon) })
-}
-func reviewTimelineScopeToggle(tl *timelineController) {
-	ui.Row().Style(s.Height(timelineControlButtonSize), s.Padding(2), s.Gap(2), s.Radius(timelineControlButtonSize/2), s.NoShrink(true),
-		s.Background(func() s.Color { return sunbeam.Colors().FlatFace })).Role(ui.RoleGroup).Label("Timeline scope").Children(func() {
-		timelineScopeSegment(tl, "Solo", false)
-		timelineScopeSegment(tl, "Team", true)
-	})
-}
-func timelineScopeSegment(tl *timelineController, label string, team bool) {
-	const segH = timelineControlButtonSize - 4
-	disabled := func() bool { return team && !tl.teamAvailSig.Get() }
-	btn := ui.ButtonBase().Label(label).Disabled(disabled).Style(
-		s.Height(segH), s.Radius(segH/2), s.PaddingX(sunbeam.SpaceTileInset), s.Align(s.Center), s.Justify(s.Center), s.Cursor(s.CursorPointer),
-		s.Dynamic(func() s.Attr {
-			p := sunbeam.Colors()
-			if tl.teamModeSig.Get() == team && !disabled() {
-				return s.Of(s.Background(p.FlatThumb), s.TextColor(p.Foreground))
-			}
-			return s.Of(s.TextColor(p.MutedForeground), s.Hover(s.Background(p.FlatFaceHover), s.TextColor(p.Foreground)), s.Disabled(s.Opacity(0.4), s.TextColor(p.MutedForeground)))
-		}),
-	).OnClick(func() { tl.setTeamMode(team) })
-	if team {
-		sunbeam.Tooltip(btn, "Team timeline requires squad telemetry")
-	}
-	btn.Children(func() {
-		ui.Text(label).Style(s.SingleLine(true), s.FontSize(sunbeam.TypeCaption.Size), s.FontWeight(sunbeam.TypeLabelMD.Weight)).PassThrough(true)
-	})
-}
-
 func reviewTimelineCanvas(tl *timelineController) {
 	canvas := ui.Box().Style(
 		s.Width(s.Fill), s.Radius(sunbeam.RadiusLG), s.BorderWidth(sunbeam.SpaceHairline), s.Cursor(s.CursorPointer),
@@ -272,8 +223,8 @@ func reviewTimelineCanvas(tl *timelineController) {
 	)
 	tl.canvas = canvas
 	size := canvas.Size()
-	ui.Effect(func() {
-		if w := size.Get().Width; w > 0 && w != tl.state.canvasWidth {
+	ui.Watch(func() float32 { return size.Get().Width }, func(w, _ float32) {
+		if w > 0 && w != tl.state.canvasWidth {
 			tl.state.canvasWidth = w
 			tl.rebuildGeometry()
 		}

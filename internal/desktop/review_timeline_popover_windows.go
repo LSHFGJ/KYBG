@@ -255,46 +255,21 @@ func renderTimelinePopover(canvas ui.Element, tl *timelineController) {
 			})
 		})
 		size := panel.Size()
-		ui.Effect(func() {
+		ui.Watch(func() ui.Rect {
 			_ = size.Get()
-			if next := panel.Bounds(); tl.popoverOpen.Get() && next != state.popoverBounds {
+			if !tl.popoverOpen.Get() {
+				return ui.Rect{}
+			}
+			return panel.Bounds()
+		}, func(next, _ ui.Rect) {
+			if tl.popoverOpen.Peek() && next != state.popoverBounds {
 				state.popoverBounds = syncFloatingOverlayBounds(state.popoverOpen, next, tl.app.notifyOverlay)
 			}
 		})
 	}, place)
-	ui.Effect(func() {
-		if !tl.popoverOpen.Get() && state.popoverOpen {
+	ui.Watch(tl.popoverOpen.Get, func(open, _ bool) {
+		if !open && state.popoverOpen {
 			tl.dismissPopover()
 		}
-	})
-}
-
-func renderTimelineClusterList(tl *timelineController, cluster timelineCluster) {
-	shown := min(len(cluster.Markers), timelinePopoverMaxItems)
-	for i := range shown {
-		renderTimelinePopoverRow(tl, cluster.Markers[i])
-	}
-	if extra := len(cluster.Markers) - shown; extra > 0 {
-		ui.Textf("+%d more events", extra).Style(style.FontSize(sunbeam.TypeCaption.Size),
-			style.TextColor(func() style.Color { return sunbeam.Colors().MutedForeground }), style.Padding(0, 0, 0, sunbeam.SpaceTileInset))
-	}
-}
-
-func renderTimelinePopoverRow(tl *timelineController, marker timelineMarker) {
-	text := marker.Label
-	if marker.Detail != "" {
-		text = marker.Detail + " · " + marker.Label
-	}
-	ui.ButtonBase().Key(marker.ID).Label(text).Style(
-		style.Width(style.Fill), style.Padding(sunbeam.SpaceUnit, sunbeam.SpaceTileInset), style.Radius(sunbeam.RadiusLG),
-		style.Direction(style.Horizontal), style.Align(style.Center), style.Gap(sunbeam.SpaceTileInset), style.Cursor(style.CursorPointer),
-		style.Dynamic(func() style.Attr { return style.Hover(style.Background(sunbeam.Colors().FlatFaceHover)) }),
-	).OnClick(func() { jumpToTimelineMarker(tl.curProps, marker); tl.dismissPopover() }).Children(func() {
-		ui.Box().Style(style.Width(8), style.Height(8), style.Radius(4), style.NoShrink(true),
-			style.Background(func() style.Color { return timelineMarkerColor(sunbeam.Colors(), marker.Kind) }))
-		ui.Text(reviewTimelineClock(marker.Time)).Style(style.SingleLine(true), style.NoShrink(true), style.FontFeatures("tnum"),
-			style.FontSize(sunbeam.TypeCaption.Size), style.TextColor(func() style.Color { return sunbeam.Colors().MutedForeground }))
-		ui.Text(text).Style(style.SingleLine(true), style.Grow(1), style.MinWidth(0),
-			style.FontSize(sunbeam.TypeBodySM.Size), style.TextColor(func() style.Color { return sunbeam.Colors().Foreground }))
 	})
 }

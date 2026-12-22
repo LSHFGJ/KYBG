@@ -93,7 +93,15 @@ func (a *app) saveCaptureSettings(settings autorecord.CaptureSettings) error {
 }
 
 func (a *app) open() {
+	a.heading = locales.RecorderConnecting()
+	a.detail = locales.RecorderChecking()
+	a.auto = autorecord.Status{State: "waiting", Detail: "Preparing automatic recording..."}
+	if cfg, err := loadMap3DConfig(); err == nil {
+		a.map3dCfg = cfg
+	}
+	a.prepareReview()
 	a.ensureSignals()
+	a.syncBoundSignals()
 	a.window = mygo.NewWindow(mygo.WindowOptions{
 		Title: locales.AppTitle(), Width: 1240, Height: 680,
 		MinWidth: 1080, MinHeight: 540, UseContentSize: true,
@@ -105,17 +113,16 @@ func (a *app) open() {
 		a.closeReview()
 		a.cancel()
 	})
-	a.heading = locales.RecorderConnecting()
-	a.detail = locales.RecorderChecking()
-	a.auto = autorecord.Status{State: "waiting", Detail: "Preparing automatic recording..."}
-	if cfg, err := loadMap3DConfig(); err == nil {
-		a.map3dCfg = cfg
-	}
-	a.openReview()
+	a.startReviewCatalog()
 	go a.runAutomatic(a.ctx)
 	go a.runRecorderStatus(a.ctx)
-	a.notifyStatus()
-	a.notifyReview()
+}
+
+func (a *app) windowHandle() uintptr {
+	if a.window == nil {
+		return 0
+	}
+	return a.window.NativeHandle()
 }
 
 func (a *app) view() {

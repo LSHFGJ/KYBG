@@ -19,4 +19,4 @@ require (
 	golang.org/x/text v0.44.0 // indirect
 )
 
-replace github.com/AstraFoundry/design/packages/mygo => github.com/LSHFGJ/kybg-design/packages/mygo v0.2.1-0.20261222041707-a3de633354a1
+replace github.com/AstraFoundry/design/packages/mygo => github.com/LSHFGJ/kybg-design/packages/mygo v0.2.1-0.20261222061659-7362721113d2

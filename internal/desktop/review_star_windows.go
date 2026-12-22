@@ -16,7 +16,7 @@ const starColumnID = "starred"
 
 func reviewStarCell(starred func() bool, toggleStar func()) ui.Element {
 	const controlSize = 6 * sunbeam.SpaceUnit
-	on := ui.NewSignal(starred())
+	on := ui.NewSignal(ui.Untrack(starred))
 	toggle := ui.ToggleBase(on).Style(
 		s.Width(controlSize),
 		s.Height(controlSize),
