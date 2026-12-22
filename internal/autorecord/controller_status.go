@@ -149,7 +149,25 @@ func (c *controller) noteFailure(detail string) {
 }
 
 func (c *controller) emit(state, detail string) {
-	next := Status{State: state, Detail: detail, Latest: c.latest}
+	next := Status{State: state, Detail: detail, Latest: c.latest, Game: c.game}
+	if c.active != nil {
+		next.Match, next.Mode, next.Map = c.active.match, c.active.mode, c.active.mapName
+		if c.active.match {
+			next.Game = GameInMatch
+		}
+	}
+	c.publishStatus(next)
+}
+
+func (c *controller) emitSaved(seg *segment, audioWarn bool) {
+	next := Status{
+		State: stateSaved, Detail: savedDetail(seg, audioWarn), Latest: c.latest,
+		Game: c.game, Match: seg.match, Mode: seg.mode, Map: seg.mapName, AudioWarn: audioWarn,
+	}
+	c.publishStatus(next)
+}
+
+func (c *controller) publishStatus(next Status) {
 	if c.hasStatus && next == c.lastStatus {
 		return
 	}
@@ -158,6 +176,13 @@ func (c *controller) emit(state, detail string) {
 	if c.deps.notify != nil {
 		c.deps.notify(next)
 	}
+}
+
+func targetGameState(minimized bool) string {
+	if minimized {
+		return GameMinimized
+	}
+	return GameLobby
 }
 
 func savedDetail(seg *segment, audioWarn bool) string {

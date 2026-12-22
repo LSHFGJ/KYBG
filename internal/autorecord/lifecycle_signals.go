@@ -139,16 +139,21 @@ func (c *controller) promoteActive(ev matchsignal.Event) {
 	c.active.matchKey = ev.Key
 	c.active.mode = ev.Mode
 	c.active.mapName = ev.Map
+	c.game = GameInMatch
 	c.emit(stateRecording, formatDetail("Recording match", ev.Mode, ev.Map))
 }
 
 func (c *controller) reopenAfterSplit(expectedPID uint32, ev matchsignal.Event) {
 	state, found, err := c.deps.findState()
 	if err != nil || !found || state.Target.PID != expectedPID {
+		if !found {
+			c.game = GameNotRunning
+		}
 		c.pending = nil
 		return
 	}
 	meta := &matchMeta{pid: state.Target.PID, key: ev.Key, mode: ev.Mode, mapName: ev.Map}
+	c.game = targetGameState(state.Minimized)
 	if c.noSpace || c.deps.now().Before(c.retryAt) {
 		c.pending = meta
 		return

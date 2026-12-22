@@ -68,11 +68,12 @@ func (c *controller) finishCleanWorkerExit(seg *segment, audioWarn bool) {
 func (c *controller) reopenAfterCleanExit(seg *segment, ended, saved bool) {
 	state, found, err := c.deps.findState()
 	if err != nil || !found {
-		c.ongoing, c.pending = nil, nil
+		c.game, c.ongoing, c.pending = GameNotRunning, nil, nil
 		c.emitWaitingIfUnsaved(saved)
 		return
 	}
 	c.preserveOngoingIfProven(seg, ended, state.Target.PID)
+	c.game = targetGameState(state.Minimized)
 	if c.noSpace || c.deps.now().Before(c.retryAt) {
 		return
 	}
@@ -138,7 +139,7 @@ func (c *controller) attachBoundMatch(target gamewindow.Target) {
 		c.promoteActive(matchsignal.Event{Kind: matchsignal.Started, Key: meta.key, Mode: meta.mode, Map: meta.mapName})
 		return
 	}
-	c.pending, c.ongoing = nil, nil
+	c.pending, c.ongoing, c.game = nil, nil, GameLobby
 	c.emit(stateRecording, "Buffering lobby")
 }
 
@@ -209,7 +210,7 @@ func (c *controller) publishCompletedSegment(seg *segment, audioWarn bool) strin
 		return ""
 	}
 	c.latest = published
-	c.emit(stateSaved, savedDetail(seg, audioWarn))
+	c.emitSaved(seg, audioWarn)
 	return published
 }
 
