@@ -101,3 +101,46 @@ func TestMap3DLOSUsesDisplayedSegment(t *testing.T) {
 		}
 	}
 }
+
+func TestMap3DCacheAndLOSPreThrottle(t *testing.T) {
+	m := newMap3DState()
+	m.worldGen = 2
+	m.losGen = 2
+	m.losRoles = map3d.RoleSolids
+	m.losFloor = map3d.FloorAny
+	m.losLastTime = time.Second
+
+	if m.canProbeLOS(time.Second+40*time.Millisecond, map3d.RoleSolids, map3d.FloorAny) {
+		t.Fatal("expected LOS throttled within 50ms")
+	}
+	if !m.canProbeLOS(time.Second+50*time.Millisecond, map3d.RoleSolids, map3d.FloorAny) {
+		t.Fatal("expected LOS allowed at 50ms")
+	}
+	if !m.canProbeLOS(time.Second+10*time.Millisecond, map3d.RoleSolids, 1) {
+		t.Fatal("expected LOS allowed on floor change")
+	}
+	m.losInFlight = true
+	if m.canProbeLOS(time.Second+5*time.Second, map3d.RoleSolids, 2) {
+		t.Fatal("expected LOS skipped while in-flight")
+	}
+
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	m.zonesEnabled = true
+	m.loaded = &map3dLoadedReplay{
+		recordingID: "rec-1",
+		replay: &pubgtelemetry.Replay{
+			Match: pubgtelemetry.Match{Start: now},
+			Zones: []pubgtelemetry.ZoneSnapshot{{At: now, SafetyZone: &pubgtelemetry.Circle{Radius: 500}}},
+		},
+	}
+	b1, _ := m.cachedZones(0)
+	b2, _ := m.cachedZones(0)
+	if b1 == nil || b1 != b2 {
+		t.Fatalf("expected cached safety zone pointer reuse, got %p vs %p", b1, b2)
+	}
+	m.camera.target[1] = 10
+	m.cachedZones(0)
+	if m.zoneCache.targetY != 10 {
+		t.Fatalf("expected cache updated for new targetY, got %v", m.zoneCache.targetY)
+	}
+}

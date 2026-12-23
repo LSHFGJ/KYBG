@@ -1,6 +1,7 @@
 package pubgtelemetry
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/json/jsontext"
 	"errors"
@@ -9,6 +10,8 @@ import (
 	"slices"
 	"time"
 )
+
+const replayReadBufferBytes = 256 << 10
 
 // Replay preserves all observations, including warm-up and post-match records.
 // Match matches Parse, including its roster order. Players indexes all accounts
@@ -129,7 +132,8 @@ func parseReplayWithLimits(r io.Reader, lim limits) (Replay, error) {
 // budget. PeekKind accounts for the comma and whitespace between objects.
 func (p *parser) consumeReplay(r io.Reader) error {
 	stream := &boundedReader{r: r, remaining: p.lim.streamBytes}
-	input := &io.LimitedReader{R: stream, N: int64(p.lim.eventBytes) + 1}
+	buffered := bufio.NewReaderSize(stream, replayReadBufferBytes)
+	input := &io.LimitedReader{R: buffered, N: int64(p.lim.eventBytes) + 1}
 	dec := jsontext.NewDecoder(input)
 	if err := delimiter(dec, dec.PeekKind(), '['); err != nil {
 		return err

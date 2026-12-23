@@ -77,6 +77,13 @@ fn invalid_arguments_and_corrupt_packets() {
     }
 }
 
+#[test]
+fn clear_tracks_rejects_null_handle() {
+    assert_eq!(KYBG_INVALID, unsafe {
+        kybg_view_v1_clear_tracks(ptr::null_mut())
+    });
+}
+
 struct Map(PathBuf);
 
 impl Map {

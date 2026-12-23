@@ -39,6 +39,7 @@ type reviewTimelineProps struct {
 	Jump                 func(string)
 	TogglePlay           func(time.Time)
 	Playing, Ready, Busy bool
+	Independent          bool
 }
 
 type timelineIconBtn struct {
@@ -48,8 +49,18 @@ type timelineIconBtn struct {
 	onClick  func()
 }
 type timelineStructKey struct {
-	rev, map3d, dur        uint64
+	rev, dur               uint64
+	recordingID            string
+	independent            bool
 	phases, markers, teams int
+}
+
+func (a *app) makeTimelineStructKey(rev uint64, p reviewTimelineProps) timelineStructKey {
+	return timelineStructKey{
+		rev: rev, dur: uint64(p.Duration),
+		recordingID: a.review.selected.ID, independent: p.Independent,
+		phases: len(p.Phases), markers: len(p.Markers), teams: len(p.TeamLanes),
+	}
 }
 
 type timelineController struct {
@@ -89,11 +100,11 @@ func newTimelineController(a *app, c *ui.Context) *timelineController {
 	lanes := activeTimelineLanes(st.teamMode, p)
 	layout := computeTimelineLayout(st.canvasWidth, len(lanes))
 	clusters := buildLaneClusters(lanes, p.Duration, layout.trackWidth)
-	pos, rev, m3 := st.displayPosition(p.Position, p.Duration, now), a.sig.review.Peek(), a.sig.map3d.Peek()
+	pos, rev := st.displayPosition(p.Position, p.Duration, now), a.sig.review.Peek()
 	return &timelineController{
 		app: a, c: c, state: st, curPalette: ui.Untrack(sunbeam.Colors),
 		curProps: p, curLanes: lanes, curLayout: layout, curClusters: clusters, curPos: pos,
-		lastKey:     timelineStructKey{rev, m3, uint64(p.Duration), len(p.Phases), len(p.Markers), len(p.TeamLanes)},
+		lastKey:     a.makeTimelineStructKey(rev, p),
 		hasTimeline: ui.NewSignal(has), modelRev: ui.NewSignal(uint64(1)),
 		posSig: ui.NewSignal(pos), durationSig: ui.NewSignal(p.Duration),
 		playingSig: ui.NewSignal(has && p.Playing), canEditSig: ui.NewSignal(has && p.Ready && !p.Busy),
@@ -119,7 +130,7 @@ func (a *app) reviewTimelineSection() {
 	ui.Watch(func() syncTick {
 		return syncTick{a.sig.review.Get(), a.sig.map3d.Get(), a.sig.playback.Get()}
 	}, func(cur, _ syncTick) {
-		tl.syncFromApp(cur.rev, cur.map3d)
+		tl.syncFromApp(cur.rev)
 	})
 	ui.Show(tl.hasTimeline, func() {
 		ui.Column().Style(s.Width(s.Fill), s.Gap(sunbeam.SpaceUnit), s.NoShrink(true)).
@@ -130,9 +141,9 @@ func (a *app) reviewTimelineSection() {
 	})
 }
 
-func (tl *timelineController) syncFromApp(rev, map3d uint64) {
+func (tl *timelineController) syncFromApp(rev uint64) {
 	p := tl.app.reviewTimelineProps(tl.c.Now())
-	key := timelineStructKey{rev, map3d, uint64(p.Duration), len(p.Phases), len(p.Markers), len(p.TeamLanes)}
+	key := tl.app.makeTimelineStructKey(rev, p)
 	structural := key != tl.lastKey
 	tl.curProps, tl.lastKey = p, key
 	if p.Duration <= 0 {

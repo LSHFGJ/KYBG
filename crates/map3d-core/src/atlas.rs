@@ -1,11 +1,9 @@
-use crate::{Basemap, Error, MAX_FILE, Point, Result, Segment, Tile, require};
+mod source;
+pub use source::Source;
+
+use crate::{Basemap, Error, Point, Result, Segment, Tile, require};
 use serde_json::Value;
-use std::{
-    collections::BTreeMap,
-    fs::File,
-    io::Read,
-    path::{Component, Path, PathBuf},
-};
+use std::{collections::BTreeMap, path::Path};
 
 const SIDE: f32 = 256.;
 const SLACK: f32 = 0.002;
@@ -32,65 +30,6 @@ impl Cell {
         let cell = Self(parse(x)?, parse(z)?);
         require(format!("{}_{}.ktile", cell.0, cell.1) == s)?;
         Ok(cell)
-    }
-}
-
-pub struct Source {
-    root: PathBuf,
-    map: String,
-    variant: String,
-}
-
-impl Source {
-    pub fn new(root: &Path, map: &str, variant: &str) -> Self {
-        Self {
-            root: root.into(),
-            map: map.into(),
-            variant: variant.into(),
-        }
-    }
-
-    fn validate(&mut self) -> Result<()> {
-        let valid = !self.map.is_empty()
-            && self
-                .map
-                .bytes()
-                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-');
-        let variant = matches!(
-            self.variant.as_str(),
-            "packed" | "exact" | "zstd" | "exact_zstd"
-        );
-        if !valid || !variant || self.root.components().any(|p| p == Component::ParentDir) {
-            return Err(Error::Invalid);
-        }
-        self.root = self.root.canonicalize().map_err(|_| Error::Io)?;
-        Ok(())
-    }
-
-    fn read_canonical(&self, canonical: PathBuf) -> Result<Vec<u8>> {
-        if !canonical.starts_with(&self.root) {
-            return Err(Error::Invalid);
-        }
-        let file = File::open(canonical).map_err(|_| Error::Io)?;
-        let mut data = Vec::new();
-        file.take((MAX_FILE + 1) as u64)
-            .read_to_end(&mut data)
-            .map_err(|_| Error::Io)?;
-        require(data.len() <= MAX_FILE)?;
-        Ok(data)
-    }
-
-    fn read(&self, path: &Path) -> Result<Vec<u8>> {
-        let canonical = self.root.join(path).canonicalize().map_err(|_| Error::Io)?;
-        self.read_canonical(canonical)
-    }
-
-    fn read_optional(&self, path: &Path) -> Result<Option<Vec<u8>>> {
-        match self.root.join(path).canonicalize() {
-            Ok(canonical) => self.read_canonical(canonical).map(Some),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
-            Err(_) => Err(Error::Io),
-        }
     }
 }
 
@@ -171,6 +110,10 @@ impl Atlas {
         let tile = Tile::decode(&self.source.read(&path)?)?;
         require(tile.origin() == meta.origin)?;
         Ok(tile)
+    }
+
+    pub fn bounds(&self, cell: Cell) -> Option<[Point; 2]> {
+        self.cells.get(&cell).map(|meta| [meta.lo, meta.hi])
     }
 
     pub fn load_overview(&self) -> Result<Option<Tile>> {

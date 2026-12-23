@@ -1,6 +1,5 @@
 use super::*;
-use crate::state::inverse;
-use map3d_core::World;
+use map3d_core::WorldSnapshot;
 
 struct Color {
     texture: ID3D11Texture2D,
@@ -91,18 +90,19 @@ fn depth_views(
     Ok((required(depth)?, required(input)?))
 }
 
-fn shade_constants(size: [u32; 2], frame: &Frame) -> Api<Uniform> {
+fn shade_constants(size: [u32; 2], frame: &Frame) -> Uniform {
     let camera = frame.state.camera.as_ref().unwrap();
     let biome = palette::biome_for_effects(camera.effects);
-    let sea = frame
-        .world
-        .map_or_else(|| (biome.has_sea > 0.5).then_some(0.0), World::sea_level);
+    let sea = frame.world.map_or_else(
+        || (biome.has_sea > 0.5).then_some(0.0),
+        WorldSnapshot::sea_level,
+    );
     let sea_on = biome.has_sea > 0.5 && sea.is_some() && camera.visible_floor >= 0;
     let eye_above_sea = (camera.eye_world[1] - f64::from(sea.unwrap_or(0.0))) as f32;
     let fog_start = (eye_above_sea.max(0.0) * 1.45).max(850.0);
     let mut values = [0.; 52];
     values[..16].copy_from_slice(&camera.projection);
-    values[16..32].copy_from_slice(&inverse(camera.projection)?);
+    values[16..32].copy_from_slice(&frame.state.inv_projection);
     values[32..34].copy_from_slice(&size.map(|n| n as f32));
     values[34] = if camera.effects & KYBG_EFFECT_CREASE != 0 {
         0.65
@@ -120,14 +120,14 @@ fn shade_constants(size: [u32; 2], frame: &Frame) -> Api<Uniform> {
     values[43] = eye_above_sea;
     values[44..47].copy_from_slice(&camera.rotation[4..7]);
     values[47] = fog_start;
-    Ok(values)
+    values
 }
 
 impl Targets {
     pub fn bytes(size: [u32; 2]) -> u64 {
         let area = |[w, h]: [u32; 2]| u64::from(w) * u64::from(h);
-        // Three full color attachments, depth, shared BGRA8 output, plus half-size AO.
-        4 * (5 * area(size) + area(half(size)))
+        // Three full color attachments, depth, two shared BGRA8 outputs, plus half-size AO.
+        4 * (6 * area(size) + area(half(size)))
     }
 
     pub fn new(gpu: &Device, size: [u32; 2]) -> Win<Self> {
@@ -153,6 +153,7 @@ impl Targets {
         ];
         unsafe {
             ctx.OMSetRenderTargets(Some(&views), &self.depth);
+            ctx.OMSetDepthStencilState(None, 0);
             ctx.ClearDepthStencilView(&self.depth, D3D11_CLEAR_DEPTH.0, 1., 0);
             ctx.ClearRenderTargetView(&self.normals.output, &[0.; 4]);
             ctx.ClearRenderTargetView(&self.albedo.output, &[0.; 4]);
@@ -161,7 +162,7 @@ impl Targets {
 
     pub fn shade(&self, gpu: &Device, frame: &Frame<'_>) -> Api<()> {
         let camera = frame.state.camera.as_ref().unwrap();
-        gpu.uniform(&shade_constants(self.size, frame)?);
+        gpu.uniform(&shade_constants(self.size, frame));
         let ctx = &gpu.ctx;
         let inputs = [
             Some(self.depth_input.clone()),
@@ -188,12 +189,12 @@ impl Targets {
         Ok(())
     }
 
-    pub fn composite(&self, gpu: &Device, output: &SharedOutput) {
+    pub fn composite(&self, gpu: &Device, slot: &output::Slot) {
         gpu.viewport(self.size);
         unsafe {
-            gpu.ctx.CopyResource(output.texture(), &self.shaded.texture);
+            gpu.ctx.CopyResource(&slot.texture, &self.shaded.texture);
             gpu.ctx
-                .OMSetRenderTargets(Some(&[Some(output.rtv().clone())]), &self.depth);
+                .OMSetRenderTargets(Some(&[Some(slot.rtv.clone())]), &self.depth);
             gpu.ctx.OMSetDepthStencilState(&gpu.readonly, 0);
         }
     }

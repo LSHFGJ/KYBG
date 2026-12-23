@@ -174,6 +174,18 @@ pub unsafe extern "C" fn kybg_view_v1_set_overlay(
 }
 
 /// # Safety
+/// Exclusively borrow the live view on its UI thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn kybg_view_v1_clear_tracks(view: *mut KybgView) -> i32 {
+    unsafe {
+        with_view(view, |v| {
+            v.state.clear_tracks();
+            Ok(KYBG_OK)
+        })
+    }
+}
+
+/// # Safety
 /// Exclusively borrow the view on its UI thread with disjoint writable status storage.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kybg_view_v1_present_if_dirty(
@@ -183,13 +195,13 @@ pub unsafe extern "C" fn kybg_view_v1_present_if_dirty(
     unsafe {
         with_view(view, |v| {
             let out = output(out)?.write(KybgFrameStatus::default());
-            let world = v
+            let snapshot = v
                 .world
                 .as_ref()
-                .map(|w| w.0.lock())
+                .map(|w| w.0.lock().map(|guard| guard.snapshot()))
                 .transpose()
                 .map_err(|_| KYBG_PANIC)?;
-            let (code, frame) = v.state.present(world.as_deref(), v.renderer.as_mut())?;
+            let (code, frame) = v.state.present(snapshot.as_ref(), v.renderer.as_mut())?;
             *out = frame;
             Ok(code)
         })

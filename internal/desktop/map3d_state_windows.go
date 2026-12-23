@@ -27,26 +27,40 @@ const (
 )
 
 type map3dState struct {
-	mode            int
-	prevMode        int
-	boundsPrimed    bool
-	camera          map3dCameraState
-	clock           map3dIndependentClock
-	floorSelectOpen bool
-	texture         *native.Texture
-	shared          *native.SharedTexture
-	sharedGen       uint64
-	pixelW          uint32
-	pixelH          uint32
-	drag            map3dDragMode
-	lastX           float32
-	lastY           float32
-	view            *map3d.View
-	viewFailed      bool
-	worldBound      bool
-	tracksAppended  bool
-	hasSeek         bool
-	lastSeekUs      int64
+	mode               int
+	prevMode           int
+	boundsPrimed       bool
+	camera             map3dCameraState
+	clock              map3dIndependentClock
+	floorSelectOpen    bool
+	texture            *native.Texture
+	sharedPool         map[uint64]*native.SharedTexture
+	sharedW            uint32
+	sharedH            uint32
+	pixelW             uint32
+	pixelH             uint32
+	resizePending      bool
+	resizeW            uint32
+	resizeH            uint32
+	resizeAt           time.Time
+	hasSentCam         bool
+	lastCamGen         uint64
+	lastCamW           uint32
+	lastCamH           uint32
+	lastCamInteractive bool
+	ssaoSettleAt       time.Time
+	hasSentOverlay     bool
+	lastSentOverlay    map3d.Overlay
+	zoneCache          map3dZoneCache
+	drag               map3dDragMode
+	lastX              float32
+	lastY              float32
+	view               *map3d.View
+	viewFailed         bool
+	worldBound         bool
+	tracksAppended     bool
+	hasSeek            bool
+	lastSeekUs         int64
 
 	replayCancel  context.CancelFunc
 	replayGen     uint64
@@ -65,6 +79,8 @@ type map3dState struct {
 	atlas        *map3d.Atlas
 	world        *map3d.World
 	packProbe    map3dPackProbe
+	packProbeKey string
+	hasPackProbe bool
 
 	nbInFlight  bool
 	nbHasCell   bool
@@ -97,14 +113,27 @@ func (m *map3dState) cancelReplay() {
 	}
 }
 
+func (m *map3dState) cachedPackProbe(packDir string) map3dPackProbe {
+	if m.hasPackProbe && m.packProbeKey == packDir {
+		return m.packProbe
+	}
+	probe := probeMap3DPack(packDir)
+	m.packProbe, m.packProbeKey, m.hasPackProbe = probe, packDir, true
+	return probe
+}
+
+func (m *map3dState) invalidatePackProbe() {
+	m.hasPackProbe, m.packProbeKey = false, ""
+}
+
 func (m *map3dState) closeWorld() {
 	if m.worldCancel != nil {
 		m.worldCancel()
 		m.worldCancel = nil
 	}
-	if m.world != nil {
-		_ = m.world.Close()
+	if old := m.world; old != nil {
 		m.world = nil
+		go func(w *map3d.World) { _ = w.Close() }(old)
 	}
 	m.atlas = nil
 	m.worldSlug = ""
@@ -124,9 +153,12 @@ func (m *map3dState) resetViewForReload() {
 	if m.texture != nil {
 		m.texture.Clear()
 	}
-	m.shared = nil
-	m.sharedGen = 0
+	m.clearSharedPool()
 	m.pixelW, m.pixelH = 0, 0
+	m.resizePending, m.resizeW, m.resizeH, m.resizeAt = false, 0, 0, time.Time{}
+	m.hasSentCam, m.lastCamInteractive, m.ssaoSettleAt = false, false, time.Time{}
+	m.hasSentOverlay = false
+	m.zoneCache = map3dZoneCache{}
 	m.drag = map3dDragNone
 	if m.view != nil {
 		_ = m.view.Close()
@@ -136,6 +168,18 @@ func (m *map3dState) resetViewForReload() {
 	m.tracksAppended = false
 	m.hasSeek = false
 	m.viewFailed = false
+}
+
+func (m *map3dState) resetTracksForReload() {
+	if m.view != nil && m.view.ClearTracks() == nil {
+		m.tracksAppended = false
+		m.hasSeek = false
+		m.hasSentOverlay = false
+		m.zoneCache = map3dZoneCache{}
+		m.drag = map3dDragNone
+		return
+	}
+	m.resetViewForReload()
 }
 
 func (m *map3dState) close() {
@@ -155,11 +199,10 @@ func (m *map3dState) onRecordingChanged() {
 	m.replayLoadID = ""
 	m.replayErr = ""
 	m.loaded = nil
-	m.resetViewForReload()
-	m.closeWorld()
-	m.worldSlug = ""
-	m.worldDir = ""
+	m.resetTracksForReload()
 	m.worldErr = ""
+	m.losRay = map3dLOSRay{}
+	m.floorProbe = map3dFloorProbe{}
 	m.clock.reset()
 	m.losText = ""
 	m.losGen = 0
@@ -181,7 +224,11 @@ func (a *app) handleMap3DPointer(ev ui.PointerEvent, scale float32) {
 	case ui.PointerMove:
 		a.moveMap3DDrag(ev.X, ev.Y, scale)
 	case ui.PointerRelease, ui.PointerCancel:
+		wasDragging := m.drag != map3dDragNone
 		m.drag = map3dDragNone
+		if wasDragging && m.camera.ssao {
+			a.notifyMap3DFrame()
+		}
 	}
 }
 
@@ -204,20 +251,27 @@ func (a *app) moveMap3DDrag(x, y, scale float32) {
 	if dy != 0 {
 		m.lastY = y
 	}
+	wasFollow := m.camera.follow
 	if m.drag == map3dDragOrbit {
 		m.camera.orbit(dx, dy)
 	} else {
 		m.camera.pan(dx, dy)
 	}
-	a.notifyMap3D()
+	if wasFollow && !m.camera.follow {
+		a.notifyMap3D()
+		return
+	}
+	a.notifyMap3DFrame()
 }
 
 func (a *app) handleMap3DScroll(ev ui.ScrollEvent) bool {
 	if ev.DY == 0 {
 		return true
 	}
-	a.review.map3d.camera.zoomScroll(ev.DY)
-	a.notifyMap3D()
+	m := &a.review.map3d
+	m.camera.zoomScroll(ev.DY)
+	m.markScrollInteractive(time.Now())
+	a.notifyMap3DFrame()
 	return true
 }
 

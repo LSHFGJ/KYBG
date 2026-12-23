@@ -83,8 +83,8 @@ func TestABICodes(t *testing.T) {
 }
 
 func TestABIMasks(t *testing.T) {
-	got := [9]uint32{TrackSample, TrackInterpolated, TrackBreak, EffectCrease, EffectSSAO, EffectBasemap, FrameSceneDirty, FrameTrackDirty, FrameInFlight}
-	if got != [9]uint32{1, 2, 4, 1, 2, 4, 1, 2, 4} {
+	got := [10]uint32{TrackSample, TrackInterpolated, TrackBreak, EffectCrease, EffectSSAO, EffectBasemap, FrameSceneDirty, FrameTrackDirty, FrameInFlight, FrameStreaming}
+	if got != [10]uint32{1, 2, 4, 1, 2, 4, 1, 2, 4, 8} {
 		t.Fatal(got)
 	}
 	if RoleSolids != 0x01ff || FloorAny != 32767 || FloorUnlevelled != -32768 {

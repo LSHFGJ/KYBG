@@ -125,3 +125,15 @@ func (v *View) SetOverlay(overlay Overlay) error {
 		return Status(code).err()
 	})
 }
+
+// ClearTracks drops appended replay tracks while keeping the view and bound
+// world alive. Older DLLs lacking this symbol return ErrUnsupported.
+func (v *View) ClearTracks() error {
+	if err := resolve(viewClearTracks); err != nil {
+		return err
+	}
+	return v.use(func(ptr uintptr) error {
+		code, _, _ := viewClearTracks.Call(ptr)
+		return Status(code).err()
+	})
+}

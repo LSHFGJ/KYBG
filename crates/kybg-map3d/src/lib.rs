@@ -4,6 +4,10 @@ mod abi;
 mod boundary;
 #[cfg(windows)]
 mod d3d;
+#[cfg(any(windows, test))]
+mod frustum;
+#[cfg(any(windows, test))]
+mod shader_cache;
 mod state;
 mod tile;
 mod view;

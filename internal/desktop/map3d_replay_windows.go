@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"io"
-	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -19,13 +18,16 @@ import (
 )
 
 type map3dLoadedReplay struct {
-	recordingID string
-	replay      *pubgtelemetry.Replay
-	sampler     *map3d.Sampler
-	trackPoints []map3d.TrackPoint
-	playerID    string
-	duration    time.Duration
-	mapName     string
+	recordingID       string
+	replay            *pubgtelemetry.Replay
+	sampler           *map3d.Sampler
+	trackPoints       []map3d.TrackPoint
+	playerID          string
+	duration          time.Duration
+	mapName           string
+	timelinePhases    []timelineSpan
+	timelineMarkers   []timelineMarker
+	timelineTeamLanes []timelineLane
 }
 
 func (a *app) ensureMap3DReplay() {
@@ -53,19 +55,24 @@ func (m *map3dState) needsReplayLoad(id string) bool {
 }
 
 func (a *app) startMap3DReplayFile(id, path string) {
-	a.startMap3DReplayWorker(id, func(context.Context) (pubgtelemetry.Replay, error) {
-		f, err := os.Open(path)
-		if err != nil {
-			return pubgtelemetry.Replay{}, err
-		}
-		defer func() { _ = f.Close() }()
-		return pubgtelemetry.ParseReplay(f)
+	meta, hasMeta := localReplayMeta(path)
+	lruKey := replayLRUKeyFor(meta, a.preferredMap3DPlayer())
+	if hasMeta && a.tryApplyCachedReplay(id, lruKey) {
+		return
+	}
+	a.startMap3DReplayWorker(id, lruKey, func(context.Context) (pubgtelemetry.Replay, error) {
+		return loadOrParseReplayFile(path, meta, hasMeta)
 	})
 }
 
 func (a *app) startMap3DReplayFetch(id, matchID string) {
-	a.startMap3DReplayWorker(id, func(ctx context.Context) (pubgtelemetry.Replay, error) {
-		return fetchAndParseReplay(ctx, matchID)
+	meta := matchReplayMeta(matchID)
+	lruKey := replayLRUKeyFor(meta, a.preferredMap3DPlayer())
+	if a.tryApplyCachedReplay(id, lruKey) {
+		return
+	}
+	a.startMap3DReplayWorker(id, lruKey, func(ctx context.Context) (pubgtelemetry.Replay, error) {
+		return loadOrFetchReplay(ctx, matchID, meta)
 	})
 }
 
@@ -91,7 +98,7 @@ func fetchAndParseReplay(ctx context.Context, matchID string) (pubgtelemetry.Rep
 	return replay, nil
 }
 
-func (a *app) startMap3DReplayWorker(id string, loader func(context.Context) (pubgtelemetry.Replay, error)) {
+func (a *app) startMap3DReplayWorker(id string, lruKey replayLRUKey, loader func(context.Context) (pubgtelemetry.Replay, error)) {
 	m := &a.review.map3d
 	m.cancelReplay()
 	ctx, cancel := context.WithCancel(a.review.ctx)
@@ -101,7 +108,7 @@ func (a *app) startMap3DReplayWorker(id string, loader func(context.Context) (pu
 	m.replayLoading = true
 	m.replayLoadID = id
 	m.replayErr = ""
-	preferredPlayer := a.preferredMap3DPlayer()
+	preferredPlayer := lruKey.preferredPlayer
 
 	go func() {
 		replay, err := loader(ctx)
@@ -110,6 +117,9 @@ func (a *app) startMap3DReplayWorker(id string, loader func(context.Context) (pu
 			return
 		}
 		loaded := buildMap3DLoadedReplay(id, replay, preferredPlayer)
+		if ctx.Err() == nil {
+			globalReplayLRU.put(lruKey, loaded)
+		}
 		a.finishMap3DReplaySuccess(ctx, gen, loaded)
 	}()
 }
@@ -135,9 +145,7 @@ func (a *app) finishMap3DReplaySuccess(ctx context.Context, gen uint64, loaded *
 		m.replayLoading = false
 		m.replayErr = ""
 		m.loaded = loaded
-		m.tracksAppended = false
-		m.hasSeek = false
-		m.resetViewForReload()
+		m.resetTracksForReload()
 		m.camera.reset(initialReplayTarget(loaded, m.atlas))
 		a.ensureMap3DWorld()
 		a.notifyMap3D()
@@ -159,7 +167,7 @@ func buildMap3DLoadedReplay(id string, replay pubgtelemetry.Replay, preferredPla
 	if replay.Match.End.After(replay.Match.Start) {
 		duration = replay.Match.End.Sub(replay.Match.Start)
 	}
-	return &map3dLoadedReplay{
+	loaded := &map3dLoadedReplay{
 		recordingID: id,
 		replay:      &replay,
 		sampler:     sampler,
@@ -168,6 +176,12 @@ func buildMap3DLoadedReplay(id string, replay pubgtelemetry.Replay, preferredPla
 		duration:    duration,
 		mapName:     replay.Match.Map,
 	}
+	if duration > 0 {
+		loaded.timelinePhases = extractZonePhaseSpans(loaded.replay.Zones, loaded.replay.Match.Start, duration)
+		loaded.timelineMarkers = extractReplayTimelineMarkers(loaded.replay, playerID, duration)
+		loaded.timelineTeamLanes = extractTeamTimelineLanes(loaded.replay, playerID, duration)
+	}
+	return loaded
 }
 
 func resolveReplayPlayerID(replay *pubgtelemetry.Replay, preferredName string) string {
@@ -278,8 +292,6 @@ func (a *app) invalidateMap3DReplay(id string) {
 	}
 	if m.loaded != nil && m.loaded.recordingID == id {
 		m.loaded = nil
-		m.tracksAppended = false
-		m.hasSeek = false
-		m.resetViewForReload()
+		m.resetTracksForReload()
 	}
 }

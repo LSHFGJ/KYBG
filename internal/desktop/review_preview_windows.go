@@ -16,10 +16,7 @@ import (
 )
 
 // MyGo can receive paused Media Foundation frames after its last wake.
-const (
-	reviewFrameRefreshInterval = 16 * time.Millisecond
-	reviewFrameRefreshWindow   = 700 * time.Millisecond
-)
+const reviewFrameRefreshWindow = 700 * time.Millisecond
 
 type reviewPreview struct {
 	player       *ui.VideoPlayer
@@ -160,45 +157,22 @@ func (a *app) reviewVideoErrorWatch(player *ui.VideoPlayer) {
 
 func (a *app) reviewVideoRefreshEffect(player *ui.VideoPlayer) {
 	c, p := ui.Current(), &a.review.preview
-	var cancel func()
-	stop := func() {
-		if cancel != nil {
-			cancel()
-			cancel = nil
-		}
-	}
-	var tick func()
-	tick = func() {
-		cancel = nil
+	loop := ui.OnFrame(func(f ui.Frame) bool {
 		if a.closed || p.player != player {
-			return
+			return false
 		}
-		if d := previewRefreshDelay(player, p.refreshUntil, c.Now()); d > 0 {
-			cancel = c.After(d, tick)
+		keep := player.Playing() || f.Now.Before(p.refreshUntil)
+		if keep {
+			a.notifyPlayback()
 		}
-		a.notifyPlayback()
-	}
-	ui.OnCleanup(stop)
+		return keep
+	})
 	ui.Effect(func() {
 		_ = a.sig.playback.Get()
-		if !player.IsPlaying() && !c.Now().Before(p.refreshUntil) {
-			stop()
-			return
-		}
-		if d := previewRefreshDelay(player, p.refreshUntil, c.Now()); cancel == nil && d > 0 {
-			cancel = c.After(d, tick)
+		if player.IsPlaying() || c.Now().Before(p.refreshUntil) {
+			loop.Start()
 		}
 	})
-}
-
-func previewRefreshDelay(player *ui.VideoPlayer, refreshUntil, now time.Time) time.Duration {
-	if player.Playing() {
-		return reviewFrameRefreshInterval
-	}
-	if remaining := refreshUntil.Sub(now); remaining > 0 {
-		return min(reviewFrameRefreshInterval, remaining)
-	}
-	return 0
 }
 
 func (a *app) reviewVideoClickTarget(player *ui.VideoPlayer, onRightClick func(ui.PointerEvent)) ui.Element {
@@ -251,15 +225,16 @@ func (a *app) map3dIndependentTimelineProps() reviewTimelineProps {
 	var phases []timelineSpan
 	var markers []timelineMarker
 	var teamLanes []timelineLane
-	if m.loaded != nil && m.loaded.replay != nil && duration > 0 {
-		phases = extractZonePhaseSpans(m.loaded.replay.Zones, m.loaded.replay.Match.Start, duration)
-		markers = extractReplayTimelineMarkers(m.loaded.replay, m.loaded.playerID, duration)
-		teamLanes = extractTeamTimelineLanes(m.loaded.replay, m.loaded.playerID, duration)
+	if m.loaded != nil && duration > 0 {
+		phases = m.loaded.timelinePhases
+		markers = m.loaded.timelineMarkers
+		teamLanes = m.loaded.timelineTeamLanes
 	}
 	return reviewTimelineProps{
 		Duration: duration, Position: clampMatchTime(m.clock.position, duration),
 		Phases: phases, Markers: markers, TeamLanes: teamLanes,
 		Playing: m.clock.playing, Ready: duration > 0, Busy: a.review.busy,
+		Independent: true,
 		TogglePlay: func(now time.Time) {
 			m.clock.toggle(now)
 			a.notifyPlayback()

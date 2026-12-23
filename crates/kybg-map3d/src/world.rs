@@ -1,6 +1,7 @@
 use crate::{abi::*, boundary::*};
-use map3d_core::{Cell, Source, World, WorldResult};
+use map3d_core::{Cell, Source, World, WorldResult, load_tiles};
 use std::{
+    collections::BTreeSet,
     ffi::{CStr, c_char},
     path::Path,
     sync::{Arc, Mutex},
@@ -50,7 +51,22 @@ pub unsafe extern "C" fn kybg_map3d_v1_world_open(
 /// Keep the world handle live until return.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn kybg_map3d_v1_load_tile(world: *mut KybgWorld, x: i32, z: i32) -> i32 {
-    unsafe { with_world(world, |w| w.load_tile(Cell(x, z)).map_err(status)) }
+    guard(|| {
+        let w = unsafe { input(world)? };
+        let key = Cell(x, z);
+        let atlas = {
+            let mut lock = w.0.lock().map_err(|_| KYBG_PANIC)?;
+            match lock.prepare_load(key).map_err(status)? {
+                Some(atlas) => atlas,
+                None => return Ok(KYBG_OK),
+            }
+        };
+        let tile = Arc::new(atlas.load(key).map_err(status)?);
+        let mut lock = w.0.lock().map_err(|_| KYBG_PANIC)?;
+        lock.admit_loaded((key, tile), &BTreeSet::new())
+            .map_err(status)?;
+        Ok(KYBG_OK)
+    })
 }
 
 /// # Safety
@@ -72,13 +88,23 @@ pub unsafe extern "C" fn kybg_map3d_v1_neighborhood(
     focus: *const KybgFocus,
     out: *mut KybgWindow,
 ) -> i32 {
-    unsafe {
-        with_world(world, |w| {
-            let f = input(focus)?;
-            output(out)?.write(w.neighborhood([f.east, f.south], f.width).map_err(status)?);
-            Ok(())
-        })
-    }
+    guard(|| {
+        let w = unsafe { input(world)? };
+        let f = unsafe { *input(focus)? };
+        let slot = unsafe { output(out)? };
+        let (atlas, cells, missing) = {
+            let mut lock = w.0.lock().map_err(|_| KYBG_PANIC)?;
+            lock.plan_neighborhood([f.east, f.south], f.width)
+                .map_err(status)?
+        };
+        let loaded = load_tiles(&atlas, &missing).map_err(status)?;
+        let window = {
+            let mut lock = w.0.lock().map_err(|_| KYBG_PANIC)?;
+            lock.admit_neighborhood(&cells, loaded).map_err(status)?
+        };
+        slot.write(window);
+        Ok(KYBG_OK)
+    })
 }
 
 /// # Safety

@@ -1,10 +1,13 @@
 mod basemap;
 mod device;
 mod mesh;
+mod mesh_common;
+mod mesh_overview;
 mod output;
 mod overlay;
 mod palette;
 mod shader;
+mod tactical;
 mod targets;
 
 use crate::{
@@ -30,7 +33,6 @@ use windows::{
 };
 
 const COLOR: DXGI_FORMAT = DXGI_FORMAT_R8G8B8A8_UNORM;
-const MUTEX_TIMEOUT_MS: u32 = 50;
 const ONE: DXGI_SAMPLE_DESC = DXGI_SAMPLE_DESC {
     Count: 1,
     Quality: 0,
@@ -56,7 +58,6 @@ struct Native {
     meshes: Meshes,
     overlay: Overlay,
     size: [u32; 2],
-    generation: u64,
 }
 
 pub fn create_renderer(desc: KybgViewDesc) -> Api<Box<dyn Renderer>> {
@@ -75,7 +76,6 @@ pub fn create_renderer(desc: KybgViewDesc) -> Api<Box<dyn Renderer>> {
         meshes: Meshes::default(),
         overlay: Overlay::default(),
         size,
-        generation: 0,
     }))
 }
 
@@ -86,11 +86,8 @@ impl Native {
             self.targets = None;
             if let Some(out) = self.output.as_mut() {
                 out.recreate(&self.gpu, size)?;
-                self.generation = out.generation();
             } else {
-                let out = SharedOutput::new(&self.gpu, size, self.generation + 1)?;
-                self.generation = out.generation();
-                self.output = Some(out);
+                self.output = Some(SharedOutput::new(&self.gpu, size, 1)?);
             }
             self.size = size;
         }
@@ -103,43 +100,59 @@ impl Native {
     fn render(&mut self, frame: &Frame) -> Api<()> {
         self.resize(frame.state.size).map_err(error)?;
         let gpu = &self.gpu;
-        let output = self.output.as_ref().unwrap();
-        let guard = output.acquire(0, MUTEX_TIMEOUT_MS)?;
         let targets = self.targets.as_ref().unwrap();
-        let result = (|| {
-            gpu.begin();
-            if frame.flags & SCENE != 0 {
-                targets.geometry(gpu);
-                self.meshes.draw(gpu, frame).map_err(error)?;
-                targets.shade(gpu, frame)?;
+        gpu.begin();
+        if frame.flags & SCENE != 0 {
+            targets.geometry(gpu);
+            if let Err(e) = self.meshes.draw(gpu, frame) {
+                unsafe { gpu.ctx.OMSetRenderTargets(None, None) };
+                return Err(error(e));
             }
-            targets.composite(gpu, output);
-            self.overlay.draw(gpu, frame.state).map_err(error)?;
-            unsafe { gpu.ctx.End(&gpu.done) };
-            Ok(())
-        })();
-        unsafe { gpu.ctx.ClearState() };
+            if let Err(e) = targets.shade(gpu, frame) {
+                unsafe { gpu.ctx.OMSetRenderTargets(None, None) };
+                return Err(e);
+            }
+        }
+        let output = self.output.as_mut().unwrap();
+        let (idx, guard) = output.acquire_next()?;
+        let slot = output.slot(idx);
+        targets.composite(gpu, slot);
+        let result = self.overlay.draw(gpu, frame.state).map_err(error);
+        unsafe {
+            if result.is_ok() {
+                gpu.ctx.End(&slot.done);
+            }
+            gpu.ctx.OMSetRenderTargets(None, None);
+        }
         guard.release();
-        unsafe { gpu.ctx.Flush() };
+        if result.is_ok() {
+            output.commit(idx);
+        }
         result
     }
 }
 
 impl Renderer for Native {
     fn ready(&self) -> Api<bool> {
-        let mut done = 0u32;
-        unsafe {
-            self.gpu
-                .ctx
-                .GetData(
-                    &self.gpu.done,
-                    Some((&raw mut done).cast()),
-                    size_of::<u32>() as u32,
-                    D3D11_ASYNC_GETDATA_DONOTFLUSH.0 as u32,
-                )
-                .map_err(error)?;
-        }
-        Ok(done != 0)
+        let Some(output) = &self.output else {
+            return Ok(true);
+        };
+        output.ready(&self.gpu)
+    }
+
+    fn max_in_flight(&self) -> usize {
+        2
+    }
+
+    fn poll_completed(&mut self) -> Api<usize> {
+        let Some(output) = self.output.as_mut() else {
+            return Ok(0);
+        };
+        output.poll_completed(&self.gpu)
+    }
+
+    fn has_pending_work(&self) -> bool {
+        self.meshes.has_pending_uploads()
     }
 
     fn draw(&mut self, frame: &Frame) -> Api<u64> {

@@ -123,3 +123,16 @@ fn sliding_window_tracks_edge_cutoffs() {
     );
     assert!(!track.seek_window(47, 15));
 }
+
+#[test]
+fn markers_revision_tracks_marker_changes_only() {
+    let mut track = TrackBuffer::default();
+    assert_eq!(0, track.markers_revision());
+    track.append(&[point(1, 0, 0.), point(1, 10, 10.)]).unwrap();
+    let rev = track.markers_revision();
+    assert!(rev > 0);
+    assert!(!track.seek(0));
+    assert_eq!(rev, track.markers_revision());
+    assert!(track.seek(5));
+    assert!(track.markers_revision() > rev);
+}

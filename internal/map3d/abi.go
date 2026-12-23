@@ -45,6 +45,7 @@ const (
 	FrameSceneDirty   uint32 = 1
 	FrameTrackDirty   uint32 = 2
 	FrameInFlight     uint32 = 4
+	FrameStreaming    uint32 = 8
 )
 
 func (s Status) Error() string {

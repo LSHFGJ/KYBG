@@ -1,10 +1,12 @@
 package map3d
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 const havenRow = `{"slug":"haven","name":"haven/0_0.ktile","origin":[73,0,73],"bounds":[-55,-16,-55,275,25,229]}`
@@ -120,5 +122,69 @@ func TestAtlasRejectsSymlink(t *testing.T) {
 	}
 	if _, err := DiscoverAtlas(root, "haven", "packed"); err == nil {
 		t.Fatal("symlink escape")
+	}
+}
+
+func TestAtlasReadDirValidation(t *testing.T) {
+	root := bake(t, manifest)
+	// Empty regular tile must be rejected via ReadDir entry Info().
+	writeFixture(t, filepath.Join(root, "exact_zstd", "haven", "0_0.ktile"), "")
+	if _, err := DiscoverAtlas(root, "haven", "exact_zstd"); err == nil {
+		t.Fatal("accepted empty tile")
+	}
+	// Directory masquerading as tile must be rejected.
+	if err := os.Remove(filepath.Join(root, "exact_zstd", "haven", "0_0.ktile")); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(root, "exact_zstd", "haven", "0_0.ktile"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DiscoverAtlas(root, "haven", "exact_zstd"); err == nil {
+		t.Fatal("accepted directory as tile")
+	}
+}
+
+func TestDiscoverAtlasCacheHitCloneAndInvalidation(t *testing.T) {
+	root := t.TempDir()
+	var rows []string
+	for z := range 4 {
+		for x := range 4 {
+			name := fmt.Sprintf("erangel/%d_%d.ktile", x, z)
+			cx := TileMetres*x + TileMetres/2
+			cz := TileMetres*z + TileMetres/2
+			rows = append(rows, fmt.Sprintf(
+				`{"slug":"erangel","name":%q,"origin":[%d,0,%d],"bounds":[%d,-10,%d,%d,20,%d]}`,
+				name, cx, cz, cx-TileMetres/2, cz-TileMetres/2, cx+TileMetres/2, cz+TileMetres/2))
+			writeFixture(t, filepath.Join(root, "exact_zstd", name), "tile")
+		}
+	}
+	manifestPath := filepath.Join(root, "packing.json")
+	data := `{"tiles":[` + strings.Join(rows, ",") + `]}`
+	writeFixture(t, manifestPath, data)
+
+	first, err := DiscoverAtlas(root, "erangel", "exact_zstd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(first.Tiles) != 16 {
+		t.Fatalf("got %d tiles, want 16", len(first.Tiles))
+	}
+	// Mutate caller's copy and confirm cache returns uncorrupted clone.
+	delete(first.Tiles, Cell{0, 0})
+	second, err := DiscoverAtlas(root, "erangel", "exact_zstd")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(second.Tiles) != 16 {
+		t.Fatalf("cache was mutated: got %d tiles", len(second.Tiles))
+	}
+	// Change packing.json mtime and content to invalid -> must invalidate cache.
+	writeFixture(t, manifestPath, "{}")
+	future := time.Now().Add(2 * time.Second)
+	if err := os.Chtimes(manifestPath, future, future); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := DiscoverAtlas(root, "erangel", "exact_zstd"); err == nil {
+		t.Fatal("expected cache invalidation error after packing.json change")
 	}
 }

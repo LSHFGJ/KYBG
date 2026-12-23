@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"io"
 	"slices"
-	"strings"
 	"time"
 )
 
@@ -156,18 +155,20 @@ func (p *parser) handleRaw(raw []byte) error {
 	if len(trimmed) == 0 || trimmed[0] != '{' {
 		return errors.New("telemetry element must be a JSON object")
 	}
-	var env rawEnvelope
-	if err := json.Unmarshal(trimmed, &env); err != nil {
-		return fmt.Errorf("decode telemetry envelope: %w", err)
-	}
-	if strings.TrimSpace(env.Type) == "" {
-		return errors.New("telemetry event missing _T type")
-	}
-	if err := p.dispatch(env.Type, trimmed); err != nil {
+	kind, err := extractEventType(trimmed)
+	if err != nil {
 		return err
 	}
+	if !isMatchEvent(kind) && (p.replay == nil || !isReplayEvent(kind)) {
+		return nil
+	}
+	if isMatchEvent(kind) {
+		if err := p.dispatch(kind, trimmed); err != nil {
+			return err
+		}
+	}
 	if p.replay != nil {
-		return p.replay.collect(p, env.Type, trimmed)
+		return p.replay.collect(p, kind, trimmed)
 	}
 	return nil
 }

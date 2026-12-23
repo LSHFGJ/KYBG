@@ -45,8 +45,7 @@ func (a *app) ensureMap3DWorld() {
 		m.camera.theme = mInfo.Theme
 		m.camera.bump()
 	}
-	probe := probeMap3DPack(a.map3dCfg.PackDir)
-	m.packProbe = probe
+	probe := m.cachedPackProbe(a.map3dCfg.PackDir)
 	if !probe.Valid {
 		m.closeWorld()
 		m.worldErr = map3dAtlasMissingText
@@ -55,7 +54,7 @@ func (a *app) ensureMap3DWorld() {
 	if m.worldMatches(mInfo.Slug, probe.Dir) {
 		return
 	}
-	a.startMap3DWorldWorker(probe.Dir, mInfo.Slug, m.camera.target)
+	a.startMap3DWorldWorker(probe.Dir, mInfo.Slug)
 }
 
 func (m *map3dState) worldMatches(slug, dir string) bool {
@@ -77,7 +76,7 @@ func (a *app) activeMap3DName() string {
 	return a.review.selected.Map
 }
 
-func (a *app) startMap3DWorldWorker(packDir, slug string, focusTarget [3]float64) {
+func (a *app) startMap3DWorldWorker(packDir, slug string) {
 	m := &a.review.map3d
 	m.closeWorld()
 	ctx, cancel := context.WithCancel(a.review.ctx)
@@ -100,8 +99,6 @@ func (a *app) startMap3DWorldWorker(packDir, slug string, focusTarget [3]float64
 			a.finishMap3DWorldError(ctx, gen, err)
 			return
 		}
-		focus := map3d.Focus{East: float32(focusTarget[0]), South: float32(focusTarget[2]), Width: 5}
-		_, _ = world.Neighborhood(&focus)
 		a.finishMap3DWorldSuccess(ctx, gen, atlas, world)
 	}()
 }
@@ -158,9 +155,16 @@ type map3dNeighborhoodResult struct {
 	err   error
 }
 
+func (m *map3dState) canRequestNeighborhood() bool {
+	if m.world == nil || m.atlas == nil || m.nbInFlight {
+		return false
+	}
+	return m.loaded != nil || !m.replayLoading
+}
+
 func (a *app) maybeUpdateMap3DNeighborhood() {
 	m := &a.review.map3d
-	if m.world == nil || m.atlas == nil || m.nbInFlight {
+	if !m.canRequestNeighborhood() {
 		return
 	}
 	east, south := m.camera.target[0], m.camera.target[2]
@@ -189,21 +193,27 @@ func (a *app) finishMap3DNeighborhood(ctx context.Context, gen uint64, res map3d
 	if a.closed || ctx.Err() != nil || state.worldGen != gen {
 		return
 	}
+	if res.err != nil {
+		return
+	}
 	state.nbLastCell = res.cell
 	state.nbLastWidth = res.width
 	state.nbHasCell = true
 	state.nbWorldGen = gen
-	if res.err == nil {
-		state.floorProbe.hasResult = false
-		state.floorProbe.at = time.Time{}
-		state.losGen = 0
-		a.notifyMap3D()
-	}
+	state.floorProbe.hasResult = false
+	state.floorProbe.at = time.Time{}
+	state.losGen = 0
+	a.notifyMap3D()
 }
 
 func (a *app) maybeUpdateMap3DLOS(gameTime time.Duration) {
 	m := &a.review.map3d
 	if !m.losEnabled || m.world == nil || m.loaded == nil || m.loaded.sampler == nil {
+		return
+	}
+	roles := map3dVisibleRoles(m.camera.hideRoofs)
+	floor := m.camera.visibleFloor()
+	if !m.canProbeLOS(gameTime, roles, floor) {
 		return
 	}
 	if m.loaded.playerID == "" {
@@ -223,11 +233,6 @@ func (a *app) maybeUpdateMap3DLOS(gameTime time.Duration) {
 		m.losText = map3dLOSNoTargetText
 		return
 	}
-	roles := map3dVisibleRoles(m.camera.hideRoofs)
-	floor := map3dFloorValue(m.camera.floorLabel)
-	if !m.shouldDispatchLOS(gameTime, otherID, roles, floor) {
-		return
-	}
 	a.dispatchMap3DLOS(map3dLOSQuery{
 		world: m.world, worldGen: m.worldGen,
 		start:       [3]float32{self.World[0], self.World[1] + map3dEyeHeightMetres, self.World[2]},
@@ -240,11 +245,11 @@ func (a *app) maybeUpdateMap3DLOS(gameTime time.Duration) {
 	})
 }
 
-func (m *map3dState) shouldDispatchLOS(gameTime time.Duration, targetID string, roles uint16, floor int16) bool {
+func (m *map3dState) canProbeLOS(gameTime time.Duration, roles uint16, floor int16) bool {
 	if m.losInFlight {
 		return false
 	}
-	if m.losGen != m.worldGen || m.losTargetID != targetID || m.losRoles != roles || m.losFloor != floor {
+	if m.losGen != m.worldGen || m.losRoles != roles || m.losFloor != floor {
 		return true
 	}
 	delta := gameTime - m.losLastTime

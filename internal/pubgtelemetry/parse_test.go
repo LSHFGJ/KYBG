@@ -225,3 +225,35 @@ func TestParseLandingOnlyAndSeparateKillRoles(t *testing.T) {
 		t.Fatalf("events mismatch: got=%+v want=%+v", got.Events, wantEvents)
 	}
 }
+
+func TestExtractEventTypeFastPath(t *testing.T) {
+	valid := []struct {
+		raw  string
+		want string
+	}{
+		{`{"_T":"LogMatchStart","a":[1,2,{"nested":"ok"}]}`, "LogMatchStart"},
+		{`{"_T":null,"_t":"LogMatchEnd"}`, "LogMatchEnd"},
+		{`{"extra":true,"_T":"UnknownCustom","tail":123}`, "UnknownCustom"},
+	}
+	for _, tc := range valid {
+		got, err := extractEventType([]byte(tc.raw))
+		if err != nil || got != tc.want {
+			t.Fatalf("extractEventType(%s) = (%q, %v), want (%q, nil)", tc.raw, got, err, tc.want)
+		}
+	}
+	invalid := []string{
+		`{}`,
+		`{"_T":""}`,
+		`{"_T":"   "}`,
+		`{"_T":null}`,
+		`{"_T":42}`,
+		`{"_T":true}`,
+		`{"_T":"LogMatchStart","bad":}`,
+		`{"_T":"LogMatchStart"}{}`,
+	}
+	for _, raw := range invalid {
+		if got, err := extractEventType([]byte(raw)); err == nil {
+			t.Fatalf("extractEventType(%s) = %q, expected error", raw, got)
+		}
+	}
+}

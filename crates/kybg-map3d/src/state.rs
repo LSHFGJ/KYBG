@@ -2,12 +2,14 @@ use crate::{
     abi::*,
     boundary::{Api, status},
 };
-use map3d_core::{SceneCacheKey, TrackBuffer, World};
+use map3d_core::{SceneCacheKey, TrackBuffer, WorldSnapshot};
 
 #[cfg(any(windows, test))]
 mod overview;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_pipeline;
 mod validate;
 
 #[cfg(windows)]
@@ -19,15 +21,27 @@ use validate::{normalize_overlay, valid_effects};
 pub const SCENE: u32 = 1;
 pub const TRACK: u32 = 2;
 const IN_FLIGHT: u32 = 4;
+pub const STREAMING: u32 = 8;
+
+const _: () = assert!(STREAMING == KYBG_FRAME_STREAMING);
 
 pub struct Frame<'a> {
     pub state: &'a State,
-    pub world: Option<&'a World>,
+    pub world: Option<&'a WorldSnapshot>,
     pub flags: u32,
 }
 
 pub trait Renderer {
     fn ready(&self) -> Api<bool>;
+    fn max_in_flight(&self) -> usize {
+        1
+    }
+    fn poll_completed(&mut self) -> Api<usize> {
+        Ok(usize::from(self.ready()?))
+    }
+    fn has_pending_work(&self) -> bool {
+        false
+    }
     fn draw(&mut self, frame: &Frame<'_>) -> Api<u64>;
     fn shared(&self) -> KybgShared {
         KybgShared {
@@ -40,19 +54,21 @@ pub trait Renderer {
 
 pub struct State {
     pub camera: Option<KybgCamera>,
+    pub inv_projection: [f32; 16],
     pub overlay: KybgOverlay,
     pub tracks: TrackBuffer,
     pub size: [u32; 2],
     pub map_revision: u64,
+    pub track_epoch: u64,
     cached: Option<SceneCacheKey>,
     track_dirty: bool,
     overlay_dirty: bool,
-    pending: bool,
+    in_flight: usize,
     completed: u64,
     bytes: u64,
 }
 
-fn key(camera: &KybgCamera, size: [u32; 2], world: Option<&World>) -> SceneCacheKey {
+fn key(camera: &KybgCamera, size: [u32; 2], world: Option<&WorldSnapshot>) -> SceneCacheKey {
     SceneCacheKey {
         eye: camera.eye_world.map(f64::to_bits),
         rotation: camera.rotation.map(f32::to_bits),
@@ -81,6 +97,7 @@ impl State {
     pub fn new(size: [u32; 2]) -> Self {
         Self {
             camera: None,
+            inv_projection: [0.; 16],
             overlay: KybgOverlay {
                 bytes: size_of::<KybgOverlay>() as u32,
                 ..Default::default()
@@ -90,10 +107,11 @@ impl State {
             cached: None,
             track_dirty: false,
             overlay_dirty: false,
-            pending: false,
+            in_flight: 0,
             completed: 0,
             bytes: 0,
             map_revision: 0,
+            track_epoch: 0,
         }
     }
 
@@ -114,7 +132,7 @@ impl State {
         {
             return Err(KYBG_INVALID);
         }
-        inverse(camera.projection)?;
+        self.inv_projection = inverse(camera.projection)?;
         self.camera = Some(camera);
         Ok(())
     }
@@ -137,7 +155,13 @@ impl State {
         self.track_dirty |= self.tracks.seek_window(time, self.overlay.trail_window_us);
     }
 
-    fn flags(&self, camera: &KybgCamera, world: Option<&World>) -> u32 {
+    pub fn clear_tracks(&mut self) {
+        self.tracks = TrackBuffer::default();
+        self.track_dirty = true;
+        self.track_epoch += 1;
+    }
+
+    fn flags(&self, camera: &KybgCamera, world: Option<&WorldSnapshot>) -> u32 {
         let Some(old) = &self.cached else {
             return SCENE | TRACK;
         };
@@ -155,10 +179,11 @@ impl State {
         }
     }
 
-    fn submit(&mut self, world: Option<&World>, gpu: &mut dyn Renderer) -> Api<(i32, u32)> {
-        if self.pending && gpu.ready()? {
-            self.pending = false;
-            self.completed += 1;
+    fn submit(&mut self, world: Option<&WorldSnapshot>, gpu: &mut dyn Renderer) -> Api<(i32, u32)> {
+        if self.in_flight > 0 {
+            let done = gpu.poll_completed()?.min(self.in_flight);
+            self.in_flight -= done;
+            self.completed += done as u64;
         }
         let Some(camera) = self.camera else {
             return Ok((KYBG_PENDING, 0));
@@ -168,7 +193,7 @@ impl State {
             world,
             flags: self.flags(&camera, world),
         };
-        if self.pending {
+        if self.in_flight >= gpu.max_in_flight() {
             return Ok((KYBG_PENDING, frame.flags | IN_FLIGHT));
         }
         if self.size.contains(&0) || frame.flags == 0 {
@@ -183,19 +208,21 @@ impl State {
             }
         };
         let flags = frame.flags;
+        let streaming = gpu.has_pending_work();
         if flags & SCENE != 0 {
-            self.cached = Some(key(&camera, frame.state.size, frame.world));
+            self.cached = (!streaming).then(|| key(&camera, frame.state.size, frame.world));
         }
         self.bytes = bytes;
         self.track_dirty = false;
         self.overlay_dirty = false;
-        self.pending = true;
-        Ok((KYBG_OK, flags | IN_FLIGHT))
+        self.in_flight += 1;
+        let extra = if streaming { STREAMING } else { 0 };
+        Ok((KYBG_OK, flags | IN_FLIGHT | extra))
     }
 
     pub fn present(
         &mut self,
-        world: Option<&World>,
+        world: Option<&WorldSnapshot>,
         gpu: &mut dyn Renderer,
     ) -> Api<(i32, KybgFrameStatus)> {
         let (code, flags) = self.submit(world, gpu)?;

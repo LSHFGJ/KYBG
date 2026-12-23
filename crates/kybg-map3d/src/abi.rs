@@ -4,6 +4,7 @@ use std::ffi::c_char;
 pub const KYBG_OK: i32 = 0;
 pub const KYBG_PENDING: i32 = 1;
 pub const KYBG_IDLE: i32 = 2;
+pub const KYBG_FRAME_STREAMING: u32 = 8;
 pub const KYBG_INVALID: i32 = -1;
 pub const KYBG_FORMAT: i32 = -2;
 pub const KYBG_PANIC: i32 = -3;

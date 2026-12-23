@@ -77,14 +77,22 @@ func TestMap3DIndependentClockAndFrameTick(t *testing.T) {
 	if clock.position != 3*time.Minute {
 		t.Fatalf("seek: want 3m, got %v", clock.position)
 	}
+}
 
-	if needsMap3DFrameTick(false, map3d.Idle) {
+func TestNeedsMap3DFrameTick(t *testing.T) {
+	if needsMap3DFrameTick(false, map3d.Idle, 0) {
 		t.Fatal("paused + Idle must not schedule timer ticks")
 	}
-	if !needsMap3DFrameTick(false, map3d.Pending) {
+	if !needsMap3DFrameTick(false, map3d.Pending, 0) {
 		t.Fatal("Pending must schedule frame tick")
 	}
-	if !needsMap3DFrameTick(true, map3d.Idle) {
+	if !needsMap3DFrameTick(true, map3d.Idle, 0) {
 		t.Fatal("playing must schedule frame tick")
+	}
+	if !needsMap3DFrameTick(false, map3d.Idle, map3d.FrameStreaming) {
+		t.Fatal("FrameStreaming must schedule frame tick")
+	}
+	if needsMap3DFrameTick(false, map3d.Idle, map3d.FrameInFlight) {
+		t.Fatal("FrameInFlight without Pending or FrameStreaming must not schedule tick")
 	}
 }

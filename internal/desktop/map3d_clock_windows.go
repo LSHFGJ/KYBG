@@ -94,6 +94,6 @@ func clampMatchTime(value, duration time.Duration) time.Duration {
 	return value
 }
 
-func needsMap3DFrameTick(playing bool, presentStatus map3d.Status) bool {
-	return playing || presentStatus == map3d.Pending
+func needsMap3DFrameTick(playing bool, presentStatus map3d.Status, frameFlags uint32) bool {
+	return playing || presentStatus == map3d.Pending || (frameFlags&map3d.FrameStreaming) != 0
 }
