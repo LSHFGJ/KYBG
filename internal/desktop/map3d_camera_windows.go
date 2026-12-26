@@ -200,10 +200,15 @@ func map3dProjectionMatrix(widthPx, heightPx uint32, distance float64) [16]float
 }
 
 func map3dVisibleRoles(hideRoofs bool) uint16 {
+	roles := map3d.RoleSolids | map3d.RoleWater
 	if hideRoofs {
-		return map3d.RoleSolids &^ (1 << map3dRoofRoleBit)
+		return roles &^ (1 << map3dRoofRoleBit)
 	}
-	return map3d.RoleSolids
+	return roles
+}
+
+func map3dLOSRoles(hideRoofs bool) uint16 {
+	return map3dVisibleRoles(hideRoofs) & map3d.RoleSolids
 }
 
 func map3dFloorValue(label string) int16 {

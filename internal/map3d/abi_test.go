@@ -87,7 +87,10 @@ func TestABIMasks(t *testing.T) {
 	if got != [10]uint32{1, 2, 4, 1, 2, 4, 1, 2, 4, 8} {
 		t.Fatal(got)
 	}
-	if RoleSolids != 0x01ff || FloorAny != 32767 || FloorUnlevelled != -32768 {
-		t.Fatal("invalid role or floor")
+	if RoleSolids != 0x01ff || RoleWater != 1<<9 || RoleSolids&RoleWater != 0 {
+		t.Fatal("invalid role mask")
+	}
+	if FloorAny != 32767 || FloorUnlevelled != -32768 {
+		t.Fatal("invalid floor")
 	}
 }

@@ -21,7 +21,7 @@ const BALCONY: [f32; 3] = [0.42, 0.40, 0.37];
 const YARD: [f32; 3] = [0.23, 0.24, 0.22];
 const ROCK: [f32; 3] = [0.20, 0.22, 0.24];
 const DECK: [f32; 3] = [0.28, 0.23, 0.18];
-const DSM: [f32; 3] = [0.16, 0.24, 0.22];
+const WATER: [f32; 3] = [0.038, 0.165, 0.235];
 const INFERRED: [f32; 3] = [0.30, 0.31, 0.29];
 const OFFICIAL_MAP: [f32; 3] = [0.21, 0.24, 0.21];
 
@@ -36,7 +36,7 @@ const fn roles(roof: [f32; 3], wall: [f32; 3], rock: [f32; 3]) -> [[f32; 3]; ROL
         YARD,
         rock,
         DECK,
-        DSM,
+        WATER,
         INFERRED,
         OFFICIAL_MAP,
     ]

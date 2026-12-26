@@ -211,7 +211,7 @@ func (a *app) maybeUpdateMap3DLOS(gameTime time.Duration) {
 	if !m.losEnabled || m.world == nil || m.loaded == nil || m.loaded.sampler == nil {
 		return
 	}
-	roles := map3dVisibleRoles(m.camera.hideRoofs)
+	roles := map3dLOSRoles(m.camera.hideRoofs)
 	floor := m.camera.visibleFloor()
 	if !m.canProbeLOS(gameTime, roles, floor) {
 		return

@@ -18,6 +18,7 @@ const (
 	ErrUnsupported Status = -7
 
 	RoleSolids      uint16 = 0x01ff
+	RoleWater       uint16 = 1 << 9
 	FloorAny        int16  = 32767
 	FloorUnlevelled int16  = -32768
 
