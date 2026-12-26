@@ -167,16 +167,22 @@ Surface meshPS(Vertex v) {
     if (role == 0) {
         color = terrainColor(v.worldPos, v.uv, fw, pixM);
     } else if (role == 9) {
-        n = waterNormal(n, v.worldPos.xz, pixM);
+        float3 upView = normalize(rotate(float3(0.0, 1.0, 0.0)));
+        if (dot(upView, eye) < 0.0) upView = -upView;
+        n = waterNormal(upView, v.worldPos.xz, pixM);
         float3 viewDir = eye * rsqrt(max(1e-20, dot(eye, eye)));
         color = waterColor(v.worldPos, dot(n, viewDir), pixM);
     } else if (role <= 10) {
         float sg = detailGrain(v.worldPos.xz + v.worldPos.y * 0.73, pixM, 1.6);
         color *= 1.0 + sg * 0.08;
+        if (role == 8 && seaParams.w > 0.5 && v.worldPos.w > 0.65) {
+            float3 sat = pow(max(basemapTex.Sample(basemapSamp, v.uv).rgb, 1e-5), 0.78) * 1.24;
+            color = lerp(color, sat, 0.70);
+        }
     }
     Surface s;
     s.normal = float4(0.5 + 0.5 * n, 1);
-    s.albedo = float4(color, 1);
+    s.albedo = float4(color, role == 9 ? 0.5 : 1.0);
     return s;
 }
 

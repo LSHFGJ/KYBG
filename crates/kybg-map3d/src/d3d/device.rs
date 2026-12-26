@@ -11,6 +11,7 @@ pub struct Device {
     pub readonly: ID3D11DepthStencilState,
     constants: ID3D11Buffer,
     raster: ID3D11RasterizerState,
+    pub raster_biased: ID3D11RasterizerState,
 }
 
 fn hardware() -> Win<ID3D11Device> {
@@ -66,10 +67,19 @@ impl Device {
         let ctx = unsafe { raw.GetImmediateContext()? };
         let adapter = unsafe { raw.cast::<IDXGIDevice>()?.GetAdapter()? };
         let cap = cap(&adapter, desc.video_cap_bytes);
-        let (mut raster, mut constants) = (None, None);
+        let (mut raster, mut raster_biased, mut constants) = (None, None, None);
         let mode = D3D11_RASTERIZER_DESC {
             FillMode: D3D11_FILL_SOLID,
             CullMode: D3D11_CULL_NONE,
+            DepthClipEnable: true.into(),
+            ..Default::default()
+        };
+        let biased_mode = D3D11_RASTERIZER_DESC {
+            FillMode: D3D11_FILL_SOLID,
+            CullMode: D3D11_CULL_NONE,
+            DepthBias: -32,
+            DepthBiasClamp: -0.002,
+            SlopeScaledDepthBias: -1.25,
             DepthClipEnable: true.into(),
             ..Default::default()
         };
@@ -82,6 +92,7 @@ impl Device {
         };
         unsafe {
             raw.CreateRasterizerState(&mode, Some(&mut raster))?;
+            raw.CreateRasterizerState(&biased_mode, Some(&mut raster_biased))?;
             raw.CreateBuffer(&uniform, None, Some(&mut constants))?;
         }
         Ok(Self {
@@ -91,8 +102,18 @@ impl Device {
             readonly: depth_readonly(&raw)?,
             raw,
             raster: required(raster)?,
+            raster_biased: required(raster_biased)?,
             constants: required(constants)?,
         })
+    }
+
+    pub fn set_depth_bias(&self, biased: bool) {
+        let state = if biased {
+            &self.raster_biased
+        } else {
+            &self.raster
+        };
+        unsafe { self.ctx.RSSetState(state) };
     }
 
     pub fn begin(&self) {

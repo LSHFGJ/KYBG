@@ -43,11 +43,13 @@ impl OverviewMesh {
             if last_role != Some(batch.role) {
                 super::mesh::set_material(&mut data, biome, batch.role);
                 gpu.uniform(&data);
+                gpu.set_depth_bias(batch.role == 8 || batch.role == 9);
                 last_role = Some(batch.role);
             }
             for range in runs {
                 draw_indexed(gpu, &range);
             }
         }
+        gpu.set_depth_bias(false);
     }
 }
