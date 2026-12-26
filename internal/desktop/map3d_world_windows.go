@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	map3dWorldBudgetBytes = 256 << 20
+	map3dWorldBudgetBytes = 1024 << 20
 	map3dEyeHeightMetres  = 1.6
 	map3dLOSInterval      = 50 * time.Millisecond
 )
