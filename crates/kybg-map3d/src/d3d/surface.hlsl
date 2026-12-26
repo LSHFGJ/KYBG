@@ -182,8 +182,10 @@ float4 shadePS(float4 pos : SV_Position) : SV_Target {
     }
     Guide g;
     g.position = reconstructAt(p, centerDepth);
+    float4 alb = albedo[p];
+    bool isWaterMesh = alb.a < 0.75;
     float relY = skyHorizon.w + dot(g.position, viewUp);
-    if (seaActive && relY < 0.0) {
+    if (seaActive && !isWaterMesh && relY < -0.04) {
         float dist = length(g.position);
         float3 rayDir = dist > 1e-4 ? (g.position / dist) : normalize(reconstructAt(p, 0.5));
         float down = max(1e-4, -dot(rayDir, viewUp));
@@ -199,7 +201,7 @@ float4 shadePS(float4 pos : SV_Position) : SV_Target {
     float hemi = 0.5 + 0.5 * g.normal.y;
     float3 ambient = lerp(float3(0.42, 0.44, 0.48), float3(0.58, 0.64, 0.74), hemi) * ao;
     float3 sun = float3(1.04, 0.98, 0.89) * direct;
-    float3 rgb = albedo[p].rgb * (ambient + sun);
+    float3 rgb = alb.rgb * (ambient + sun);
     rgb = lerp(rgb, float3(0.035, 0.050, 0.068), edge);
     float fogStart = max(850.0, seaView.w);
     float fog = smoothstep(fogStart, fogStart * 3.8, length(g.position)) * 0.58;

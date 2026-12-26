@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	map3dWorldBudgetBytes = 256 << 20
+	map3dWorldBudgetBytes = 1024 << 20
 	map3dEyeHeightMetres  = 1.6
 	map3dLOSInterval      = 50 * time.Millisecond
 )
@@ -211,7 +211,7 @@ func (a *app) maybeUpdateMap3DLOS(gameTime time.Duration) {
 	if !m.losEnabled || m.world == nil || m.loaded == nil || m.loaded.sampler == nil {
 		return
 	}
-	roles := map3dVisibleRoles(m.camera.hideRoofs)
+	roles := map3dLOSRoles(m.camera.hideRoofs)
 	floor := m.camera.visibleFloor()
 	if !m.canProbeLOS(gameTime, roles, floor) {
 		return

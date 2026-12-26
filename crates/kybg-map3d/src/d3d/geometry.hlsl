@@ -123,6 +123,34 @@ float3 terrainColor(float4 worldPos, float2 uv, float fw, float pixM) {
     return color * (1.0 + grain);
 }
 
+float3 waterNormal(float3 n, float2 worldXZ, float pixM) {
+    float fade = saturate(1.0 - pixM * 0.28);
+    if (fade <= 0.001) return n;
+    const float eps = 0.25;
+    float2 p0 = worldXZ * 0.09;
+    float2 p1 = worldXZ * 0.31 + float2(11.7, 5.3);
+    float c0 = vnoise(p0);
+    float c1 = vnoise(p1);
+    float dx = ((vnoise(p0 + float2(eps * 0.09, 0.0)) - c0) * 0.65
+              + (vnoise(p1 + float2(eps * 0.31, 0.0)) - c1) * 0.35) / eps;
+    float dz = ((vnoise(p0 + float2(0.0, eps * 0.09)) - c0) * 0.65
+              + (vnoise(p1 + float2(0.0, eps * 0.31)) - c1) * 0.35) / eps;
+    float3 pert = rotate(float3(-dx, 0.0, -dz)) * (0.45 * fade);
+    return normalize(n + pert);
+}
+
+float3 waterColor(float4 worldPos, float ndv, float pixM) {
+    float3 shallow = float3(0.052, 0.210, 0.285);
+    float3 deep = float3(0.017, 0.072, 0.135);
+    float body = vnoise(worldPos.xz * 0.018);
+    float3 base = lerp(deep, shallow, saturate(0.28 + 0.58 * body));
+    float wave = detailGrain(worldPos.xz, pixM, 0.16) * 0.16
+               + detailGrain(worldPos.xz, pixM, 0.62) * 0.09;
+    base *= 1.0 + wave;
+    float fresnel = pow(max(1.0 - saturate(ndv), 1e-5), 3.6) * 0.36;
+    return lerp(base, float3(0.11, 0.24, 0.32), fresnel);
+}
+
 Surface meshPS(Vertex v) {
     float fw = max(fwidth(v.worldPos.y), 1e-4);
     float pixM = max(length(fwidth(v.worldPos.xz)), 1e-4);
@@ -138,13 +166,23 @@ Surface meshPS(Vertex v) {
     float3 color = material.rgb;
     if (role == 0) {
         color = terrainColor(v.worldPos, v.uv, fw, pixM);
+    } else if (role == 9) {
+        float3 upView = normalize(rotate(float3(0.0, 1.0, 0.0)));
+        if (dot(upView, eye) < 0.0) upView = -upView;
+        n = waterNormal(upView, v.worldPos.xz, pixM);
+        float3 viewDir = eye * rsqrt(max(1e-20, dot(eye, eye)));
+        color = waterColor(v.worldPos, dot(n, viewDir), pixM);
     } else if (role <= 10) {
         float sg = detailGrain(v.worldPos.xz + v.worldPos.y * 0.73, pixM, 1.6);
         color *= 1.0 + sg * 0.08;
+        if (role == 8 && seaParams.w > 0.5 && v.worldPos.w > 0.65) {
+            float3 sat = pow(max(basemapTex.Sample(basemapSamp, v.uv).rgb, 1e-5), 0.78) * 1.24;
+            color = lerp(color, sat, 0.70);
+        }
     }
     Surface s;
     s.normal = float4(0.5 + 0.5 * n, 1);
-    s.albedo = float4(color, 1);
+    s.albedo = float4(color, role == 9 ? 0.5 : 1.0);
     return s;
 }
 

@@ -59,7 +59,7 @@ var map3dRoleNames = [12]string{
 	"yard",
 	"rock",
 	"deck",
-	"dsm",
+	"water",
 	"inferred",
 	"official_map",
 }

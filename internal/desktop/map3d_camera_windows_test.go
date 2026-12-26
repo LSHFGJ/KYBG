@@ -64,11 +64,20 @@ func TestMap3DCameraOrthonormalAndProjection(t *testing.T) {
 }
 
 func TestMap3DRoleBitmaskAndFloors(t *testing.T) {
-	if got := map3dVisibleRoles(false); got != map3d.RoleSolids {
-		t.Fatalf("visible roles default: want 0x%04x, got 0x%04x", map3d.RoleSolids, got)
+	if got := map3dVisibleRoles(false); got != 0x03ff {
+		t.Fatalf("visible roles default: want 0x03ff, got 0x%04x", got)
 	}
-	if got := map3dVisibleRoles(true); got != 0x01f7 {
-		t.Fatalf("visible roles hide roofs: want 0x01f7, got 0x%04x", got)
+	if got := map3dVisibleRoles(true); got != 0x03f7 {
+		t.Fatalf("visible roles hide roofs: want 0x03f7, got 0x%04x", got)
+	}
+	if got := map3dLOSRoles(false); got != 0x01ff {
+		t.Fatalf("LOS roles default: want 0x01ff, got 0x%04x", got)
+	}
+	if got := map3dLOSRoles(true); got != 0x01f7 {
+		t.Fatalf("LOS roles hide roofs: want 0x01f7, got 0x%04x", got)
+	}
+	if got := map3dRoleName(9); got != "water" {
+		t.Fatalf("role 9 name: want %q, got %q", "water", got)
 	}
 	wantFloors := map[string]int16{
 		"All": map3d.FloorAny,

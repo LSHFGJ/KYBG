@@ -10,7 +10,8 @@ pub struct OverviewSpan {
 pub fn span_cell(name: &str) -> Option<Cell> {
     let rest = name
         .strip_prefix("Low_")
-        .or_else(|| name.strip_prefix("City_"))?;
+        .or_else(|| name.strip_prefix("City_"))
+        .or_else(|| name.strip_prefix("Water_"))?;
     let (x, z) = rest.split_once('_')?;
     Some(Cell(x.parse().ok()?, z.parse().ok()?))
 }
@@ -57,6 +58,7 @@ mod tests {
     fn overview_span_parsing_and_run_coalescing() {
         assert_eq!(Some(Cell(12, 3)), span_cell("Low_12_3"));
         assert_eq!(Some(Cell(0, 31)), span_cell("City_0_31"));
+        assert_eq!(Some(Cell(5, 9)), span_cell("Water_5_9"));
         assert_eq!(None, span_cell("Ground"));
         assert_eq!(None, span_cell("Low_12"));
         assert_eq!(None, span_cell("Low_a_3"));

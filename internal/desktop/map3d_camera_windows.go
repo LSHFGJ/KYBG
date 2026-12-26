@@ -22,8 +22,8 @@ const (
 	map3dWheelNotch      = 120.0
 	map3dScrollNotchDIP  = 99.0 // Windows default 3 lines * 33 DIPs/line
 	map3dFOVYDeg         = 48.0
-	map3dMinNear         = 0.5
-	map3dNearScale       = 0.002
+	map3dMinNear         = 0.6
+	map3dNearScale       = 0.02
 	map3dMinFar          = 2500.0
 	map3dFarScale        = 6.0
 	map3dRoofRoleBit     = 3
@@ -200,10 +200,15 @@ func map3dProjectionMatrix(widthPx, heightPx uint32, distance float64) [16]float
 }
 
 func map3dVisibleRoles(hideRoofs bool) uint16 {
+	roles := map3d.RoleSolids | map3d.RoleWater
 	if hideRoofs {
-		return map3d.RoleSolids &^ (1 << map3dRoofRoleBit)
+		return roles &^ (1 << map3dRoofRoleBit)
 	}
-	return map3d.RoleSolids
+	return roles
+}
+
+func map3dLOSRoles(hideRoofs bool) uint16 {
+	return map3dVisibleRoles(hideRoofs) & map3d.RoleSolids
 }
 
 func map3dFloorValue(label string) int16 {
