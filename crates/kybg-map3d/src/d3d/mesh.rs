@@ -109,7 +109,7 @@ impl Mesh {
             if last_role != Some(batch.role) {
                 set_material(&mut data, biome, batch.role);
                 gpu.uniform(&data);
-                gpu.set_depth_bias(batch.role == 8 || batch.role == 9);
+                gpu.set_depth_bias(batch.role == 8);
                 last_role = Some(batch.role);
             }
             draw_indexed(gpu, &batch.triangles);
