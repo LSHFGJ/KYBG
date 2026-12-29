@@ -77,9 +77,9 @@ impl Device {
         let biased_mode = D3D11_RASTERIZER_DESC {
             FillMode: D3D11_FILL_SOLID,
             CullMode: D3D11_CULL_NONE,
-            DepthBias: -32,
-            DepthBiasClamp: -0.002,
-            SlopeScaledDepthBias: -1.25,
+            DepthBias: -24,
+            DepthBiasClamp: -0.00005,
+            SlopeScaledDepthBias: -1.0,
             DepthClipEnable: true.into(),
             ..Default::default()
         };
