@@ -179,8 +179,8 @@ func TestRecoilPattern(t *testing.T) {
 	if len(p1) != spec.DefaultBurstRounds || p1[5] != p2[5] {
 		t.Fatalf("burst pattern must be deterministic with DefaultBurstRounds")
 	}
-	if p1[0].PitchKickDeg <= p1[1].PitchKickDeg || pc[0].PitchKickDeg >= p1[0].PitchKickDeg {
-		t.Fatalf("first-shot/crouch scaling invalid: stand0=%v stand1=%v crouch0=%v", p1[0].PitchKickDeg, p1[1].PitchKickDeg, pc[0].PitchKickDeg)
+	if p1[1].PitchKickDeg <= p1[0].PitchKickDeg || p1[10].PitchKickDeg <= p1[1].PitchKickDeg || pc[0].PitchKickDeg >= p1[0].PitchKickDeg {
+		t.Fatalf("PUBG recoil curve ramp/crouch invalid: stand0=%v stand1=%v stand10=%v crouch0=%v", p1[0].PitchKickDeg, p1[1].PitchKickDeg, p1[10].PitchKickDeg, pc[0].PitchKickDeg)
 	}
 	maxYaw := spec.HorizontalMaxDeg * spec.AttachmentHorizMult
 	for _, st := range p1 {

@@ -21,12 +21,16 @@ type ProfileOptions struct {
 }
 
 // SliderToLC converts a PUBG 0-100 sensitivity slider to LastConvertedMouseSensitivity.
+// When spec.MouseSensitivityCurve is populated, it evaluates PUBG's exact UE4 FRichCurve.
 func SliderToLC(spec PUBGSpec, slider float64) (float64, error) {
 	if err := validateSliderSpec(spec); err != nil {
 		return 0, err
 	}
 	if !isFinite(slider) || slider < pubgSensMin || slider > pubgSensMax {
 		return 0, ErrInvalidInput
+	}
+	if len(spec.MouseSensitivityCurve) >= 2 {
+		return EvalRichCurve(spec.MouseSensitivityCurve, slider), nil
 	}
 	return spec.SliderBaseLC * math.Pow(10, slider/spec.SliderDivisor), nil
 }
@@ -38,6 +42,9 @@ func LCToSlider(spec PUBGSpec, lc float64) (float64, error) {
 	}
 	if !isPositiveFinite(lc) {
 		return 0, ErrInvalidInput
+	}
+	if len(spec.MouseSensitivityCurve) >= 2 {
+		return InvertRichCurve(spec.MouseSensitivityCurve, lc, pubgSensMin, pubgSensMax), nil
 	}
 	raw := spec.SliderDivisor * math.Log10(lc/spec.SliderBaseLC)
 	return clampFloat(raw, pubgSensMin, pubgSensMax), nil
@@ -84,7 +91,14 @@ func CmPer360ToSlider(spec PUBGSpec, cmPer360, dpi, hfovDeg float64) (float64, f
 		return 0, 0, ErrInvalidInput
 	}
 	lc := (360.0 * CmPerInch) / denom
-	minLC, maxLC := spec.SliderBaseLC, spec.SliderBaseLC*math.Pow(10, pubgSensMax/spec.SliderDivisor)
+	minLC, err := SliderToLC(spec, pubgSensMin)
+	if err != nil {
+		return 0, 0, err
+	}
+	maxLC, err := SliderToLC(spec, pubgSensMax)
+	if err != nil {
+		return 0, 0, err
+	}
 	lc = clampFloat(lc, minLC, maxLC)
 	slider, err := LCToSlider(spec, lc)
 	if err != nil {

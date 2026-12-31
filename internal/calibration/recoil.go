@@ -54,25 +54,56 @@ func GenerateBurstPattern(weapon WeaponRecoilSpec, crouched bool, seed uint64) [
 		rng = defaultXORSeed
 	}
 	steps := make([]RecoilStep, rounds)
-	speedScale := recoilSpeedScale(weapon)
-	dirSign := 1.0
+	recoilVal, dirSign := 0.0, 1.0
+	dtSec := delayMs / 1000.0
 	for i := 0; i < rounds; i++ {
 		rng = xorshift64(rng)
 		mag := float64(rng>>11) / mantissa53Float
+		rng2 := xorshift64(rng)
+		varUnit := float64(rng2>>11)/mantissa53Float*2.0 - 1.0
 		dirSign = nextHorizontalDir(weapon, i, rng, dirSign)
-		yawKick := horizontalKickDeg(weapon, mag, dirSign) * crouchMult * attHoriz
-		vertMult := 1.0 + weapon.ClimbAccelPerShot*float64(i)
-		if i == 0 {
-			vertMult = weapon.FirstShotVertMult
-		}
+		pitchKick, horizAmp := sampleShotRecoil(weapon, i, recoilVal, varUnit)
 		steps[i] = RecoilStep{
 			ShotIndex:    i,
-			PitchKickDeg: weapon.VerticalKickDeg * speedScale * vertMult * crouchMult * attVert,
-			YawKickDeg:   yawKick,
+			PitchKickDeg: pitchKick * crouchMult * attVert,
+			YawKickDeg:   horizontalKickFromAmp(weapon, horizAmp, mag, dirSign) * crouchMult * attHoriz,
 			DelayMs:      delayMs,
 		}
+		recoilVal = advanceRecoilValue(weapon, recoilVal, dtSec)
 	}
 	return steps
+}
+
+func sampleShotRecoil(w WeaponRecoilSpec, shot int, recoilVal, varUnit float64) (float64, float64) {
+	if len(w.RecoilCurveVert) > 0 {
+		vert := EvalRichCurve(w.RecoilCurveVert, recoilVal)
+		if w.VerticalRecoilVariation > 0 {
+			vert *= 1.0 + varUnit*w.VerticalRecoilVariation
+		}
+		horiz := w.HorizontalMaxDeg
+		if len(w.RecoilCurveHoriz) > 0 {
+			horiz = EvalRichCurve(w.RecoilCurveHoriz, recoilVal)
+		}
+		return vert, horiz
+	}
+	vertMult := 1.0 + w.ClimbAccelPerShot*float64(shot)
+	if shot == 0 {
+		vertMult = w.FirstShotVertMult
+	}
+	return w.VerticalKickDeg * recoilSpeedScale(w) * vertMult, w.HorizontalMaxDeg
+}
+
+func advanceRecoilValue(w WeaponRecoilSpec, current, dtSec float64) float64 {
+	climb := w.RecoilValueClimb
+	if climb <= 0 {
+		climb = 0.65
+	}
+	next := current + climb - w.RecoilValueFall*dtSec
+	maxVal := w.VerticalRecoilMax
+	if maxVal <= 0 {
+		maxVal = 8.0
+	}
+	return clampFloat(next, 0, maxVal)
 }
 
 func recoilSpeedScale(w WeaponRecoilSpec) float64 {
@@ -98,10 +129,10 @@ func nextHorizontalDir(w WeaponRecoilSpec, shot int, rng uint64, cur float64) fl
 	return -1.0
 }
 
-func horizontalKickDeg(w WeaponRecoilSpec, mag, dirSign float64) float64 {
+func horizontalKickFromAmp(w WeaponRecoilSpec, amp, mag, dirSign float64) float64 {
 	minScalar := clampFloat(w.HorizontalMinScalar, 0.0, 0.95)
 	scaled := minScalar + (1.0-minScalar)*mag
-	return dirSign * scaled * w.HorizontalMaxDeg
+	return dirSign * scaled * amp
 }
 
 // EvaluateRecoilTiers scores candidate vertical multiplier tiers and recommends the best.
