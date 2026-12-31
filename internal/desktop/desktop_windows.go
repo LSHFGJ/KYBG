@@ -43,6 +43,8 @@ type app struct {
 	map3dPackDraft    string
 	map3dPackBrowsing bool
 	map3dPackStatus   string
+	calibrationOnly   bool
+	calLab            *calibrationLab
 	sig               appSignals
 }
 
@@ -53,6 +55,7 @@ type Options struct {
 	CaptureSettings autorecord.CaptureSettings
 	MaxBytes        uint64
 	ReserveBytes    uint64
+	CalibrationOnly bool
 }
 
 func Run(options Options) error {
@@ -65,8 +68,8 @@ func Run(options Options) error {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &app{pipe: options.Pipe, dir: options.RecordingDir, replayDir: options.ReplayDir, maxBytes: options.MaxBytes,
-		reserveBytes: options.ReserveBytes, ctx: ctx, cancel: cancel, done: make(chan struct{}),
-		map3dTexture: native.NewTexture()}
+		reserveBytes: options.ReserveBytes, calibrationOnly: options.CalibrationOnly, ctx: ctx, cancel: cancel,
+		done: make(chan struct{}), map3dTexture: native.NewTexture()}
 	a.captureSettings.Store(&settings)
 	a.reviewFont = loadReviewFont()
 	mygo.Theme.SetSource(mygo.ThemeDark)
@@ -96,6 +99,10 @@ func (a *app) saveCaptureSettings(settings autorecord.CaptureSettings) error {
 }
 
 func (a *app) open() {
+	if a.calibrationOnly {
+		a.openCalibrationLab()
+		return
+	}
 	a.heading = locales.RecorderConnecting()
 	a.detail = locales.RecorderChecking()
 	a.auto = autorecord.Status{State: "waiting", Detail: "Preparing automatic recording..."}
@@ -114,6 +121,9 @@ func (a *app) open() {
 	})
 	a.window.OnClosed(func() {
 		a.closed = true
+		if a.calLab != nil && a.calLab.win != nil && !a.calLab.win.IsDestroyed() {
+			a.calLab.win.Close()
+		}
 		a.closeReview()
 		a.cancel()
 	})

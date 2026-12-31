@@ -29,6 +29,7 @@ func main() {
 
 func run() error {
 	status := flag.Bool("status", false, "Print recorder status as JSON")
+	calibrationMode := flag.Bool("calibration", false, "Open the offline Calibration Lab window directly")
 	playback := reviewFlags()
 	pipe := flag.String("pipe-name", "", "Recorder pipe leaf")
 	dir := flag.String("recordings-dir", os.Getenv("KYBG_RECORDING_DIR"), "Recordings directory (default: Videos/KYBG; or KYBG_RECORDING_DIR)")
@@ -67,7 +68,7 @@ func run() error {
 	}
 	return desktop.Run(desktop.Options{
 		Pipe: *pipe, RecordingDir: *dir, ReplayDir: replayDir, MaxBytes: *maxStorage * gib, ReserveBytes: 2 * gib,
-		CaptureSettings: capture,
+		CaptureSettings: capture, CalibrationOnly: *calibrationMode,
 	})
 }
 
