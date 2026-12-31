@@ -67,15 +67,22 @@ func (a *app) reviewHistoryFooter(widthVal *ui.Memo[float32]) {
 			s.Gap(sunbeam.SpaceUnit),
 		).Children(func() {
 			accountWidth := ui.NewMemo(func() float32 {
-				return max(0, widthVal.Get()-reviewRecorderTriggerWidth-2*reviewSettingsSize-6*sunbeam.SpaceUnit)
+				return max(0, widthVal.Get()-reviewRecorderTriggerWidth-3*reviewSettingsSize-7*sunbeam.SpaceUnit)
 			})
 			a.reviewAccountSelector(accountWidth)
 			ui.Spacer().Style(s.Grow(1))
 			a.reviewRecorderStatusControl()
+			a.reviewCalibrationButton()
 			a.reviewImportButton()
 			a.reviewSettingsButton()
 		})
 	})
+}
+
+func (a *app) reviewCalibrationButton() {
+	trigger := sunbeam.IconButton(calCrosshairSVG, "Calibration Lab")
+	reviewFooterIconStyle(trigger)
+	trigger.OnClick(a.openCalibrationLab)
 }
 
 func reviewFooterIconStyle(button ui.Element) {
