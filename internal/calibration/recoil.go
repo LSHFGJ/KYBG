@@ -54,21 +54,54 @@ func GenerateBurstPattern(weapon WeaponRecoilSpec, crouched bool, seed uint64) [
 		rng = defaultXORSeed
 	}
 	steps := make([]RecoilStep, rounds)
+	speedScale := recoilSpeedScale(weapon)
+	dirSign := 1.0
 	for i := 0; i < rounds; i++ {
 		rng = xorshift64(rng)
-		unit := float64(rng>>11)/mantissa53Float*2.0 - 1.0
+		mag := float64(rng>>11) / mantissa53Float
+		dirSign = nextHorizontalDir(weapon, i, rng, dirSign)
+		yawKick := horizontalKickDeg(weapon, mag, dirSign) * crouchMult * attHoriz
 		vertMult := 1.0 + weapon.ClimbAccelPerShot*float64(i)
 		if i == 0 {
 			vertMult = weapon.FirstShotVertMult
 		}
 		steps[i] = RecoilStep{
 			ShotIndex:    i,
-			PitchKickDeg: weapon.VerticalKickDeg * vertMult * crouchMult * attVert,
-			YawKickDeg:   unit * weapon.HorizontalMaxDeg * crouchMult * attHoriz,
+			PitchKickDeg: weapon.VerticalKickDeg * speedScale * vertMult * crouchMult * attVert,
+			YawKickDeg:   yawKick,
 			DelayMs:      delayMs,
 		}
 	}
 	return steps
+}
+
+func recoilSpeedScale(w WeaponRecoilSpec) float64 {
+	if !isPositiveFinite(w.RecoilSpeedVertical) {
+		return 1.0
+	}
+	return clampFloat(w.RecoilSpeedVertical/12.0, 0.75, 1.50)
+}
+
+func nextHorizontalDir(w WeaponRecoilSpec, shot int, rng uint64, cur float64) float64 {
+	switchEvery := w.BulletsPerSwitch
+	if switchEvery <= 0 {
+		switchEvery = 1
+	}
+	if shot%switchEvery != 0 {
+		return cur
+	}
+	bias := clampFloat(0.5+w.HorizontalTendency*0.5, 0.15, 0.85)
+	roll := float64((rng>>20)&0xFFFF) / 65535.0
+	if roll < bias {
+		return 1.0
+	}
+	return -1.0
+}
+
+func horizontalKickDeg(w WeaponRecoilSpec, mag, dirSign float64) float64 {
+	minScalar := clampFloat(w.HorizontalMinScalar, 0.0, 0.95)
+	scaled := minScalar + (1.0-minScalar)*mag
+	return dirSign * scaled * w.HorizontalMaxDeg
 }
 
 // EvaluateRecoilTiers scores candidate vertical multiplier tiers and recommends the best.

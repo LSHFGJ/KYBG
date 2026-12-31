@@ -17,8 +17,9 @@ type ScopeSpec struct {
 }
 
 // WeaponRecoilSpec holds data-driven recoil parameters for 3D burst drills.
-// Defaults are community-calibrated baselines and can be overridden with
-// patch-exact unpacked PUBG JSON data via LoadPUBGSpecFile.
+// Defaults are calibrated from unpacked PUBG 2026-12 WeaponGunData,
+// WeaponTrajectoryData (RecoilConfig), and AttachmentData values and can be
+// overridden via LoadPUBGSpecFile.
 type WeaponRecoilSpec struct {
 	ID                     string  `json:"id"`
 	Name                   string  `json:"name"`
@@ -27,6 +28,11 @@ type WeaponRecoilSpec struct {
 	FirstShotVertMult      float64 `json:"first_shot_vert_mult"`
 	VerticalKickDeg        float64 `json:"vertical_kick_deg"`
 	HorizontalMaxDeg       float64 `json:"horizontal_max_deg"`
+	HorizontalTendency     float64 `json:"horizontal_tendency,omitempty"`
+	HorizontalMinScalar    float64 `json:"horizontal_min_scalar,omitempty"`
+	BulletsPerSwitch       int     `json:"bullets_per_switch,omitempty"`
+	RecoilSpeedVertical    float64 `json:"recoil_speed_vertical,omitempty"`
+	RecoverySpeedVertical  float64 `json:"recovery_speed_vertical,omitempty"`
 	ClimbAccelPerShot      float64 `json:"climb_accel_per_shot"`
 	CrouchRecoilMultiplier float64 `json:"crouch_recoil_multiplier"`
 	AttachmentVertMult     float64 `json:"attachment_vert_mult"`
@@ -34,7 +40,7 @@ type WeaponRecoilSpec struct {
 	DefaultBurstRounds     int     `json:"default_burst_rounds"`
 }
 
-// MovementSpec holds realistic PUBG movement speeds for 3D tracking drills.
+// MovementSpec holds PUBG movement speeds and character dimensions for 3D drills.
 type MovementSpec struct {
 	StrafeSpeedMPS  float64 `json:"strafe_speed_mps"`
 	SprintSpeedMPS  float64 `json:"sprint_speed_mps"`
@@ -58,23 +64,23 @@ type PUBGSpec struct {
 	VerticalTiers []float64                   `json:"vertical_tiers"`
 }
 
-// DefaultPUBGSpec returns verified PUBG baseline engine parameters.
+// DefaultPUBGSpec returns verified PUBG 2026-12 engine parameters.
 func DefaultPUBGSpec() PUBGSpec {
 	return PUBGSpec{
-		Source:        "baseline_verified_pubg_ue4",
+		Source:        "pubg_ue4_2026_12_verified",
 		InputYawScale: 2.5,
-		BaseFOVRef:    90.0,
+		BaseFOVRef:    1.0 / 0.011110, // DefaultInput.ini FOVScale=0.011110
 		SliderBaseLC:  0.002,
 		SliderDivisor: 50.0,
 		Scopes:        defaultScopeSpecs(),
 		Weapons:       defaultWeaponSpecs(),
 		Movement: MovementSpec{
-			StrafeSpeedMPS:  4.2,
-			SprintSpeedMPS:  6.3,
-			VehicleSpeedMPS: 22.0,
-			StandHeightM:    1.78,
+			StrafeSpeedMPS:  4.50, // 600 cm/s * 0.75 (Curve_Move_Stand_Run @ 90 deg)
+			SprintSpeedMPS:  6.00, // PlayerPawn_v2 base run/sprint 600 cm/s
+			VehicleSpeedMPS: 25.0, // Typical UAZ/Dacia combat cruise ~90 km/h
+			StandHeightM:    1.80, // CollisionCylinder CapsuleHalfHeight 90 cm
 			HeadRadiusM:     0.115,
-			TorsoWidthM:     0.46,
+			TorsoWidthM:     0.44, // Hit_Stand CapsuleRadius 44 cm
 			TorsoHeightM:    0.72,
 		},
 		VerticalTiers: []float64{1.00, 1.10, 1.20},
@@ -84,14 +90,14 @@ func DefaultPUBGSpec() PUBGSpec {
 func defaultScopeSpecs() map[ScopeType]ScopeSpec {
 	return map[ScopeType]ScopeSpec{
 		ScopeGeneral:    {Scope: ScopeGeneral, ININame: "Normal", UsesPlayerFOV: true, ProHybridBoost: 1.00},
-		ScopeTargeting:  {Scope: ScopeTargeting, ININame: "Targeting", UsesPlayerFOV: true, TargetingFOVRatio: 0.875, ProHybridBoost: 1.00},
+		ScopeTargeting:  {Scope: ScopeTargeting, ININame: "Targeting", FixedHFOVDeg: 60.0, ProHybridBoost: 1.00},
 		ScopeIronRedDot: {Scope: ScopeIronRedDot, ININame: "Scoping", FixedHFOVDeg: 70.0, ProHybridBoost: 1.00},
 		Scope2x:         {Scope: Scope2x, ININame: "Scope2X", FixedHFOVDeg: 40.0, ProHybridBoost: 1.03},
-		Scope3x:         {Scope: Scope3x, ININame: "Scope3X", FixedHFOVDeg: 26.67, ProHybridBoost: 1.08},
+		Scope3x:         {Scope: Scope3x, ININame: "Scope3X", FixedHFOVDeg: 26.666666, ProHybridBoost: 1.08},
 		Scope4x:         {Scope: Scope4x, ININame: "Scope4X", FixedHFOVDeg: 19.0, ProHybridBoost: 1.10},
-		Scope6x:         {Scope: Scope6x, ININame: "Scope6X", FixedHFOVDeg: 13.33, MinZoomHFOVDeg: 26.67, ProHybridBoost: 1.06},
-		Scope8x:         {Scope: Scope8x, ININame: "Scope8X", FixedHFOVDeg: 10.0, MinZoomHFOVDeg: 19.0, ProHybridBoost: 1.00},
-		Scope15x:        {Scope: Scope15x, ININame: "Scope15X", FixedHFOVDeg: 6.66, MinZoomHFOVDeg: 13.33, ProHybridBoost: 1.00},
+		Scope6x:         {Scope: Scope6x, ININame: "Scope6X", FixedHFOVDeg: 13.333333, MinZoomHFOVDeg: 26.666699, ProHybridBoost: 1.06},
+		Scope8x:         {Scope: Scope8x, ININame: "Scope8X", FixedHFOVDeg: 10.0, MinZoomHFOVDeg: 20.0, ProHybridBoost: 1.00},
+		Scope15x:        {Scope: Scope15x, ININame: "Scope15X", FixedHFOVDeg: 6.666667, MinZoomHFOVDeg: 13.333334, ProHybridBoost: 1.00},
 	}
 }
 
@@ -99,23 +105,38 @@ func defaultWeaponSpecs() map[string]WeaponRecoilSpec {
 	return map[string]WeaponRecoilSpec{
 		"beryl": {
 			ID: "beryl", Name: "Beryl M762 (Comp + Vert)",
-			RPM: 700, MagazineSize: 40, FirstShotVertMult: 1.75,
-			VerticalKickDeg: 0.62, HorizontalMaxDeg: 0.24, ClimbAccelPerShot: 0.014,
-			CrouchRecoilMultiplier: 0.78, AttachmentVertMult: 0.72, AttachmentHorizMult: 0.85,
+			RPM: 60.0 / 0.085714, MagazineSize: 40, FirstShotVertMult: 1.65,
+			VerticalKickDeg: 0.65, HorizontalMaxDeg: 0.28,
+			HorizontalTendency: -0.10, HorizontalMinScalar: 0.50, BulletsPerSwitch: 2,
+			RecoilSpeedVertical: 16.5, RecoverySpeedVertical: 8.2, ClimbAccelPerShot: 0.016,
+			CrouchRecoilMultiplier: 0.88, AttachmentVertMult: 0.7225, AttachmentHorizMult: 0.90,
 			DefaultBurstRounds: 16,
 		},
 		"aug": {
 			ID: "aug", Name: "AUG A3 (Comp + Vert)",
-			RPM: 720, MagazineSize: 40, FirstShotVertMult: 1.50,
-			VerticalKickDeg: 0.50, HorizontalMaxDeg: 0.19, ClimbAccelPerShot: 0.010,
-			CrouchRecoilMultiplier: 0.80, AttachmentVertMult: 0.72, AttachmentHorizMult: 0.85,
+			RPM: 60.0 / 0.083333, MagazineSize: 40, FirstShotVertMult: 1.45,
+			VerticalKickDeg: 0.65, HorizontalMaxDeg: 0.22,
+			HorizontalTendency: -0.05, HorizontalMinScalar: 0.40, BulletsPerSwitch: 2,
+			RecoilSpeedVertical: 10.0, RecoverySpeedVertical: 6.0, ClimbAccelPerShot: 0.011,
+			CrouchRecoilMultiplier: 0.86, AttachmentVertMult: 0.7225, AttachmentHorizMult: 0.90,
+			DefaultBurstRounds: 16,
+		},
+		"hk416": {
+			ID: "hk416", Name: "M416 (Comp + Vert)",
+			RPM: 60.0 / 0.0857, MagazineSize: 40, FirstShotVertMult: 1.45,
+			VerticalKickDeg: 0.70, HorizontalMaxDeg: 0.23,
+			HorizontalTendency: -0.10, HorizontalMinScalar: 0.40, BulletsPerSwitch: 2,
+			RecoilSpeedVertical: 12.0, RecoverySpeedVertical: 7.0, ClimbAccelPerShot: 0.010,
+			CrouchRecoilMultiplier: 0.84, AttachmentVertMult: 0.7225, AttachmentHorizMult: 0.90,
 			DefaultBurstRounds: 16,
 		},
 		"mini14": {
-			ID: "mini14", Name: "Mini14 (Comp)",
-			RPM: 450, MagazineSize: 30, FirstShotVertMult: 1.25,
-			VerticalKickDeg: 0.78, HorizontalMaxDeg: 0.14, ClimbAccelPerShot: 0.005,
-			CrouchRecoilMultiplier: 0.82, AttachmentVertMult: 0.85, AttachmentHorizMult: 0.85,
+			ID: "mini14", Name: "Mini14 (SR Comp)",
+			RPM: 60.0 / 0.181818, MagazineSize: 30, FirstShotVertMult: 1.25,
+			VerticalKickDeg: 1.20, HorizontalMaxDeg: 0.18,
+			HorizontalTendency: 0.15, HorizontalMinScalar: 0.30, BulletsPerSwitch: 1,
+			RecoilSpeedVertical: 11.2, RecoverySpeedVertical: 9.0, ClimbAccelPerShot: 0.005,
+			CrouchRecoilMultiplier: 0.75, AttachmentVertMult: 0.80, AttachmentHorizMult: 0.80,
 			DefaultBurstRounds: 8,
 		},
 	}

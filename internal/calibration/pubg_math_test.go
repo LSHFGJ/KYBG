@@ -48,13 +48,16 @@ func TestSliderLCConversions(t *testing.T) {
 
 func TestSliderCmPer360AndRoundTrip(t *testing.T) {
 	spec := DefaultPUBGSpec()
+	// DefaultInput.ini FOVScale=0.011110 -> 0.02 * 2.5 * (90 * 0.011110) = 0.049995 deg/count.
+	wantYaw := 0.02 * 2.5 * (90.0 / spec.BaseFOVRef)
 	yaw, err := YawDegPerCount(spec, 50, 90)
-	if err != nil || !almostEqual(yaw, 0.05, 1e-9) {
-		t.Fatalf("YawDegPerCount = %v (err %v), want 0.05", yaw, err)
+	if err != nil || !almostEqual(yaw, wantYaw, 1e-9) {
+		t.Fatalf("YawDegPerCount = %v (err %v), want %v", yaw, err, wantYaw)
 	}
+	wantCm := (360.0 * CmPerInch) / (800.0 * wantYaw)
 	cm, err := SliderToCmPer360(spec, 50, 800, 90)
-	if err != nil || !almostEqual(cm, 22.86, 1e-6) {
-		t.Fatalf("SliderToCmPer360 = %v (err %v), want 22.86", cm, err)
+	if err != nil || !almostEqual(cm, wantCm, 1e-6) {
+		t.Fatalf("SliderToCmPer360 = %v (err %v), want %v", cm, err, wantCm)
 	}
 	slider, lc, err := CmPer360ToSlider(spec, 35.0, 800, 103)
 	if err != nil {

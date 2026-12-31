@@ -30,10 +30,10 @@ var (
 	calDrillLabels     = []string{"Free", "10cm DPI", "Flick Staircase", "Tracking", "Recoil Burst"}
 	calScopes          = []calibration.ScopeType{calibration.ScopeGeneral, calibration.ScopeIronRedDot, calibration.Scope2x, calibration.Scope3x, calibration.Scope4x, calibration.Scope6x, calibration.Scope8x}
 	calScopeLabels     = []string{"Hip", "1x", "2x", "3x", "4x", "6x", "8x"}
-	calWeapons         = []string{"beryl", "aug", "mini14"}
-	calWeaponLabels    = []string{"Beryl M762", "AUG A3", "Mini14"}
+	calWeapons         = []string{"beryl", "aug", "hk416", "mini14"}
+	calWeaponLabels    = []string{"Beryl M762", "AUG A3", "M416", "Mini14"}
 	calTrackSpeeds     = []string{"sprint", "vehicle"}
-	calTrackLabels     = []string{"Sprint 6.3m/s", "Vehicle 22m/s"}
+	calTrackLabels     = []string{"Sprint 6.0m/s", "Vehicle 25m/s"}
 	calCrosshairSVG    = ui.MustParseSVG([]byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="black" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><line x1="22" x2="18" y1="12" y2="12"/><line x1="6" x2="2" y1="12" y2="12"/><line x1="12" x2="12" y1="6" y2="2"/><line x1="12" x2="12" y1="22" y2="18"/></svg>`))
 	calDefaultSpecPath = filepath.Join(".local", "calibration_assets", "pubg_spec.json")
 )
@@ -103,12 +103,29 @@ func newCalibrationLab() *calibrationLab {
 }
 
 func loadCalibrationSpec() calibration.PUBGSpec {
-	if _, err := os.Stat(calDefaultSpecPath); err == nil {
-		if spec, loadErr := calibration.LoadPUBGSpecFile(calDefaultSpecPath); loadErr == nil {
-			return spec
+	for _, p := range calibrationSpecCandidates() {
+		if p == "" {
+			continue
+		}
+		if _, err := os.Stat(p); err == nil {
+			if spec, loadErr := calibration.LoadPUBGSpecFile(p); loadErr == nil {
+				return spec
+			}
 		}
 	}
 	return calibration.DefaultPUBGSpec()
+}
+
+func calibrationSpecCandidates() []string {
+	out := []string{os.Getenv("KYBG_CALIBRATION_SPEC"), calDefaultSpecPath}
+	if exe, err := os.Executable(); err == nil {
+		dir := filepath.Dir(exe)
+		out = append(out,
+			filepath.Join(dir, "pubg_spec.json"),
+			filepath.Join(dir, "..", calDefaultSpecPath),
+		)
+	}
+	return out
 }
 
 func (l *calibrationLab) bump() {
